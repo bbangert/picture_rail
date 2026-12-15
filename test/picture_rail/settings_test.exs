@@ -61,10 +61,10 @@ defmodule PictureRail.SettingsTest do
   end
 
   test "the photo source's type must be a known one" do
-    assert {:error, ["photo_source.type must be one of: immich"]} =
+    assert {:error, ["photo_source.type must be one of: immich, uploads"]} =
              Settings.parse(%{"photo_source" => %{"type" => "flickr"}})
 
-    assert {:error, ["photo_source.type must be one of: immich"]} =
+    assert {:error, ["photo_source.type must be one of: immich, uploads"]} =
              Settings.parse(%{"photo_source" => %{"type" => 1}})
 
     assert {:error, ["photo_source.type is required"]} =

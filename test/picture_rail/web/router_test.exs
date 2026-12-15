@@ -1,9 +1,11 @@
 defmodule PictureRail.Web.RouterTest do
   use ExUnit.Case, async: true
 
+  import PictureRail.TestImages
   import Plug.Test
 
   alias PictureRail.Settings.Watcher
+  alias PictureRail.Uploads
   alias PictureRail.Web.{Pairing, Router}
 
   @moduletag :tmp_dir
@@ -31,14 +33,23 @@ defmodule PictureRail.Web.RouterTest do
       id: watcher
     )
 
-    %{pairing: pairing, watcher: watcher, path: path}
+    %{pairing: pairing, watcher: watcher, path: path, uploads_dir: Path.join(dir, "uploads")}
   end
 
   # A request, carrying the cookies `from` a previous one.
-  defp request(ctx, method, path, params \\ nil, from \\ nil) do
+  defp request(ctx, method, path, params \\ nil, from \\ nil, headers \\ []) do
     conn = conn(method, path, params)
     conn = if from, do: recycle_cookies(conn, from), else: conn
-    Router.call(conn, Router.init(pairing: ctx.pairing, watcher: ctx.watcher))
+
+    conn =
+      Enum.reduce(headers, conn, fn {key, value}, conn ->
+        Plug.Conn.put_req_header(conn, key, value)
+      end)
+
+    Router.call(
+      conn,
+      Router.init(pairing: ctx.pairing, watcher: ctx.watcher, uploads_dir: ctx.uploads_dir)
+    )
   end
 
   defp csrf(conn) do
@@ -332,5 +343,157 @@ defmodule PictureRail.Web.RouterTest do
     conn = paired(ctx)
     assert request(ctx, :get, "/settings/wifi", nil, conn).status == 404
     assert request(ctx, :get, "/nope").status == 404
+  end
+
+  describe "photos" do
+    @html [{"accept", "text/html,application/xhtml+xml"}]
+
+    # A finished upload, as Plug.Parsers hands it over.
+    defp upload(ctx, bytes) do
+      path = Path.join(Path.dirname(ctx.path), "upload-#{System.unique_integer([:positive])}")
+      File.write!(path, bytes)
+      %Plug.Upload{path: path, filename: "photo.jpg", content_type: "image/jpeg"}
+    end
+
+    # Post a photo from the photos page, as its script does.
+    defp send_photo(ctx, from, bytes, headers \\ []) do
+      page = request(ctx, :get, "/photos", nil, from)
+      params = %{"_csrf_token" => csrf(page), "photo" => upload(ctx, bytes)}
+      request(ctx, :post, "/photos", params, page, headers)
+    end
+
+    defp csp(conn), do: conn |> Plug.Conn.get_resp_header("content-security-policy") |> hd()
+
+    test "unpaired: no page, no photos, and a post is refused before it's read", ctx do
+      assert redirected_to(request(ctx, :get, "/photos")) == "/"
+      assert request(ctx, :get, "/photos/file/0000000000000000-1x1.jpg").status == 404
+
+      page = request(ctx, :get, "/")
+      params = %{"_csrf_token" => csrf(page), "photo" => upload(ctx, jpeg(10, 10))}
+      assert request(ctx, :post, "/photos", params, page).status == 403
+      assert request(ctx, :post, "/photos/0000000000000000/delete", params, page).status == 403
+      assert Uploads.list(ctx.uploads_dir) == []
+    end
+
+    test "the page: its form, its script, and a policy that lets only that script run", ctx do
+      conn = paired(ctx)
+      assert request(ctx, :get, "/", nil, conn).resp_body =~ ~s{href="/photos"}
+
+      page = request(ctx, :get, "/photos", nil, conn)
+      assert page.status == 200
+      assert page.resp_body =~ ~s{<form id="upload" method="post" action="/photos"}
+      assert page.resp_body =~ ~s{data-max-edge="1920"}
+      assert page.resp_body =~ ~s{accept="image/*" multiple}
+      assert page.resp_body =~ "0 photos on the frame"
+      assert page.resp_body =~ ~s{<script src="/assets/upload.js"></script>}
+      assert csp(page) =~ "script-src 'self'"
+      assert csp(page) =~ "default-src 'none'"
+      refute csp(page) =~ "unsafe-eval"
+
+      # the other pages still allow no script at all
+      refute csp(request(ctx, :get, "/", nil, conn)) =~ "script-src"
+      refute csp(request(ctx, :get, "/settings/display", nil, conn)) =~ "script-src"
+
+      script = request(ctx, :get, "/assets/upload.js")
+      assert script.status == 200
+
+      assert Plug.Conn.get_resp_header(script, "content-type") == [
+               "text/javascript; charset=utf-8"
+             ]
+
+      assert script.resp_body =~ "canvas.toBlob"
+    end
+
+    test "a photo is stored, listed, served and removed", ctx do
+      conn = paired(ctx)
+      bytes = jpeg(1920, 1080)
+
+      sent = send_photo(ctx, conn, bytes)
+      assert sent.status == 201
+      assert sent.resp_body == "Saved"
+      assert [photo] = Uploads.list(ctx.uploads_dir)
+      assert %{width: 1920, height: 1080} = photo
+
+      page = request(ctx, :get, "/photos", nil, conn)
+      assert page.resp_body =~ "1 photo on the frame"
+      assert page.resp_body =~ ~s{src="/photos/file/#{photo.name}"}
+      assert page.resp_body =~ ~s{action="/photos/#{photo.id}/delete"}
+
+      file = request(ctx, :get, "/photos/file/#{photo.name}", nil, conn)
+      assert file.status == 200
+      assert file.resp_body == bytes
+      assert Plug.Conn.get_resp_header(file, "content-type") == ["image/jpeg"]
+      assert Plug.Conn.get_resp_header(file, "x-content-type-options") == ["nosniff"]
+
+      # only stored photos, and only to a paired browser
+      assert request(ctx, :get, "/photos/file/..%2Fpicture_rail.json", nil, conn).status == 404
+      assert request(ctx, :get, "/photos/file/#{photo.name}").status == 404
+
+      removed =
+        request(ctx, :post, "/photos/#{photo.id}/delete", %{"_csrf_token" => csrf(page)}, page)
+
+      assert redirected_to(removed) == "/photos"
+      assert Uploads.list(ctx.uploads_dir) == []
+    end
+
+    test "a post needs the CSRF token", ctx do
+      conn = paired(ctx)
+      params = %{"photo" => upload(ctx, jpeg(10, 10))}
+      assert request(ctx, :post, "/photos", params, conn).status == 403
+      assert Uploads.list(ctx.uploads_dir) == []
+
+      assert send_photo(ctx, conn, jpeg(10, 10)).status == 201
+      [photo] = Uploads.list(ctx.uploads_dir)
+      assert request(ctx, :post, "/photos/#{photo.id}/delete", %{}, conn).status == 403
+      assert Uploads.list(ctx.uploads_dir) == [photo]
+    end
+
+    test "what isn't a photo is refused, in words", ctx do
+      conn = paired(ctx)
+
+      refused = send_photo(ctx, conn, "<html><script>alert(1)</script></html>")
+      assert refused.status == 422
+      assert refused.resp_body == "That isn't a JPEG or PNG photo"
+      assert Plug.Conn.get_resp_header(refused, "content-type") == ["text/plain; charset=utf-8"]
+
+      too_big = send_photo(ctx, conn, jpeg(Uploads.max_edge() + 1, 10))
+      assert too_big.status == 422
+      assert too_big.resp_body == "That photo is too large"
+
+      page = request(ctx, :get, "/photos", nil, conn)
+      none = request(ctx, :post, "/photos", %{"_csrf_token" => csrf(page)}, page)
+      assert none.status == 422
+      assert none.resp_body == "No photo was sent"
+
+      assert Uploads.list(ctx.uploads_dir) == []
+    end
+
+    test "a form posted without the script gets pages back", ctx do
+      conn = paired(ctx)
+
+      refused = send_photo(ctx, conn, "not a photo", @html)
+      assert refused.status == 422
+      assert refused.resp_body =~ "That isn&#39;t a JPEG or PNG photo"
+      assert refused.resp_body =~ ~s{<form id="upload"}
+
+      assert redirected_to(send_photo(ctx, conn, jpeg(640, 480), @html)) == "/photos"
+      assert [_photo] = Uploads.list(ctx.uploads_dir)
+    end
+
+    test "the page says when another source is the one in use", ctx do
+      conn = paired(ctx)
+
+      assert request(ctx, :get, "/photos", nil, conn).resp_body =~
+               "when its photo source is Uploads"
+
+      # Uploads has nothing to set up: choosing it is all there is to save
+      section = request(ctx, :get, "/settings/photo_source", nil, conn)
+      assert section.resp_body =~ ~s{<option value="uploads"}
+      assert redirected_to(save(ctx, conn, "photo_source", %{"type" => "uploads"})) =~ "saved=1"
+      assert saved(ctx)["photo_source"] == %{"type" => "uploads"}
+
+      refute request(ctx, :get, "/photos", nil, conn).resp_body =~
+               "when its photo source is Uploads"
+    end
   end
 end

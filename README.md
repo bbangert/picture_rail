@@ -5,6 +5,8 @@ A Home Assistant dashboard and photo frame for Nerves touch displays.
 - Full-screen photos from your [Immich](https://immich.app) albums, with
   GPU crossfades. A rolling cache of the next photos keeps the slideshow
   going when the network is down.
+- Or photos sent straight from a phone: scan the frame's QR code, choose
+  photos, and they're on the frame. No server needed.
 - Tap the screen for an LCARS-style panel with every Home Assistant
   device, organised like Home Assistant's Overview dashboard: floors,
   areas, then lights, climate, media and the rest. Tap to toggle, long-press
@@ -119,7 +121,9 @@ navigation. Setup has four sections:
   A wrong password, or a network out of reach, puts the previous one back.
 - **Photos**: the photo source and its settings. For Immich, that's the
   server URL and the API key, then LOAD lists your albums to choose from.
-  TEST checks the connection without saving.
+  TEST checks the connection without saving. Uploads has nothing to set
+  up: choose it, save, and add photos from a phone
+  ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
 - **Slideshow & panel**: the photo interval and fade, how many photos
   are kept ready, Live Photos, and the panel's timings.
@@ -155,6 +159,28 @@ saved for. Albums are
 listed from the saved connection, so on a new frame save the URL and key
 first. The page is plain HTTP on your local network, like the Home
 Assistant connection can be: pair only on a network you trust.
+
+### Uploading photos
+
+With the photo source set to **Uploads**, the frame shows the photos you
+send it from the settings page. Pair a phone, tablet or laptop as above,
+open **Uploaded photos**, choose photos and tap Send.
+
+Each photo is resized in the browser to the frame's screen before it's
+sent, so a camera original becomes a few hundred kilobytes, turned the
+right way up, without its location or other metadata. The frame keeps
+JPEGs and PNGs, up to 1000 of them, under `uploads/` in its data
+directory (`/root/uploads` on a device), and the same photo sent twice is
+kept once. The page lists what's on the frame, with a Remove button for
+each.
+
+A new photo is the next one shown. Otherwise the slideshow goes through
+every photo once, in a shuffled order, before any comes round again.
+Photos can be uploaded while another source is selected; they're shown
+once the source is Uploads. A Live Photo arrives as a still.
+
+Anyone you pair can also change the frame's settings: pairing is for
+people you'd hand the frame to.
 
 ## Settings
 
@@ -192,13 +218,17 @@ Only the credentials are required; everything else has the defaults
 shown. Leave a section out to switch that service off. Picture Rail keeps
 the file readable only by its owner (mode 0600).
 
+For uploaded photos the photo source is just
+`"photo_source": {"type": "uploads"}`.
+
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
 
 ### Adding a photo source
 
 A photo source is a module implementing the `PictureRail.PhotoSource`
-behaviour (`PictureRail.Immich.Source` is the example):
+behaviour (`PictureRail.Immich.Source` is the example with a server
+behind it, `PictureRail.Uploads.Source` the one with nothing to set up):
 
 - `type/0` is the value of `photo_source.type` that selects it, and
   `label/0` its name on the Setup page.
@@ -217,7 +247,8 @@ behaviour (`PictureRail.Immich.Source` is the example):
 Then list it, with the sources you keep:
 
 ```elixir
-config :picture_rail, photo_sources: [PictureRail.Immich.Source, MySource]
+config :picture_rail,
+  photo_sources: [PictureRail.Immich.Source, PictureRail.Uploads.Source, MySource]
 ```
 
 ### Immich API key
