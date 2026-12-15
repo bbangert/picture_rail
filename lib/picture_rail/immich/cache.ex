@@ -28,6 +28,9 @@ defmodule PictureRail.Immich.Cache do
   for ones that do, and haven't been seen. Until those arrive the photo on
   screen stays; offline with none on disk, the others are shown after all.
 
+  The albums are checked for changes every ten minutes, and whenever the
+  frame is turned: turning it is a way to ask for new photos now.
+
   A manifest next to the photos lists the window, so after a reboot
   without network the slideshow still has photos. Files are checked on
   start (present, non-empty, a JPEG or PNG header); anything else in the
@@ -184,6 +187,8 @@ defmodule PictureRail.Immich.Cache do
       backoff_ms: opts[:backoff_initial_ms],
       timer: nil,
       app_monitor: nil,
+      # the frame's, to notice it being turned (nil: not known yet)
+      orientation: nil,
       bad: MapSet.new()
     }
 
@@ -253,6 +258,25 @@ defmodule PictureRail.Immich.Cache do
     {:noreply, maybe_download(state)}
   end
 
+  # The frame was turned: check the albums now.
+  def handle_info(
+        %Solve.Message{
+          payload: %Solve.Update{
+            controller_name: :orientation,
+            exposed_state: %{orientation: new}
+          }
+        },
+        state
+      ) do
+    turned? = state.orientation not in [nil, new]
+    state = %{state | orientation: new}
+    {:noreply, if(turned?, do: check_now(state), else: state)}
+  end
+
+  # A stopped controller has no state.
+  def handle_info(%Solve.Message{payload: %Solve.Update{controller_name: :orientation}}, state),
+    do: {:noreply, state}
+
   # The settings controller changed: re-read them (with credentials).
   def handle_info(%Solve.Message{}, state), do: {:noreply, apply_settings(state)}
 
@@ -274,7 +298,12 @@ defmodule PictureRail.Immich.Cache do
     case app && Process.whereis(app) do
       pid when is_pid(pid) ->
         Solve.subscribe(app, :settings)
-        %{state | app_monitor: Process.monitor(pid)}
+        state = %{state | app_monitor: Process.monitor(pid)}
+
+        case Solve.subscribe(app, :orientation) do
+          %{orientation: orientation} -> %{state | orientation: orientation}
+          _ -> state
+        end
 
       _ ->
         if app, do: Process.send_after(self(), :resubscribe, 1_000)
@@ -328,6 +357,13 @@ defmodule PictureRail.Immich.Cache do
 
   defp connect(state), do: start_op(state, :connect, [])
   defp poll_albums(state), do: start_op(state, :poll, [])
+
+  # Ahead of the timer: a poll, or another try at connecting. A request
+  # already under way will do, and it arms the timer itself.
+  defp check_now(%{op: {_ref, _kind, gen}, gen: gen} = state), do: state
+  defp check_now(%{status: :online} = state), do: state |> cancel_timer() |> poll_albums()
+  defp check_now(%{conn: nil} = state), do: state
+  defp check_now(state), do: state |> cancel_timer() |> connect()
 
   # One Immich request at a time, in a task. A request from an older
   # generation still running doesn't hold up one for the current settings

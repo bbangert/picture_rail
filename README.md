@@ -299,7 +299,8 @@ config :picture_rail,
 In Photos on iOS 27 or later, share the album, let **Anyone with the
 Link** open it, and copy the link. It looks like
 `https://photos.icloud.com/shared/album/...`. The frame needs no Apple
-Account; it checks for new and removed photos every ten minutes.
+Account; it checks for new and removed photos every ten minutes, and
+whenever the frame is turned.
 
 - Anyone who has the link can see the album, and Apple also gives them
   the owner's name and Apple Account email address. Treat the link like a

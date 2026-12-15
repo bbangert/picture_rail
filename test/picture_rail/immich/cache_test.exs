@@ -233,6 +233,55 @@ defmodule PictureRail.Immich.CacheTest do
     refute_receive {:fake_call, :list_images}, 200
   end
 
+  defp turn(pid, orientation),
+    do: send(pid, Solve.Message.update(nil, :orientation, %{orientation: orientation}))
+
+  test "turning the frame checks the albums", %{tmp_dir: dir} do
+    agent = Fake.start([asset(1)])
+    {pid, cache} = start_cache(agent, dir)
+    wait_ready(1)
+    test = self()
+    Fake.set(agent, &Map.put(&1, :notify, test))
+
+    # where it starts isn't a turn, nor is the same reading again
+    turn(pid, :landscape)
+    turn(pid, :landscape)
+    refute_receive {:fake_call, :list_albums}, 100
+
+    Fake.set(agent, fn s ->
+      %{s | assets: [asset(1), asset(2)], album: %{s.album | updated_at: "t1"}}
+    end)
+
+    turn(pid, :portrait_x_pos)
+    await_stats(&(&1.photos == 2))
+    wait_ready(2)
+
+    # offline, it's another try at connecting
+    Fake.set(agent, &%{&1 | fail: :offline})
+    turn(pid, :landscape)
+    await_stats(&(&1.status == :offline))
+    Fake.set(agent, &%{&1 | fail: nil})
+    turn(pid, :portrait_x_pos)
+    await_stats(&(&1.status == :online))
+    assert Cache.stats(cache).photos == 2
+  end
+
+  test "turned while a check is under way, the regular checks go on", %{tmp_dir: dir} do
+    gate = Fake.gate()
+    agent = Fake.start([asset(1)])
+    Fake.set(agent, &Map.put(&1, :gate, gate))
+    {pid, _cache} = start_cache(agent, dir, album_poll_ms: 50)
+    assert_receive :gate_waiting
+
+    turn(pid, :landscape)
+    turn(pid, :portrait_x_pos)
+    Fake.release(gate)
+    wait_ready(1)
+    test = self()
+    Fake.set(agent, &Map.put(&1, :notify, test))
+    for _ <- 1..2, do: assert_receive({:fake_call, :list_albums}, 1_000)
+  end
+
   test "offline, the photos on disk keep cycling", %{tmp_dir: dir} do
     agent = Fake.start(Enum.map(1..3, &asset/1))
     {pid, cache} = start_cache(agent, dir)
