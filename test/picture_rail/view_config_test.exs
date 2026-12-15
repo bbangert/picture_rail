@@ -16,13 +16,14 @@ defmodule PictureRail.View.ConfigTest do
              Config.build(PictureRail.Hardware.Host).output
   end
 
-  test "assets: screen-sized decodes, a small cache, the photo cache readable, the fonts" do
+  test "assets: screen-sized decodes, a small cache, every source's photos readable, the fonts" do
     assets = Config.build(PictureRail.Hardware.Host).assets
     assert assets.decode_at_size
     assert assets.cache.max_entries == 16
 
     assert assets.runtime_paths.allowlist == [
              PictureRail.Paths.photo_cache_dir(),
+             PictureRail.Paths.uploads_dir(),
              Picture.dir()
            ]
 
