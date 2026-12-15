@@ -62,6 +62,8 @@ defmodule PictureRail.App.Setup do
       :toggle,
       :step,
       :toggle_choice,
+      :add_link,
+      :remove_link,
       :set_type,
       :load_choices,
       :test,
@@ -163,7 +165,7 @@ defmodule PictureRail.App.Setup do
   def set({id, value}, %{editing: id} = state) when is_binary(value) do
     field = Setup.field(state.section, state.draft, id)
     value = String.slice(value, 0, Field.max_length(field))
-    longer? = String.length(value) > String.length(text_of(state.draft[id]))
+    longer? = String.length(value) > String.length(text_of(Setup.get(state.draft, id)))
     value = if field.type == :secret, do: %Secret{value: value}, else: value
     state = change(state, id, fn _old -> value end)
     if longer?, do: %{state | keyboard: Keyboard.typed(state.keyboard)}, else: state
@@ -184,10 +186,42 @@ defmodule PictureRail.App.Setup do
 
   def toggle_choice({id, choice}, state), do: change(state, id, &Setup.toggle_choice(&1, choice))
 
+  # A new link, typed on the keyboard; left empty or cancelled, it goes.
+  def add_link(id, %{section: section} = state) when section != nil do
+    case Setup.field(section, state.draft, id) do
+      %Field{type: :links} ->
+        {name, key} = id
+        links = state.draft[id] || []
+        adding = change(state, id, fn _old -> links ++ [""] end)
+        %{edit({name, key, length(links)}, adding) | before: {:ok, links}}
+
+      _ ->
+        state
+    end
+  end
+
+  def add_link(_id, state), do: state
+
+  def remove_link({name, key, index} = item, state) do
+    if state.section && Setup.field(state.section, state.draft, item) do
+      id = {name, key}
+      state = change(state, id, &List.delete_at(&1, index))
+      %{state | errors: without_links(state.errors, id)}
+    else
+      state
+    end
+  end
+
+  def remove_link(_id, state), do: state
+
+  # The links' errors go by position, which a change to the list shifts.
+  defp without_links(errors, id),
+    do: Map.reject(errors, fn {error_id, _text} -> Setup.field_id(error_id) == id end)
+
   def edit(id, %{section: section} = state) when section != nil do
     case Setup.field(section, state.draft, id) do
       %Field{type: type} when type in [:text, :url, :secret] ->
-        before = Map.fetch(state.draft, id)
+        before = Map.fetch(state.draft, Setup.field_id(id))
 
         draft =
           if type == :secret and not is_struct(state.draft[id], Secret),
@@ -220,9 +254,27 @@ defmodule PictureRail.App.Setup do
 
   def kb(:reveal, state), do: reveal(nil, state)
 
+  def kb(:done, %{editing: {name, key, _index}} = state) do
+    id = {name, key}
+    typed = state.draft[id] || []
+    links = Field.links(typed)
+    errors = if links == typed, do: state.errors, else: without_links(state.errors, id)
+
+    %{
+      state
+      | draft: Map.put(state.draft, id, links),
+        errors: errors,
+        editing: nil,
+        before: nil,
+        reveal?: false
+    }
+  end
+
   def kb(:done, state), do: %{state | editing: nil, before: nil, reveal?: false}
 
-  def kb(:cancel, %{editing: id} = state) do
+  def kb(:cancel, %{editing: editing} = state) do
+    id = Setup.field_id(editing)
+
     draft =
       case state.before do
         {:ok, value} -> Map.put(state.draft, id, value)
@@ -325,7 +377,7 @@ defmodule PictureRail.App.Setup do
 
   defp change(state, id, fun) do
     if Setup.field(state.section, state.draft, id) do
-      draft = Map.update(state.draft, id, fun.(nil), fun)
+      draft = Setup.put(state.draft, id, fun.(Setup.get(state.draft, id)))
       %{state | draft: draft, errors: Map.delete(state.errors, id), message: nil}
     else
       state

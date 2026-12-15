@@ -345,6 +345,70 @@ defmodule PictureRail.Web.RouterTest do
     refute_received {:request, "attacker.example", _}
   end
 
+  test "album links: added and removed one at a time, kept by Save", ctx do
+    album = "https://photos.icloud.com/shared/album/"
+    [one, two, three] = for id <- ~w(one two three), do: album <> id
+
+    :ok =
+      Watcher.update(
+        %{"photo_source" => %{"type" => "icloud", "links" => "#{one} #{two}"}},
+        ctx.watcher
+      )
+
+    conn = paired(ctx)
+    page = request(ctx, :get, "/settings/photo_source", nil, conn)
+
+    post = fn action, links ->
+      request(
+        ctx,
+        :post,
+        "/settings/photo_source",
+        %{
+          "_csrf_token" => csrf(page),
+          "action" => action,
+          "type" => "icloud",
+          "f" => %{"photo_source" => %{"links" => links}},
+          "shown" => ["photo_source/links"]
+        },
+        page
+      )
+    end
+
+    # an input for each, and an empty one to add another
+    shown = fn conn ->
+      for [_, link] <-
+            Regex.scan(~r/name="f\[photo_source\]\[links\]\[\]" value="([^"]*)"/, conn.resp_body),
+          do: link
+    end
+
+    assert shown.(page) == [one, two, ""]
+    # Enter saves: the first button of the form isn't a Remove
+    assert [_, "save"] = Regex.run(~r/name="action" value="([^"]+)"/, page.resp_body)
+
+    added = post.("add", [one, two, three])
+    assert shown.(added) == [one, two, three, ""]
+    assert added.resp_body =~ "Save to keep"
+
+    assert [_, remove] = Regex.run(~r/value="(remove:[^"]+:0)"/, page.resp_body)
+    removed = post.(remove, [one, two, ""])
+    assert shown.(removed) == [two, ""]
+    assert removed.resp_body =~ "Save to keep"
+    # nothing saved until Save
+    assert length(Watcher.current(ctx.watcher).photo_source.config["links"]) == 2
+
+    # a button for a link that isn't there
+    assert shown.(post.("remove:photo_source/links:7", [one, two])) == [one, two, ""]
+
+    wrong = post.("save", [one, "https://example.com/<x>", ""])
+    assert wrong.status == 422
+    assert wrong.resp_body =~ "is not an iCloud shared album link"
+    assert wrong.resp_body =~ "Check the fields marked"
+    refute wrong.resp_body =~ "<x>"
+
+    assert redirected_to(post.("save", [two, three, ""])) =~ "saved"
+    assert saved(ctx)["photo_source"] == %{"type" => "icloud", "links" => [two, three]}
+  end
+
   test "unknown pages", ctx do
     conn = paired(ctx)
     assert request(ctx, :get, "/settings/wifi", nil, conn).status == 404

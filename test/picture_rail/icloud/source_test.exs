@@ -152,9 +152,11 @@ defmodule PictureRail.ICloud.SourceTest do
 
   test "takes one or more album links, and nothing else" do
     assert {:ok, section} = Field.validate(Source.fields(), "photo_source", config(@link))
+    assert section["links"] == [@link]
     assert Source.validate(section) == {:ok, section}
 
     for links <- [
+          [@link, "https://photos.icloud.com/shared/album/#{@other}"],
           String.trim_trailing(@link, "/"),
           @link <> "?x=1#top",
           "  #{@link},\n https://photos.icloud.com/shared/album/#{@other} "
@@ -162,16 +164,24 @@ defmodule PictureRail.ICloud.SourceTest do
       assert {:ok, _} = Source.validate(config(links))
     end
 
+    for nothing <- [" ", [], [""]] do
+      assert Field.validate(Source.fields(), "photo_source", config(nothing)) ==
+               {:error, ["photo_source.links is required"]}
+    end
+
     for links <- [
-          " ",
           "https://www.icloud.com/sharedalbum/#B0abc",
           "http://photos.icloud.com/shared/album/#{@id}",
           "https://photos.icloud.com.example.com/shared/album/#{@id}",
           "https://photos.icloud.com/shared/album/",
-          "#{@link} nonsense"
+          ["nonsense", @link]
         ] do
-      assert {:error, ["photo_source.links: " <> _]} = Source.validate(config(links))
+      assert {:error, ["photo_source.links.1 is not an iCloud" <> _]} =
+               Source.validate(config(links))
     end
+
+    assert {:error, ["photo_source.links.2 is not" <> _, "photo_source.links.3 is not" <> _]} =
+             Source.validate(config([@link, "nope", "neither"]))
 
     assert {:error, _} = Source.choices("links", config(@link))
   end
@@ -186,7 +196,7 @@ defmodule PictureRail.ICloud.SourceTest do
   test "the check says what's wrong" do
     serve(%{@id => []})
     assert Source.check(config(@link)) == :ok
-    assert {:error, "not an iCloud" <> _} = Source.check(config("nope"))
+    assert {:error, "Not an iCloud" <> _} = Source.check(config("nope"))
     assert {:error, _} = Source.check(%{})
 
     two = "#{@link} https://photos.icloud.com/shared/album/#{@other}"

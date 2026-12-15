@@ -31,37 +31,37 @@ defmodule PictureRail.ICloud.Source do
       %Field{
         key: "links",
         label: "Album links",
-        type: :text,
+        item: "Album link",
+        type: :links,
         required?: true,
-        max: 2048,
         help:
           "https://photos.icloud.com/shared/album/..., from an album shared with " <>
-            "Anyone with the Link. Put a space between links"
+            "Anyone with the Link"
       }
     ]
   end
 
   @impl PictureRail.PhotoSource
   def validate(%{"links" => links} = config) do
-    case ids(links) do
-      {:ok, _ids} -> {:ok, config}
-      {:error, message} -> {:error, ["photo_source.links: #{message}"]}
-    end
+    errors =
+      for {link, n} <- Enum.with_index(Field.links(links), 1),
+          not Regex.match?(@link, link),
+          do: "photo_source.links.#{n} is not an iCloud shared album link"
+
+    if errors == [], do: {:ok, config}, else: {:error, errors}
   end
 
-  # The albums' ids, from links separated by spaces, commas or new lines.
-  defp ids(links) when is_binary(links) do
-    links = String.split(links, ~r/[\s,]+/, trim: true)
+  # The albums' ids, from their links.
+  defp ids(links) do
+    links = Field.links(links)
     ids = for link <- links, [_, id] <- [Regex.run(@link, link)], do: id
 
     cond do
-      links == [] -> {:error, "no album link"}
-      length(ids) < length(links) -> {:error, "not an iCloud shared album link"}
+      links == [] -> {:error, "No album link"}
+      length(ids) < length(links) -> {:error, "Not an iCloud shared album link"}
       true -> {:ok, Enum.uniq(ids)}
     end
   end
-
-  defp ids(_links), do: {:error, "no album link"}
 
   @impl PictureRail.PhotoSource
   def choices(key, _config), do: {:error, "no choices for #{key}"}

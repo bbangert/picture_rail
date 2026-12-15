@@ -100,6 +100,8 @@ defmodule PictureRail.View.SetupPage do
       masked secret, or `nil` when there's nothing
     * `{:choices, id, label, choices, selected, error}` - `choices` as the
       controller has them (`:idle`, `:loading`, `{:ok, list}`, `{:error, text}`)
+    * `{:links, id, label, item, links, error}` - `links` as `{item_id,
+      link, error}`, `item` the label of one
   """
   @spec field_rows(map(), map(), map() | nil) :: [tuple()]
   def field_rows(%{section: section, draft: draft} = setup, public, _photos) do
@@ -138,9 +140,29 @@ defmodule PictureRail.View.SetupPage do
   defp field_row(%Field{type: {:choices, _}} = f, id, value, error, setup, _draft, _public),
     do: {:choices, id, f.label, Map.get(setup.choices, id, :idle), value || [], error}
 
+  defp field_row(%Field{type: :links} = f, {name, key} = id, value, error, setup, _, _) do
+    links =
+      for {link, index} <- Enum.with_index(value || []) do
+        item_id = {name, key, index}
+        {item_id, link, Map.get(setup.errors, item_id)}
+      end
+
+    {:links, id, f.label, f.item || f.label, links, error}
+  end
+
   defp field_row(%Field{} = f, id, value, error, _setup, _draft, _public) do
     text = if value in [nil, ""], do: nil, else: value
     {:text, id, f.label, text, text != nil, error}
+  end
+
+  @doc """
+  A link cut to about `chars` characters: without its scheme and query, and
+  with an ellipsis at the start, as the end is what tells links apart.
+  """
+  @spec link_text(String.t(), pos_integer()) :: String.t()
+  def link_text(link, chars) do
+    text = link |> String.replace(~r{\Ahttps?://|[?#].*\z}, "") |> String.trim_trailing("/")
+    if String.length(text) <= chars, do: text, else: "…" <> String.slice(text, (1 - chars)..-1//1)
   end
 
   # -- Blocks --
@@ -557,6 +579,69 @@ defmodule PictureRail.View.SetupPage do
     [heading] ++ rows ++ [status]
   end
 
+  # a row per link, then one to add another
+  defp field_blocks(ctx, {:links, id, label, item, links, error}, color) do
+    # what's left of the row beside its two pills, at about 14 px a character
+    chars = Kernel.max(trunc((ctx.content_w - 2 * @control_w - 2 * 16) / 14), 16)
+
+    rows =
+      for {item_id, link, link_error} <- links do
+        text =
+          el(
+            [
+              width(fill()),
+              center_y(),
+              Font.family("Noto Sans"),
+              Font.size(Theme.size(:label)),
+              Font.color(Theme.color(:white))
+            ],
+            text(link_text(link, chars))
+          )
+
+        row_block(
+          text,
+          [link_pill(ctx, :edit, item_id), link_pill(ctx, :remove, item_id)],
+          link_error
+        )
+      end
+
+    add =
+      LCARS.pill(
+        label: "ADD",
+        color: color,
+        height: 64,
+        width: px(@control_w),
+        attrs: [Event.on_press(event(ctx.setup, :add_link, id))]
+      )
+
+    add_label =
+      if links == [],
+        do: "No #{String.downcase(label)} yet",
+        else: "Another #{String.downcase(item)}"
+
+    [{:heading, color, label}] ++ rows ++ [field_row_block(add_label, [add], error, :sky)]
+  end
+
+  defp link_pill(ctx, :edit, item_id) do
+    LCARS.pill(
+      label: "EDIT",
+      color: Theme.hex(:bluey),
+      height: 64,
+      width: px(@control_w),
+      attrs: [Event.on_press(event(ctx.setup, :edit, item_id))]
+    )
+  end
+
+  defp link_pill(ctx, :remove, item_id) do
+    LCARS.pill(
+      label: "REMOVE",
+      color: Theme.hex(:mauve),
+      height: 64,
+      width: px(@control_w),
+      attrs: [Event.on_press(event(ctx.setup, :remove_link, item_id))]
+    )
+  end
+
   defp choice_pills({:ok, list}, setup, id, selected, color, w) do
     for {value, label} <- list do
       LCARS.pill(
@@ -726,7 +811,7 @@ defmodule PictureRail.View.SetupPage do
       ],
       column([width(fill()), spacing(gap)], [
         header,
-        field_box(setup, id, set?(ctx, id), mode, field_h),
+        field_box(setup, id, secret? and set?(ctx, id), mode, field_h),
         Keyboard.render(setup.keyboard, field.type, mode, inner_w, key_h, &event(setup, :kb, &1))
       ])
     )
@@ -739,7 +824,7 @@ defmodule PictureRail.View.SetupPage do
 
   defp field_box(setup, id, _set?, :native, field_h) do
     value =
-      case setup.draft[id] do
+      case Setup.get(setup.draft, id) do
         %Secret{value: v} -> v
         v when is_binary(v) -> v
         _ -> ""
@@ -813,6 +898,10 @@ defmodule PictureRail.View.SetupPage do
         text(String.upcase(label))
       )
 
+    row_block(label_el, controls, error)
+  end
+
+  defp row_block(label_el, controls, error) do
     line = row([width(fill()), height(px(@row_h)), spacing(16)], [label_el | controls])
 
     case error do

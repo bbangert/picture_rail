@@ -9,7 +9,8 @@ defmodule PictureRail.Web.Router do
       with the code filled in; only `POST /pair` checks it, so a link
       preview can't use the code up
     * `GET /settings/:section`, `POST /settings/:section` (`action`
-      `save`, or `test` for the photo source)
+      `save`, `test` for the photo source, or `add` and `remove:...` for
+      a list of links, which change the form and save nothing)
     * `GET /photos`: the uploaded photos (`PictureRail.Uploads`) and the
       form that adds more; `POST /photos` takes one photo (`photo`, a
       multipart file) from the page's script, which resizes it first;
@@ -126,8 +127,17 @@ defmodule PictureRail.Web.Router do
       draft = Form.draft(section, conn.body_params, Settings.public(settings))
 
       case conn.body_params["action"] do
-        "test" when section == :photo_source -> test(conn, draft, settings)
-        _save -> save(conn, section, draft, settings, watcher)
+        "test" when section == :photo_source ->
+          test(conn, draft, settings)
+
+        "add" ->
+          edited(conn, section, draft, settings, "Added")
+
+        "remove:" <> _ = remove ->
+          edited(conn, section, Form.remove(draft, section, remove), settings, "Removed")
+
+        _save ->
+          save(conn, section, draft, settings, watcher)
       end
     end)
   end
@@ -290,6 +300,16 @@ defmodule PictureRail.Web.Router do
         message = {:error, retype(text, draft)}
         render_section(conn, 422, section, draft, settings, errors, message)
     end
+  end
+
+  # A link added or taken out: the form again, not saved yet.
+  defp edited(conn, section, draft, settings, done) do
+    message =
+      if draft == Setup.draft(section, Settings.public(settings)),
+        do: nil,
+        else: {:ok, retype(done <> ". Save to keep the change.", draft)}
+
+    render_section(conn, 200, section, draft, settings, %{}, message)
   end
 
   defp test(conn, draft, settings) do

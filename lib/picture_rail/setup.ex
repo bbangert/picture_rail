@@ -16,8 +16,9 @@ defmodule PictureRail.Setup do
       `"panel"` and `"live_photo"`, after `"screen"` on devices with a
       backlight (`PictureRail.Hardware.backlight/0`)
 
-  A field is addressed by its id, `{file_section, key}`. A draft maps ids to
-  values. Stored secrets are never in a draft: a secret the user types is
+  A field is addressed by its id, `{file_section, key}`, and one link of a
+  `:links` field by `{file_section, key, index}` (from 0). A draft maps
+  field ids to values (`get/2` and `put/3` take either id). Stored secrets are never in a draft: a secret the user types is
   held as a `PictureRail.Setup.Secret`, and one left alone is left out of
   the saved values, so the stored one is kept.
   """
@@ -29,6 +30,7 @@ defmodule PictureRail.Setup do
 
   @type section :: :wifi | :photo_source | :home_assistant | :display
   @type id :: {String.t(), String.t()}
+  @type item_id :: {String.t(), String.t(), non_neg_integer()}
   @type draft :: %{id() => term()}
 
   @display ~w(slideshow cache panel live_photo)
@@ -201,9 +203,27 @@ defmodule PictureRail.Setup do
 
   defp values_of(fields, stored) do
     for {name, %Field{} = f} <- fields, f.type != :secret, into: %{} do
-      {{name, f.key}, Map.get(stored, f.key, f.default)}
+      value = Map.get(stored, f.key, f.default)
+      {{name, f.key}, if(f.type == :links, do: Field.links(value), else: value)}
     end
   end
+
+  @doc "A field's value in a draft, or one link of a `:links` field."
+  @spec get(draft(), id() | item_id()) :: term()
+  def get(draft, {name, key, index}), do: Enum.at(draft[{name, key}] || [], index)
+  def get(draft, id), do: draft[id]
+
+  @doc "Set a field's value in a draft, or one link of a `:links` field."
+  @spec put(draft(), id() | item_id(), term()) :: draft()
+  def put(draft, {name, key, index}, value),
+    do: Map.update(draft, {name, key}, [], &List.replace_at(&1, index, value))
+
+  def put(draft, id, value), do: Map.put(draft, id, value)
+
+  @doc "The id of the field an id belongs to."
+  @spec field_id(id() | item_id()) :: id()
+  def field_id({name, key, _index}), do: {name, key}
+  def field_id(id), do: id
 
   @doc """
   Whether a secret field has a stored value, from the public settings
@@ -324,11 +344,13 @@ defmodule PictureRail.Setup do
   @doc """
   Validation messages (`"slideshow.fade_ms must be ..."`) sorted onto the
   fields of a section by their `file_section.key` prefix; the rest are
-  returned for the section as a whole.
+  returned for the section as a whole. One about a single link has its
+  number in the prefix, from 1 (`"photo_source.links.2 is not ..."`).
   """
-  @spec field_errors(section(), draft(), [String.t()]) :: {%{id() => String.t()}, [String.t()]}
+  @spec field_errors(section(), draft(), [String.t()]) ::
+          {%{(id() | item_id()) => String.t()}, [String.t()]}
   def field_errors(section, draft, messages) do
-    ids = for {name, f} <- fields(section, draft), do: {name, f.key}
+    ids = Enum.flat_map(fields(section, draft), &ids(&1, draft))
 
     Enum.reduce(messages, {%{}, []}, fn message, {by_field, rest} ->
       case on_field(ids, message) do
@@ -338,17 +360,41 @@ defmodule PictureRail.Setup do
     end)
   end
 
+  defp ids({name, %Field{type: :links, key: key}}, draft) do
+    items =
+      for {_link, index} <- Enum.with_index(draft[{name, key}] || []), do: {name, key, index}
+
+    [{name, key} | items]
+  end
+
+  defp ids({name, %Field{key: key}}, _draft), do: [{name, key}]
+
+  defp prefix({name, key}), do: "#{name}.#{key} "
+  defp prefix({name, key, index}), do: "#{name}.#{key}.#{index + 1} "
+
   defp on_field(ids, message) do
-    Enum.find_value(ids, fn {name, key} = id ->
-      prefix = "#{name}.#{key} "
+    Enum.find_value(ids, fn id ->
+      prefix = prefix(id)
 
       if String.starts_with?(message, prefix),
         do: {id, String.replace_prefix(message, prefix, "")}
     end)
   end
 
-  @doc "The field a section shows under an id."
-  @spec field(section(), draft(), id()) :: Field.t() | nil
+  @doc """
+  The field a section shows under an id. One link of a `:links` field is a
+  `:url` field of its own.
+  """
+  @spec field(section(), draft(), id() | item_id()) :: Field.t() | nil
+  def field(section, draft, {name, key, index}) do
+    with %Field{type: :links} = f <- field(section, draft, {name, key}),
+         true <- index < length(draft[{name, key}] || []) do
+      %{f | type: :url, label: f.item || f.label}
+    else
+      _ -> nil
+    end
+  end
+
   def field(section, draft, {name, key}) do
     Enum.find_value(fields(section, draft), fn
       {^name, %Field{key: ^key} = f} -> f

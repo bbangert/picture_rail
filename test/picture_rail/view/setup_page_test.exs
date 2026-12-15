@@ -177,4 +177,62 @@ defmodule PictureRail.View.SetupPageTest do
       assert length(rows) == 4
     end
   end
+
+  test "a list of links: a row each, with its own error" do
+    album = "https://photos.icloud.com/shared/album/"
+    source = %{"type" => "icloud", "links" => [album <> "one", album <> "two"]}
+    public = exposed(%{"photo_source" => source}).settings
+    {one, two} = {{"photo_source", "links", 0}, {"photo_source", "links", 1}}
+
+    setup = %{
+      section: :photo_source,
+      draft: Setup.draft(:photo_source, public),
+      errors: %{two => "is wrong"},
+      choices: %{},
+      check: nil,
+      message: nil,
+      saving?: false
+    }
+
+    assert SetupPage.field_rows(setup, public, nil) == [
+             {:links, {"photo_source", "links"}, "Album links", "Album link",
+              [{one, album <> "one", nil}, {two, album <> "two", "is wrong"}], nil}
+           ]
+
+    ctx = %{
+      setup: setup,
+      settings: %{settings: public},
+      photos: nil,
+      panel: nil,
+      portrait?: true,
+      cols: 2,
+      content_w: 768,
+      content_h: 1000
+    }
+
+    # the one with an error is taller; a wide screen draws them too
+    for ctx <- [ctx, %{ctx | portrait?: false, cols: 4, content_w: 1574}] do
+      blocks = SetupPage.blocks(ctx, {:setup, :photo_source})
+
+      [_heading, {:block, h1, _}, {:block, h2, _}, {:block, h1, _} | _] =
+        Enum.drop_while(blocks, &(not match?({:heading, _, "Album links"}, &1)))
+
+      assert h2 > h1
+    end
+
+    # the keyboard, on one of them
+    editing = %{editing: two, edits: 1, reveal?: false, keyboard: Setup.Keyboard.new()}
+
+    editor =
+      SetupPage.editor(%{ctx | setup: Map.merge(setup, editing)} |> Map.put(:size, {800, 1280}))
+
+    shown = inspect(editor, limit: :infinity, printable_limit: :infinity)
+    assert shown =~ "ALBUM LINK"
+    assert shown =~ album <> "two"
+
+    assert SetupPage.link_text(album <> "abcdefgh/?x=1", 100) ==
+             "photos.icloud.com/shared/album/abcdefgh"
+
+    assert SetupPage.link_text(album <> "abcdefgh", 10) == "…/abcdefgh"
+  end
 end

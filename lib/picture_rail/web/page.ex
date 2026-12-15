@@ -101,11 +101,29 @@ defmodule PictureRail.Web.Page do
       shown(i.id)
   end
 
+  # An input per link with its Remove button, and an empty one to add.
+  defp input(%{field: %{type: :links} = f} = i) do
+    links =
+      for {link, index} <- Enum.with_index(i.value) do
+        error = if text = i.errors[index], do: ~s{<p class="error">#{h(text)}</p>}, else: ""
+
+        ~s{<div class="link">#{link_input(i, link, "#{f.item} #{index + 1}", "")}} <>
+          ~s{<button class="second" type="submit" name="action" value="#{h(Form.remove_action(i.id, index))}" aria-label="Remove #{h(f.item)} #{index + 1}">Remove</button></div>#{error}}
+      end
+
+    ~s{#{links}<div class="link">#{link_input(i, "", "New #{f.item}", "Add a link")}} <>
+      ~s{<button type="submit" name="action" value="add">Add</button></div>} <> shown(i.id)
+  end
+
   defp input(%{field: f} = i) do
     type = if f.type == :url, do: "url", else: "text"
 
     ~s{<input type="#{type}" id="#{dom_id(i.id)}" name="#{name(i.id)}" value="#{h(i.value)}" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="#{max_length(f)}">} <>
       shown(i.id)
+  end
+
+  defp link_input(i, link, label, placeholder) do
+    ~s{<input type="text" inputmode="url" name="#{name(i.id)}[]" value="#{h(link)}" aria-label="#{h(label)}" placeholder="#{placeholder}" autocapitalize="none" autocorrect="off" spellcheck="false">}
   end
 
   defp choice(i, {value, label}) do
@@ -122,7 +140,7 @@ defmodule PictureRail.Web.Page do
   defp dom_id({section, key}), do: h("f-#{section}-#{key}")
   defp shown(id), do: ~s{<input type="hidden" name="shown[]" value="#{h(Form.shown_id(id))}">}
 
-  defp labelled?(%{field: %{type: type}}), do: type not in [:toggle, {:choices, :multi}]
+  defp labelled?(%{field: %{type: type}}), do: type not in [:toggle, {:choices, :multi}, :links]
 
   defp count(1), do: "1 photo"
   defp count(n), do: "#{n} photos"
@@ -159,6 +177,9 @@ defmodule PictureRail.Web.Page do
     .toggle, .choice { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
     .toggle input, .choice input { width: 24px; height: 24px; accent-color: var(--orange); }
     .choices { max-height: 50vh; overflow: auto; border: 2px solid #333; border-radius: 12px; padding: 4px 12px; }
+    .link { display: flex; gap: 10px; margin-bottom: 10px; } .link input { flex: 1; min-width: 0; text-overflow: ellipsis; }
+    .link button { min-width: 6.5em; padding: 12px 18px; font-size: 16px; }
+    .default { position: absolute; width: 1px; height: 1px; min-width: 0; padding: 0; opacity: 0; pointer-events: none; }
     .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
     button, .pill { min-width: 9em; padding: 14px 24px; border: 0; border-radius: 999px; font: inherit; font-size: 18px; text-transform: uppercase; letter-spacing: 1px; color: #000; background: var(--orange); text-align: right; text-decoration: none; display: inline-block; }
     button.second { background: var(--lilac); }
@@ -233,13 +254,14 @@ defmodule PictureRail.Web.Page do
     <%= case a.message do %><% {kind, text} -> %><p class="message <%= h(kind) %>"><%= h(text) %></p><% nil -> %><% end %>
     <form method="post" action="/settings/<%= h(Form.slug(a.section)) %>">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
+    <%!-- what Enter in an input presses: the form's first button --%><button class="default" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
     <%= if length(a.types) > 1 do %><div class="field"><label for="type">Source</label>
     <select id="type" name="type"><%= for {type, label} <- a.types do %><option value="<%= h(type) %>"<%= if type == a.type, do: " selected" %>><%= h(label) %></option><% end %></select>
     <p class="help">Changing it starts that source afresh when you save.</p></div>
     <% else %><input type="hidden" name="type" value="<%= h(a.type) %>"><% end %>
     <%= for i <- a.inputs do %><div class="field">
     <%= if labelled?(i) do %><label for="<%= dom_id(i.id) %>"><%= h(i.field.label) %></label><% end %>
-    <%= if i.field.type == {:choices, :multi} do %><label><%= h(i.field.label) %></label><% end %>
+    <%= if i.field.type in [{:choices, :multi}, :links] do %><label><%= h(i.field.label) %></label><% end %>
     <%= input(i) %>
     <%= if i.field.help do %><p class="help"><%= h(i.field.help) %></p><% end %>
     <%= if i.error do %><p class="error"><%= h(i.error) %></p><% end %>
