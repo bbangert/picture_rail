@@ -448,6 +448,24 @@ defmodule PictureRail.Web.RouterTest do
       assert Uploads.list(ctx.uploads_dir) == [photo]
     end
 
+    test "the script is told in words when pairing ran out; a browser gets a page", ctx do
+      page = request(ctx, :get, "/")
+      params = %{"_csrf_token" => csrf(page), "photo" => upload(ctx, jpeg(10, 10))}
+
+      unpaired = request(ctx, :post, "/photos", params, page)
+      assert unpaired.status == 403
+      assert Plug.Conn.get_resp_header(unpaired, "content-type") == ["text/plain; charset=utf-8"]
+      refute unpaired.resp_body =~ "<"
+
+      assert request(ctx, :post, "/photos", params, page, @html).resp_body =~
+               "<h1>Pair first</h1>"
+
+      stale = request(ctx, :post, "/photos", Map.delete(params, "_csrf_token"), paired(ctx))
+      assert stale.status == 403
+      assert Plug.Conn.get_resp_header(stale, "content-type") == ["text/plain; charset=utf-8"]
+      refute stale.resp_body =~ "<"
+    end
+
     test "what isn't a photo is refused, in words", ctx do
       conn = paired(ctx)
 

@@ -394,10 +394,7 @@ defmodule PictureRail.Web.Router do
   defp check_upload(%Plug.Conn{method: "POST", path_info: ["photos" | _]} = conn, _opts) do
     if paired?(conn),
       do: conn,
-      else:
-        conn
-        |> html(403, Page.message("Pair first", "Pair this device, then try again."))
-        |> halt()
+      else: refuse(conn, "Pair first", "Pair this device, then try again.")
   end
 
   defp check_upload(conn, _opts), do: conn
@@ -407,7 +404,18 @@ defmodule PictureRail.Web.Router do
   rescue
     Plug.CSRFProtection.InvalidCSRFTokenError ->
       text = "This page was open too long, or came from somewhere else. Go back and try again."
-      conn |> html(403, Page.message("Try again", text)) |> halt()
+      refuse(conn, "Try again", text)
+  end
+
+  # The photo page's script shows the words it's sent, so it gets only
+  # those; a browser's own form post gets a page.
+  defp refuse(conn, title, words) do
+    conn =
+      if wants_html?(conn),
+        do: html(conn, 403, Page.message(title, words)),
+        else: text(conn, 403, words)
+
+    halt(conn)
   end
 
   defp server(conn, key), do: Keyword.get(conn.assigns.web, key, default(key))

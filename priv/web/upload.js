@@ -80,7 +80,10 @@
     }).then(function (response) {
       if (response.ok) return;
       return response.text().then(function (text) {
-        throw new Error(text || "the frame answered " + response.status);
+        var error = new Error(text || "the frame answered " + response.status);
+        // not paired any more, or the page is too old: no photo will do
+        error.refused = response.status === 403;
+        throw error;
       });
     });
   }
@@ -88,10 +91,12 @@
   function upload(files) {
     var sent = 0;
     var failures = [];
+    var refused = null;
     var chain = Promise.resolve();
 
     files.forEach(function (file, index) {
       chain = chain.then(function () {
+        if (refused) return;
         say("Sending " + (index + 1) + " of " + files.length + "…");
         return load(file)
           .then(resize)
@@ -101,13 +106,20 @@
               sent += 1;
             },
             function (error) {
-              failures.push(file.name + ": " + error.message);
+              if (error.refused) refused = error.message;
+              else failures.push(file.name + ": " + error.message);
             }
           );
       });
     });
 
     return chain.then(function () {
+      if (refused) {
+        say(sent + " of " + files.length + " sent. " + refused, true);
+        button.disabled = false;
+        return;
+      }
+
       if (failures.length === 0) {
         window.location.reload();
         return;
