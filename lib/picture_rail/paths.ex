@@ -26,4 +26,12 @@ defmodule PictureRail.Paths do
   @doc "Photos uploaded from the settings web page (`PictureRail.Uploads`)."
   @spec uploads_dir() :: Path.t()
   def uploads_dir, do: Path.join(data_dir(), "uploads")
+
+  @doc """
+  Everywhere a photo source keeps photos. The renderer only opens files in
+  these (`PictureRail.View.Config`): a source with a directory of its own
+  has to add it, or its photos show as a red cross.
+  """
+  @spec photo_dirs() :: [Path.t()]
+  def photo_dirs, do: [photo_cache_dir(), uploads_dir()]
 end
