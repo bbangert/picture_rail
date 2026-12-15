@@ -17,7 +17,7 @@ defmodule PictureRail.PhotoSource do
   changes. The source's process re-reads its own settings (with
   credentials, from `PictureRail.Settings.current/0`) when they change, and
   reports its `stats/1` to the `:photos` controller. The slideshow asks
-  `next/0` here for the next photo, which never waits on the network.
+  `next/1` here for the next photo, which never waits on the network.
 
   Statuses common to every source are `:unconfigured`, `:connecting`,
   `:online` and `:offline`; anything else is the source's own, put into
@@ -81,8 +81,14 @@ defmodule PictureRail.PhotoSource do
   """
   @callback child_spec(opts :: keyword()) :: Supervisor.child_spec()
 
-  @doc "The next photo to show, or `:none` yet. Must not wait on the network."
-  @callback next(GenServer.server()) :: {:ok, photo()} | :none
+  @doc """
+  The next photo to show, or `:none` yet. Must not wait on the network.
+
+  With a `screen`, only photos that fit it (`PictureRail.PhotoFit`),
+  unless the source has none: then any photo is better than a black
+  screen. It changes when the frame is turned.
+  """
+  @callback next(GenServer.server(), PictureRail.PhotoFit.screen()) :: {:ok, photo()} | :none
 
   @doc "Status and counts. Must not wait on the network."
   @callback stats(GenServer.server()) :: stats()
@@ -129,11 +135,14 @@ defmodule PictureRail.PhotoSource do
     end
   end
 
-  @doc "The next photo from the running source; `:none` when nothing is running."
-  @spec next(atom()) :: {:ok, photo()} | :none
-  def next(registry \\ @registry) do
+  @doc """
+  The next photo from the running source, for this `screen` (`c:next/2`);
+  `:none` when nothing is running.
+  """
+  @spec next(PictureRail.PhotoFit.screen(), atom()) :: {:ok, photo()} | :none
+  def next(screen, registry \\ @registry) do
     case active(registry) do
-      {pid, module} -> module.next(pid)
+      {pid, module} -> module.next(pid, screen)
       nil -> :none
     end
   catch

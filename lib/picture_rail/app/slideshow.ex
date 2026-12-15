@@ -4,27 +4,60 @@ defmodule PictureRail.App.Slideshow do
   fading out.
 
   Every `slideshow.interval_ms` it takes the next photo through the
-  `:next_photo` callback (`PictureRail.PhotoSource.next/0`, which never
+  `:next_photo` callback (`PictureRail.PhotoSource.next/1`, which never
   waits). The previous photo stays exposed for the length of the fade
   (`slideshow.fade_ms`) plus a margin, so the view can crossfade. While the
   panel is up the slideshow doesn't advance; it carries on at the next tick
   after the panel hides.
 
+  With `slideshow.fitting_only` it asks for photos that fit the screen the
+  way it's turned now (`PictureRail.PhotoFit`). Turning the frame, or the
+  setting on, brings up the next photo straight away.
+
   Exposes `%{current: photo | nil, previous: photo | nil, index: n, fade_ms: ms}`
-  where a photo is `%{path:, id:, portrait?:}` and `index` counts photos
+  where a photo is `%{path:, id:, width:, height:, portrait?:}` and `index` counts photos
   shown (the view keys each photo's layer on it).
   """
   use Solve.Controller, events: []
 
-  # How soon to look again while there's nothing to show yet.
+  alias PictureRail.PhotoFit
+
+  # How soon to look again while there's nothing to show yet, or nothing
+  # that fits.
   @empty_retry_ms 2_000
   @fade_margin_ms 200
 
   @impl Solve.Controller
-  def init(_params, _dependencies) do
+  def init(_params, dependencies) do
     send(self(), :tick)
-    %{current: nil, previous: nil, index: 0, timer: nil, clear: nil}
+
+    %{
+      current: nil,
+      previous: nil,
+      index: 0,
+      timer: nil,
+      clear: nil,
+      wanted: wanted(dependencies)
+    }
   end
+
+  @impl Solve.Controller
+  def deps_changed(%{wanted: before} = state, deps, _params) do
+    wanted = wanted(deps)
+    if wanted not in [before, :any], do: send(self(), :tick)
+    %{state | wanted: wanted}
+  end
+
+  # Which photos to ask for, by how the UI is laid out.
+  defp wanted(%{orientation: %{portrait?: portrait?}} = deps) do
+    case {timings(deps), portrait?} do
+      {%{fitting_only: true}, true} -> :portrait
+      {%{fitting_only: true}, _} -> :landscape
+      _ -> :any
+    end
+  end
+
+  defp wanted(_deps), do: :any
 
   def handle_info(:tick, state, deps, callbacks), do: tick(state, deps, callbacks)
 
@@ -42,9 +75,25 @@ defmodule PictureRail.App.Slideshow do
     if panel_visible?(deps) do
       schedule(state, interval)
     else
-      state = advance(state, callbacks.next_photo.(), fade)
-      schedule(state, if(state.current, do: interval, else: @empty_retry_ms))
+      screen = deps |> wanted() |> screen(callbacks)
+      next = advance(state, callbacks.next_photo.(screen), fade)
+      schedule(next, if(waiting?(state, next, screen), do: @empty_retry_ms, else: interval))
     end
+  end
+
+  # Nothing to show yet, or the photo on screen stayed there for want of
+  # one that fits.
+  defp waiting?(_state, %{current: nil}, _screen), do: true
+
+  defp waiting?(state, next, screen),
+    do: next.index == state.index and not PhotoFit.fits?(next.current, screen)
+
+  defp screen(:any, _callbacks), do: nil
+
+  defp screen(wanted, callbacks) do
+    # a window on the host has no size until it's drawn
+    {w, h} = callbacks.screen_size.() || {1920, 1080}
+    if wanted == :portrait, do: {min(w, h), max(w, h)}, else: {max(w, h), min(w, h)}
   end
 
   defp advance(state, {:ok, entry}, fade) do
@@ -79,7 +128,7 @@ defmodule PictureRail.App.Slideshow do
 
   defp to_photo(%{id: id, path: path, width: width, height: height}) do
     portrait? = is_integer(width) and is_integer(height) and height > width
-    %{path: path, id: id, portrait?: portrait?}
+    %{path: path, id: id, width: width, height: height, portrait?: portrait?}
   end
 
   defp panel_visible?(%{panel: %{visible?: true}}), do: true

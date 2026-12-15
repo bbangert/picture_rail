@@ -7,7 +7,8 @@ defmodule PictureRail.Uploads.Source do
   A pass shows every photo once, in a shuffled order, before any comes
   round again. The web page calls `changed/0` after an upload or a
   removal: new photos go to the front of the pass, so one just sent shows
-  next, and removed ones are dropped from it.
+  next, and removed ones are dropped from it. While only photos that fit
+  the screen are wanted, the others keep their place in the pass.
 
   Status (reported to the `:photos` controller): `:online`, or `:empty`
   while there's nothing uploaded yet.
@@ -17,7 +18,7 @@ defmodule PictureRail.Uploads.Source do
 
   use GenServer
 
-  alias PictureRail.{PhotoSource, Uploads}
+  alias PictureRail.{PhotoFit, PhotoSource, Uploads}
 
   @impl PictureRail.PhotoSource
   def type, do: "uploads"
@@ -53,7 +54,7 @@ defmodule PictureRail.Uploads.Source do
   def child_spec(opts), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [opts]}}
 
   @impl PictureRail.PhotoSource
-  def next(server), do: GenServer.call(server, :next)
+  def next(server, screen), do: GenServer.call(server, {:next, screen})
 
   @impl PictureRail.PhotoSource
   def stats(server), do: GenServer.call(server, :stats)
@@ -106,8 +107,8 @@ defmodule PictureRail.Uploads.Source do
   def handle_continue(:scan, state), do: {:noreply, state |> scan() |> notify()}
 
   @impl GenServer
-  def handle_call(:next, _from, state) do
-    {reply, state} = take(state)
+  def handle_call({:next, screen}, _from, state) do
+    {reply, state} = take(state, screen)
     {:reply, reply, state}
   end
 
@@ -116,31 +117,44 @@ defmodule PictureRail.Uploads.Source do
   @impl GenServer
   def handle_cast(:changed, state), do: {:noreply, state |> scan() |> notify()}
 
-  # The next photo of the pass whose file is still there. A new pass
-  # starts when this one runs out, not opening with the photo on screen.
-  defp take(%{photos: photos} = state) when map_size(photos) == 0,
+  # The next photo of the pass that's wanted and whose file is still
+  # there. When the pass has none left, every wanted photo joins it again,
+  # not opening with the one on screen.
+  defp take(%{photos: photos} = state, _screen) when map_size(photos) == 0,
     do: {:none, %{state | pass: [], current: nil}}
 
-  defp take(%{pass: []} = state) do
-    ids = state.photos |> Map.keys() |> Enum.shuffle()
+  defp take(state, screen) do
+    wanted = wanted(state.photos, screen)
 
-    ids =
-      case ids do
-        [first | [_ | _] = rest] when first == state.current -> rest ++ [first]
-        ids -> ids
-      end
+    case Enum.find(state.pass, &(&1 in wanted)) do
+      nil ->
+        take(%{state | pass: state.pass ++ shuffle(wanted, state.current)}, screen)
 
-    take(%{state | pass: ids})
+      id ->
+        photo = state.photos[id]
+        state = %{state | pass: List.delete(state.pass, id)}
+
+        if File.regular?(photo.path) do
+          {{:ok, entry(photo)}, %{state | current: id}}
+        else
+          # removed behind our back (over SSH): forget it and look again
+          take(%{state | photos: Map.delete(state.photos, id)}, screen)
+        end
+    end
   end
 
-  defp take(%{pass: [id | rest]} = state) do
-    photo = state.photos[id]
+  # The photos that fit, or all of them when none does.
+  defp wanted(photos, screen) do
+    case for {id, photo} <- photos, PhotoFit.fits?(photo, screen), do: id do
+      [] -> Map.keys(photos)
+      fitting -> fitting
+    end
+  end
 
-    if File.regular?(photo.path) do
-      {{:ok, entry(photo)}, %{state | pass: rest, current: id}}
-    else
-      # removed behind our back (over SSH): forget it and look again
-      take(%{state | pass: rest, photos: Map.delete(state.photos, id)})
+  defp shuffle(ids, current) do
+    case Enum.shuffle(ids) do
+      [^current | [_ | _] = rest] -> rest ++ [current]
+      ids -> ids
     end
   end
 

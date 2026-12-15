@@ -103,7 +103,7 @@ defmodule PictureRail.ICloud.Source do
   end
 
   @impl PictureRail.PhotoSource
-  defdelegate next(server), to: Cache, as: :next_photo
+  defdelegate next(server, screen), to: Cache, as: :next_photo
 
   @impl PictureRail.PhotoSource
   defdelegate stats(server), to: Cache

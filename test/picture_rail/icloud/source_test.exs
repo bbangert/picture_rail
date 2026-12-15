@@ -327,7 +327,7 @@ defmodule PictureRail.ICloud.SourceTest do
     )
 
     assert_receive {:stats, %{status: :online, photos: 2, ready: 2}}, 2_000
-    assert {:ok, %{path: path, width: 2048, height: 1536, clip: nil}} = Source.next(name)
+    assert {:ok, %{path: path, width: 2048, height: 1536, clip: nil}} = Source.next(name, nil)
     assert File.read!(path) == @jpeg
   end
 end

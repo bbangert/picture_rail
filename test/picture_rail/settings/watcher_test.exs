@@ -235,7 +235,12 @@ defmodule PictureRail.Settings.WatcherTest do
                )
 
       assert Watcher.current(watcher).home_assistant == nil
-      assert Watcher.current(watcher).slideshow == %{interval_ms: 9_000, fade_ms: 1_500}
+
+      assert Watcher.current(watcher).slideshow == %{
+               interval_ms: 9_000,
+               fade_ms: 1_500,
+               fitting_only: false
+             }
     end
 
     test "invalid results are refused and the file is left as it was", %{tmp_dir: dir} do

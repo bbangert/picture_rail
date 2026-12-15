@@ -91,7 +91,11 @@ defmodule PictureRail.Settings do
   @type t :: %__MODULE__{
           photo_source: PhotoSource.t() | nil,
           home_assistant: HomeAssistant.t() | nil,
-          slideshow: %{interval_ms: pos_integer(), fade_ms: non_neg_integer()},
+          slideshow: %{
+            interval_ms: pos_integer(),
+            fade_ms: non_neg_integer(),
+            fitting_only: boolean()
+          },
           cache: %{window: pos_integer(), include_live_photos: boolean()},
           panel: %{timeout_ms: pos_integer(), long_press_ms: pos_integer()},
           live_photo: %{pause_ms: non_neg_integer()}

@@ -149,7 +149,8 @@ navigation. Setup has four sections:
   phone](#from-a-phone-or-laptop). Uploads has nothing to set up: choose it, save, and add photos from a phone
   ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
-- **Slideshow & panel**: the photo interval and fade, how many photos
+- **Slideshow & panel**: the photo interval and fade, whether to show
+  [only photos that fit](#only-photos-that-fit), how many photos
   are kept ready, Live Photos, and the panel's timings.
 
 Changes are kept as a draft until SAVE, which checks them as the settings
@@ -227,7 +228,7 @@ file is logged and the previous settings stay in use.
     "url": "http://homeassistant.local:8123",
     "token": "..."
   },
-  "slideshow": {"interval_ms": 6000, "fade_ms": 1500},
+  "slideshow": {"interval_ms": 6000, "fade_ms": 1500, "fitting_only": false},
   "cache": {"window": 25, "include_live_photos": true},
   "panel": {"timeout_ms": 30000, "long_press_ms": 500},
   "live_photo": {"pause_ms": 3000}
@@ -249,6 +250,16 @@ with a space between links.
 
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
+
+### Only photos that fit
+
+Photos are shown whole, so a portrait photo on a landscape screen has
+large black bars beside it. With `slideshow.fitting_only` set to `true`
+("Only photos that fit"), the frame skips photos that would cover less
+than 70% of the screen. In landscape it shows the usual landscape photos
+(4:3, 3:2, 16:9), and leaves out portrait ones, squares and wide
+panoramas; stand the frame upright and it's the other way round. If none
+of the photos fits, it shows them all.
 
 ### Adding a photo source
 

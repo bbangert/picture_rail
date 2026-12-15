@@ -16,7 +16,7 @@ defmodule PictureRail.App.SlideshowTest do
     {:ok, agent} = Agent.start_link(fn -> entries end)
 
     %{
-      next_photo: fn ->
+      next_photo: fn _screen ->
         Agent.get_and_update(agent, fn
           [e | rest] -> {{:ok, e}, rest}
           [] -> {:none, []}
@@ -104,5 +104,76 @@ defmodule PictureRail.App.SlideshowTest do
     state = Slideshow.tick(state, @deps, photos([entry(1)]))
     state = Slideshow.tick(state, @deps, photos([entry(1)]))
     assert %{current: %{id: "p1"}, previous: nil, index: 1} = Slideshow.expose(state, @deps, nil)
+  end
+
+  # -- Only photos that fit --
+
+  @fitting put_in(@deps, [:settings, :settings, :slideshow, :fitting_only], true)
+
+  defp turned(portrait?), do: Map.put(@fitting, :orientation, %{portrait?: portrait?})
+
+  # Tells the test which screen it was asked for, and hands out `entry`.
+  defp asked(entry, size \\ {800, 1280}) do
+    test = self()
+
+    %{
+      next_photo: fn screen ->
+        send(test, {:asked, screen})
+        entry
+      end,
+      screen_size: fn -> size end
+    }
+  end
+
+  test "asks for photos that fit the screen as it's turned, when set to" do
+    callbacks = asked({:ok, entry(1)})
+
+    Slideshow.tick(init(), turned(false), callbacks)
+    assert_received {:asked, {1280, 800}}
+    Slideshow.tick(init(), turned(true), callbacks)
+    assert_received {:asked, {800, 1280}}
+
+    # a window that hasn't been drawn yet
+    Slideshow.tick(init(), turned(true), asked({:ok, entry(1)}, nil))
+    assert_received {:asked, {1080, 1920}}
+
+    any = Map.put(@deps, :orientation, %{portrait?: true})
+    Slideshow.tick(init(), any, callbacks)
+    assert_received {:asked, nil}
+  end
+
+  test "turning the frame, or the setting on, looks for a photo at once" do
+    landscape = turned(false)
+    state = Slideshow.init(nil, landscape)
+    assert_receive :tick
+
+    state = Slideshow.deps_changed(state, landscape, nil)
+    refute_received :tick
+    state = Slideshow.deps_changed(state, turned(true), nil)
+    assert_received :tick
+
+    # any photo will do: the one on screen can stay
+    state = Slideshow.deps_changed(state, Map.put(@deps, :orientation, %{portrait?: true}), nil)
+    refute_received :tick
+    state = Slideshow.deps_changed(state, Map.put(@deps, :orientation, %{portrait?: false}), nil)
+    refute_received :tick
+    Slideshow.deps_changed(state, landscape, nil)
+    assert_received :tick
+  end
+
+  test "a photo kept for want of one that fits is replaced soon" do
+    slow = put_in(turned(true), [:settings, :settings, :slideshow, :interval_ms], 3_600_000)
+    landscape = asked({:ok, entry(1)})
+
+    # the only photo there is: shown for the interval
+    state = Slideshow.tick(init(), slow, landscape)
+    assert Process.read_timer(state.timer) > 3_000_000
+    # still the same one: a fitting one may be on its way
+    state = Slideshow.tick(state, slow, landscape)
+    assert Process.read_timer(state.timer) <= 2_000
+
+    state = Slideshow.tick(state, slow, asked({:ok, entry(2, 3, 4)}))
+    assert state.current.id == "p2"
+    assert Process.read_timer(state.timer) > 3_000_000
   end
 end

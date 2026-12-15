@@ -61,6 +61,13 @@ defmodule PictureRail.Settings.Sections do
         max: 10_000,
         step: 250,
         help: "Shorter than the photo interval"
+      },
+      %Field{
+        key: "fitting_only",
+        label: "Only photos that fit",
+        type: :toggle,
+        default: false,
+        help: "Skip photos that would leave large black bars, whichever way up the frame is"
       }
     ]
   end
@@ -128,7 +135,7 @@ defmodule PictureRail.Settings.Sections do
   def defaults(name), do: Map.new(fields(name), &{atom_key(&1.key), &1.default})
 
   @atom_keys Map.new(
-               ~w(interval_ms fade_ms window include_live_photos timeout_ms long_press_ms pause_ms)a,
+               ~w(interval_ms fade_ms fitting_only window include_live_photos timeout_ms long_press_ms pause_ms)a,
                &{Atom.to_string(&1), &1}
              )
 

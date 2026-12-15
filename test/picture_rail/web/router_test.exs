@@ -243,7 +243,12 @@ defmodule PictureRail.Web.RouterTest do
     assert page.resp_body =~ ~r{value="25" min="1" max="\d+" step="1"}
 
     assert redirected_to(save(ctx, conn, "display", params)) =~ "saved=1"
-    assert saved(ctx)["slideshow"] == %{"interval_ms" => 12_000, "fade_ms" => 750}
+
+    assert saved(ctx)["slideshow"] == %{
+             "interval_ms" => 12_000,
+             "fade_ms" => 750,
+             "fitting_only" => false
+           }
   end
 
   test "albums from the saved source, escaped; unloaded albums are kept", ctx do
