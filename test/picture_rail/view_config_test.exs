@@ -23,9 +23,18 @@ defmodule PictureRail.View.ConfigTest do
 
     assert assets.runtime_paths.allowlist == [
              PictureRail.Paths.photo_cache_dir(),
+             PictureRail.Paths.icloud_cache_dir(),
              PictureRail.Paths.uploads_dir(),
              Picture.dir()
            ]
+
+    # where each source's process keeps its photos
+    for source <- PictureRail.PhotoSource.sources() do
+      name = :"config_test_#{System.unique_integer([:positive])}"
+      start_supervised!(source.child_spec(name: name, config: %{}))
+      assert :sys.get_state(name).dir in assets.runtime_paths.allowlist
+      stop_supervised!(source.child_spec(name: name, config: %{}).id)
+    end
 
     for font <- assets.fonts do
       assert File.exists?(Application.app_dir(:picture_rail, Path.join("priv", font.source)))

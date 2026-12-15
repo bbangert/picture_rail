@@ -33,5 +33,5 @@ defmodule PictureRail.Paths do
   has to add it, or its photos show as a red cross.
   """
   @spec photo_dirs() :: [Path.t()]
-  def photo_dirs, do: [photo_cache_dir(), uploads_dir()]
+  def photo_dirs, do: [photo_cache_dir(), icloud_cache_dir(), uploads_dir()]
 end
