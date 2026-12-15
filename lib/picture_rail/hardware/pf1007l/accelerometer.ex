@@ -4,10 +4,11 @@ defmodule PictureRail.Hardware.PF1007L.Accelerometer do
   directly from `/dev/i2c-1`: 12-bit X/Y/Z, left-justified in 16 bits (LSB
   first) at 0x28-0x2D, about 16384 counts per g in the +/-2 g range.
 
-  Standing upright in portrait the frame reads about +1 g on X, and in
-  landscape about -1 g on Y. On its stand it leans well back, so much of
-  gravity is on Z: which way up it is comes from comparing X with Y, not
-  from how much of gravity either carries.
+  Standing in landscape the frame reads about -1 g on X, and in portrait
+  about 1 g on Y. (That's a quarter turn from what the system's sample app
+  expects.) On its stand it leans well back, so much of gravity is on Z:
+  which way up it is comes from comparing X with Y, not from how much of
+  gravity either carries.
 
   Each change is reported with `PictureRail.Orientation.report/1` (or the
   `:report` function given in the options).
@@ -103,8 +104,8 @@ defmodule PictureRail.Hardware.PF1007L.Accelerometer do
   def classify(%{x: x, y: y}, previous) do
     cond do
       abs(x) < @flat and abs(y) < @flat -> :flat
-      abs(x) > abs(y) + @margin -> if x > 0, do: :portrait_x_pos, else: :portrait_x_neg
-      abs(y) > abs(x) + @margin -> if y < 0, do: :landscape, else: :landscape_inverted
+      abs(x) > abs(y) + @margin -> if x < 0, do: :landscape, else: :landscape_inverted
+      abs(y) > abs(x) + @margin -> if y < 0, do: :portrait_x_pos, else: :portrait_x_neg
       true -> previous
     end
   end

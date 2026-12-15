@@ -16,11 +16,11 @@ defmodule PictureRail.Hardware.PF1007LTest do
     end
 
     test "the orientation is found while leaning back on the stand" do
-      # the first is the sample app's starting value for portrait; the rest mirror it
-      assert Accelerometer.classify(g(0.56, 0.0, 0.85), :unknown) == :portrait_x_pos
-      assert Accelerometer.classify(g(-0.56, 0.0, 0.85), :unknown) == :portrait_x_neg
-      assert Accelerometer.classify(g(0.0, -0.56, 0.85), :unknown) == :landscape
-      assert Accelerometer.classify(g(0.0, 0.56, 0.85), :unknown) == :landscape_inverted
+      # the first is as read on a frame standing in landscape; the rest follow from it
+      assert Accelerometer.classify(g(-0.97, 0.0, 0.24), :unknown) == :landscape
+      assert Accelerometer.classify(g(0.56, 0.0, 0.85), :unknown) == :landscape_inverted
+      assert Accelerometer.classify(g(0.0, -0.56, 0.85), :unknown) == :portrait_x_pos
+      assert Accelerometer.classify(g(0.0, 0.56, 0.85), :unknown) == :portrait_x_neg
     end
 
     test "lying down is flat; halfway between two keeps the previous one" do
