@@ -106,6 +106,13 @@ defmodule PictureRail.App.SlideshowTest do
     assert %{current: %{id: "p1"}, previous: nil, index: 1} = Slideshow.expose(state, @deps, nil)
   end
 
+  test "says whether photos fill the screen" do
+    state = init()
+    refute Slideshow.expose(state, @deps, nil).zoom?
+    zoom = put_in(@deps, [:settings, :settings, :slideshow, :zoom], true)
+    assert Slideshow.expose(state, zoom, nil).zoom?
+  end
+
   # -- Only photos that fit --
 
   @fitting put_in(@deps, [:settings, :settings, :slideshow, :fitting_only], true)

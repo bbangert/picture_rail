@@ -14,9 +14,10 @@ defmodule PictureRail.App.Slideshow do
   way it's turned now (`PictureRail.PhotoFit`). Turning the frame, or the
   setting on, brings up the next photo straight away.
 
-  Exposes `%{current: photo | nil, previous: photo | nil, index: n, fade_ms: ms}`
+  Exposes `%{current: photo | nil, previous: photo | nil, index: n, fade_ms: ms, zoom?: boolean}`
   where a photo is `%{path:, id:, width:, height:, portrait?:}` and `index` counts photos
-  shown (the view keys each photo's layer on it).
+  shown (the view keys each photo's layer on it). `zoom?` is whether photos
+  fill the screen (`slideshow.zoom`).
   """
   use Solve.Controller, events: []
 
@@ -139,11 +140,14 @@ defmodule PictureRail.App.Slideshow do
 
   @impl Solve.Controller
   def expose(state, deps, _params) do
+    timings = timings(deps)
+
     %{
       current: state.current,
       previous: state.previous,
       index: state.index,
-      fade_ms: timings(deps).fade_ms
+      fade_ms: timings.fade_ms,
+      zoom?: Map.get(timings, :zoom, false)
     }
   end
 end

@@ -239,7 +239,8 @@ defmodule PictureRail.Settings.WatcherTest do
       assert Watcher.current(watcher).slideshow == %{
                interval_ms: 9_000,
                fade_ms: 1_500,
-               fitting_only: false
+               fitting_only: false,
+               zoom: false
              }
     end
 

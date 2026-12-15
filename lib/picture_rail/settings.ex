@@ -94,7 +94,8 @@ defmodule PictureRail.Settings do
           slideshow: %{
             interval_ms: pos_integer(),
             fade_ms: non_neg_integer(),
-            fitting_only: boolean()
+            fitting_only: boolean(),
+            zoom: boolean()
           },
           cache: %{window: pos_integer(), include_live_photos: boolean()},
           panel: %{timeout_ms: pos_integer(), long_press_ms: pos_integer()},

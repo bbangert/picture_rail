@@ -247,7 +247,8 @@ defmodule PictureRail.Web.RouterTest do
     assert saved(ctx)["slideshow"] == %{
              "interval_ms" => 12_000,
              "fade_ms" => 750,
-             "fitting_only" => false
+             "fitting_only" => false,
+             "zoom" => false
            }
   end
 

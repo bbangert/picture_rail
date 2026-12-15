@@ -68,6 +68,13 @@ defmodule PictureRail.Settings.Sections do
         type: :toggle,
         default: false,
         help: "Skip photos that would leave large black bars, whichever way up the frame is"
+      },
+      %Field{
+        key: "zoom",
+        label: "Zoom to fill",
+        type: :toggle,
+        default: false,
+        help: "No black bars: photos fill the screen and their edges are cut off"
       }
     ]
   end
@@ -135,7 +142,7 @@ defmodule PictureRail.Settings.Sections do
   def defaults(name), do: Map.new(fields(name), &{atom_key(&1.key), &1.default})
 
   @atom_keys Map.new(
-               ~w(interval_ms fade_ms fitting_only window include_live_photos timeout_ms long_press_ms pause_ms)a,
+               ~w(interval_ms fade_ms fitting_only zoom window include_live_photos timeout_ms long_press_ms pause_ms)a,
                &{Atom.to_string(&1), &1}
              )
 

@@ -159,10 +159,16 @@ defmodule PictureRail.View do
 
   defp overlay(_state, _orientation, _panel, false), do: []
 
-  defp previous_photo(%{previous: %{path: path}}),
-    do: [Background.image({:path, path}, fit: :contain)]
+  defp previous_photo(%{previous: %{path: path}} = slideshow),
+    do: [photo_image(path, slideshow)]
 
   defp previous_photo(_slideshow), do: []
+
+  # Whole, or filling the screen with what sticks out cut off evenly.
+  defp photo_image(path, slideshow) do
+    fit = if slideshow[:zoom?], do: :cover, else: :contain
+    Background.image({:path, path}, fit: fit)
+  end
 
   defp rotation_attrs({w, h}, %{rotation: degrees}) when degrees in [90, 270],
     do: [width(px(h)), height(px(w)), center_x(), center_y(), rotate(degrees)]
@@ -199,7 +205,7 @@ defmodule PictureRail.View do
             )
           ],
           el(
-            [width(fill()), height(fill()), Background.image({:path, path}, fit: :contain)] ++ tap,
+            [width(fill()), height(fill()), photo_image(path, slideshow)] ++ tap,
             none()
           )
         )

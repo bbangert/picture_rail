@@ -33,7 +33,13 @@ defmodule PictureRail.SettingsTest do
     assert %HomeAssistant{url: "http://ha.lan:8123", token: "secret-token", ssl_verify: true} =
              settings.home_assistant
 
-    assert settings.slideshow == %{interval_ms: 10_000, fade_ms: 1_500, fitting_only: false}
+    assert settings.slideshow == %{
+             interval_ms: 10_000,
+             fade_ms: 1_500,
+             fitting_only: false,
+             zoom: false
+           }
+
     assert settings.cache == %{window: 40, include_live_photos: false}
     assert settings.panel == %{timeout_ms: 30_000, long_press_ms: 500}
     assert settings.live_photo == %{pause_ms: 3_000}
@@ -86,7 +92,8 @@ defmodule PictureRail.SettingsTest do
     assert Settings.values(settings, "slideshow") == %{
              "interval_ms" => 10_000,
              "fade_ms" => 1_500,
-             "fitting_only" => false
+             "fitting_only" => false,
+             "zoom" => false
            }
 
     assert Settings.values(Settings.defaults(), "photo_source") == nil
