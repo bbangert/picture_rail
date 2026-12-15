@@ -5,6 +5,7 @@ A Home Assistant dashboard and photo frame for Nerves touch displays.
 - Full-screen photos from your [Immich](https://immich.app) albums, with
   GPU crossfades. A rolling cache of the next photos keeps the slideshow
   going when the network is down.
+- Or photos from iCloud shared albums, given just the album's link.
 - Or photos sent straight from a phone: scan the frame's QR code, choose
   photos, and they're on the frame. No server needed.
 - Tap the screen for an LCARS-style panel with every Home Assistant
@@ -142,8 +143,10 @@ navigation. Setup has four sections:
   A wrong password, or a network out of reach, puts the previous one back.
 - **Photos**: the photo source and its settings. For Immich, that's the
   server URL and the API key, then LOAD lists your albums to choose from.
-  TEST checks the connection without saving. Uploads has nothing to set
-  up: choose it, save, and add photos from a phone
+  TEST checks the connection without saving. For iCloud, it's the links
+  of one or more shared albums ([iCloud shared
+  albums](#icloud-shared-albums)), easiest to paste [from a
+  phone](#from-a-phone-or-laptop). Uploads has nothing to set up: choose it, save, and add photos from a phone
   ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
 - **Slideshow & panel**: the photo interval and fade, how many photos
@@ -240,7 +243,9 @@ shown. Leave a section out to switch that service off. Picture Rail keeps
 the file readable only by its owner (mode 0600).
 
 For uploaded photos the photo source is just
-`"photo_source": {"type": "uploads"}`.
+`"photo_source": {"type": "uploads"}`, and for iCloud shared albums
+`{"type": "icloud", "links": "https://photos.icloud.com/shared/album/..."}`,
+with a space between links.
 
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
@@ -249,7 +254,8 @@ self-signed certificate on an `https://` URL.
 
 A photo source is a module implementing the `PictureRail.PhotoSource`
 behaviour (`PictureRail.Immich.Source` is the example with a server
-behind it, `PictureRail.Uploads.Source` the one with nothing to set up):
+behind it, `PictureRail.Uploads.Source` the one with nothing to set up, and
+`PictureRail.ICloud.Source` one that reuses Immich's photo cache):
 
 - `type/0` is the value of `photo_source.type` that selects it, and
   `label/0` its name on the Setup page.
@@ -269,8 +275,34 @@ Then list it, with the sources you keep:
 
 ```elixir
 config :picture_rail,
-  photo_sources: [PictureRail.Immich.Source, PictureRail.Uploads.Source, MySource]
+  photo_sources: [
+    PictureRail.Immich.Source,
+    PictureRail.ICloud.Source,
+    PictureRail.Uploads.Source,
+    MySource
+  ]
 ```
+
+### iCloud shared albums
+
+In Photos on iOS 27 or later, share the album, let **Anyone with the
+Link** open it, and copy the link. It looks like
+`https://photos.icloud.com/shared/album/...`. The frame needs no Apple
+Account; it checks for new and removed photos every ten minutes.
+
+- Anyone who has the link can see the album, and Apple also gives them
+  the owner's name and Apple Account email address. Treat the link like a
+  password. The frame keeps it in its settings and out of its log.
+- The frame shows the 2048-pixel JPEG iCloud makes of each photo. iCloud
+  makes none for a photo smaller than that: if it isn't a JPEG or PNG
+  itself (a cropped HEIC, say), the frame only gets its thumbnail, which
+  looks soft.
+- Videos are left out, and Live Photos are stills.
+- Links to the older public websites
+  (`www.icloud.com/sharedalbum/#...`) don't work.
+- Apple has no documented way to read these albums. The frame does what
+  the album's web page does, so a change there can break it until Picture
+  Rail is updated. The photos already on the frame keep showing.
 
 ### Immich API key
 

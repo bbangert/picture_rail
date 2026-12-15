@@ -143,7 +143,7 @@ defmodule PictureRail.PhotoSourceTest do
   test "module lookup by type" do
     assert PhotoSource.module_for("immich") == {:ok, PictureRail.Immich.Source}
     assert PhotoSource.module_for("nope") == :error
-    assert PhotoSource.types() == ["immich", "uploads"]
+    assert PhotoSource.types() == ["immich", "icloud", "uploads"]
     assert PhotoSource.status_message(FakeSource, :weird) == nil
   end
 end

@@ -34,7 +34,10 @@ defmodule PictureRail.Immich.Cache do
   (a download's files deleted), so a deselected album can't slip in.
   Timers carry a token, so a stale one is ignored.
 
-  It is the Immich photo source's process (`PictureRail.Immich.Source`).
+  It is the process of the Immich photo source (`PictureRail.Immich.Source`)
+  and of the iCloud one (`PictureRail.ICloud.Source`), which passes its own
+  `:api`, `:config`, `:select`, `:dir` and `:label`; "Immich" here stands
+  for whichever server it is. `supervised/2` is the child spec both use.
   Status (reported to the `:photos` controller): `:unconfigured`,
   `:connecting`, `:online`, `:offline`, `:invalid_key`,
   `{:missing_permission, message}` or `:no_albums`.
@@ -62,7 +65,9 @@ defmodule PictureRail.Immich.Cache do
     backoff_max_ms: 300_000,
     album_poll_ms: 600_000,
     task_sup: PictureRail.TaskSup,
-    app: PictureRail.App
+    app: PictureRail.App,
+    # names the server in the log
+    label: "Immich"
   ]
 
   # -- API --
@@ -71,6 +76,48 @@ defmodule PictureRail.Immich.Cache do
   def start_link(opts \\ []) do
     {name, opts} = Keyword.pop(opts, :name, __MODULE__)
     GenServer.start_link(__MODULE__, opts, name: name)
+  end
+
+  @doc """
+  A source's child spec: the cache (registered as `name`) and the tasks it
+  downloads in, as one subtree that lives and dies together
+  (`:one_for_all`). Stopping the source stops the cache, then its tasks,
+  before a replacement can start and tidy the same directory, and a crashed
+  cache takes its downloads with it for the same reason. The tasks come
+  first: the cache can start some in init.
+  """
+  @spec supervised(GenServer.name(), keyword()) :: Supervisor.child_spec()
+  def supervised(name, opts \\ []) do
+    tasks = tasks_name(name)
+
+    children = [
+      {Task.Supervisor, name: tasks},
+      {__MODULE__, Keyword.merge(opts, name: name, task_sup: tasks)}
+    ]
+
+    %{
+      id: __MODULE__,
+      type: :supervisor,
+      start: {Supervisor, :start_link, [children, [strategy: :one_for_all]]}
+    }
+  end
+
+  # Next to the cache's name: in its registry, or beside its atom.
+  defp tasks_name({:via, Registry, {registry, _key, _value}}),
+    do: {:via, Registry, {registry, {__MODULE__, :tasks}}}
+
+  defp tasks_name(name) when is_atom(name), do: Module.concat(name, Tasks)
+
+  @doc "`next/1` as a photo source answers it (`t:PictureRail.PhotoSource.photo/0`)."
+  @spec next_photo(GenServer.server()) :: {:ok, PictureRail.PhotoSource.photo()} | :none
+  def next_photo(server) do
+    case next(server) do
+      {:ok, %{asset: asset, path: path, clip: clip}} ->
+        {:ok, %{id: asset.id, path: path, width: asset.width, height: asset.height, clip: clip}}
+
+      :none ->
+        :none
+    end
   end
 
   @doc """
@@ -94,6 +141,10 @@ defmodule PictureRail.Immich.Cache do
       api: opts[:api],
       opts: Map.new(opts),
       dir: Keyword.get_lazy(opts, :dir, &PictureRail.Paths.photo_cache_dir/0),
+      # the source's part of the settings (nil: not set up), and which of
+      # the listed albums it wants
+      config_fun: Keyword.get(opts, :config, &Source.immich/1),
+      select_fun: Keyword.get(opts, :select, &select_albums/2),
       settings_fun: Keyword.get(opts, :settings, &Settings.current/0),
       notify: Keyword.get(opts, :notify, &notify_app/1),
       immich: nil,
@@ -167,7 +218,7 @@ defmodule PictureRail.Immich.Cache do
   end
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{op: {ref, kind, gen}} = state) do
-    Logger.warning("Immich cache: #{inspect(kind)} crashed: #{inspect(reason)}")
+    Logger.warning("#{state.opts.label} cache: #{inspect(kind)} crashed: #{inspect(reason)}")
     state = %{state | op: nil}
     {:noreply, if(gen == state.gen, do: failed(state, :offline), else: state)}
   end
@@ -179,7 +230,10 @@ defmodule PictureRail.Immich.Cache do
 
   # A crashed download counts as a failed one (tried again next pass).
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{download: {ref, asset, gen}} = state) do
-    Logger.warning("Immich cache: download of #{asset.id} crashed: #{inspect(reason)}")
+    Logger.warning(
+      "#{state.opts.label} cache: download of #{asset.id} crashed: #{inspect(reason)}"
+    )
+
     state = %{state | download: nil}
     state = if gen == state.gen, do: tried(state, asset), else: state
     {:noreply, maybe_download(state)}
@@ -216,7 +270,7 @@ defmodule PictureRail.Immich.Cache do
 
   defp apply_settings(state) do
     settings = state.settings_fun.()
-    immich = Source.immich(settings)
+    immich = state.config_fun.(settings)
     window = settings.cache.window
     include_live? = settings.cache.include_live_photos
 
@@ -227,7 +281,7 @@ defmodule PictureRail.Immich.Cache do
         |> maybe_download()
 
       immich == nil ->
-        Logger.info("Immich cache: Immich isn't configured")
+        Logger.info("#{state.opts.label} cache: not configured")
 
         cancel_timer(state)
         |> Map.merge(%{
@@ -302,7 +356,9 @@ defmodule PictureRail.Immich.Cache do
     do: state |> refresh_index(albums) |> schedule(:poll_albums, state.opts.album_poll_ms)
 
   defp op_done({:list, album_ids, versions}, {:ok, assets}, state) do
-    Logger.info("Immich cache: #{length(assets)} photos in #{length(album_ids)} album(s)")
+    Logger.info(
+      "#{state.opts.label} cache: #{length(assets)} photos in #{length(album_ids)} album(s)"
+    )
 
     %{state | index: assets, album_ids: album_ids, album_versions: versions, pass: []}
     |> forget_removed()
@@ -315,12 +371,12 @@ defmodule PictureRail.Immich.Cache do
 
   # Re-list the photos only when a selected album's change fields moved.
   defp refresh_index(state, albums) do
-    selected = select_albums(albums, state.immich)
+    selected = state.select_fun.(albums, state.immich)
     versions = Map.new(selected, &{&1.id, Album.version(&1)})
 
     cond do
       selected == [] ->
-        Logger.warning("Immich cache: none of the configured albums were found")
+        Logger.warning("#{state.opts.label} cache: none of the configured albums were found")
         %{state | album_ids: []} |> set_status(:no_albums)
 
       versions == state.album_versions ->
@@ -357,7 +413,10 @@ defmodule PictureRail.Immich.Cache do
       end
 
     delay = state.backoff_ms
-    Logger.warning("Immich cache: #{inspect(reason)}, retrying in #{div(delay, 1000)} s")
+
+    Logger.warning(
+      "#{state.opts.label} cache: #{inspect(reason)}, retrying in #{div(delay, 1000)} s"
+    )
 
     %{state | backoff_ms: min(delay * 2, state.opts.backoff_max_ms)}
     |> set_status(status)
@@ -372,7 +431,7 @@ defmodule PictureRail.Immich.Cache do
   rescue
     exception ->
       Logger.error(
-        "Immich cache: #{function} raised: " <>
+        "Photo cache: #{inspect(api)}.#{function} raised: " <>
           Exception.format(:error, exception, __STACKTRACE__)
       )
 
@@ -535,7 +594,7 @@ defmodule PictureRail.Immich.Cache do
 
       {:error, reason} ->
         # The still is still worth showing.
-        Logger.warning("Immich cache: clip for #{asset.id} failed: #{inspect(reason)}")
+        Logger.warning("Photo cache: clip for #{asset.id} failed: #{inspect(reason)}")
         :ok
     end
   end
@@ -573,12 +632,12 @@ defmodule PictureRail.Immich.Cache do
   end
 
   defp download_done({:error, {:unsupported_format, type}}, asset, state) do
-    Logger.warning("Immich cache: skipping #{asset.id}, its preview is #{type}")
+    Logger.warning("#{state.opts.label} cache: skipping #{asset.id}, its preview is #{type}")
     %{state | bad: MapSet.put(state.bad, key(asset))} |> maybe_download() |> report()
   end
 
   defp download_done({:error, {:http_error, status}}, asset, state) do
-    Logger.warning("Immich cache: skipping #{asset.id} (HTTP #{status})")
+    Logger.warning("#{state.opts.label} cache: skipping #{asset.id} (HTTP #{status})")
     %{state | bad: MapSet.put(state.bad, key(asset))} |> maybe_download() |> report()
   end
 
@@ -586,7 +645,10 @@ defmodule PictureRail.Immich.Cache do
   # device's Wi-Fi can stall): check with a ping and carry on; only a
   # failed ping counts as offline.
   defp download_done({:error, :offline}, asset, state) do
-    Logger.warning("Immich cache: download of #{asset.id} failed, checking the server")
+    Logger.warning(
+      "#{state.opts.label} cache: download of #{asset.id} failed, checking the server"
+    )
+
     state |> tried(asset) |> schedule(:connect, 1_000)
   end
 
@@ -671,7 +733,9 @@ defmodule PictureRail.Immich.Cache do
         not MapSet.member?(keep, file),
         do: File.rm_rf(Path.join(state.dir, file))
 
-    if entries != [], do: Logger.info("Immich cache: #{length(entries)} photos on disk")
+    if entries != [],
+      do: Logger.info("#{state.opts.label} cache: #{length(entries)} photos on disk")
+
     %{state | ready: :queue.from_list(entries), seen: read_seen(state)} |> write_manifest()
   end
 
@@ -716,7 +780,7 @@ defmodule PictureRail.Immich.Cache do
   defp set_status(%{status: status} = state, status), do: state
 
   defp set_status(state, status) do
-    Logger.info("Immich cache: #{inspect(status)}")
+    Logger.info("#{state.opts.label} cache: #{inspect(status)}")
     report(%{state | status: status})
   end
 

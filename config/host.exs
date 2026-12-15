@@ -37,7 +37,10 @@ if config_env() == :test do
     start_web: false,
     data_dir: Path.expand("../tmp/test-data", __DIR__)
 
-  # Immich.Source's "Test" and album list talk to a Req.Test stub.
+  # The sources' "Test" and album list talk to a Req.Test stub.
   config :picture_rail, PictureRail.Immich.Source,
     req_options: [plug: {Req.Test, PictureRail.Immich.Source}]
+
+  config :picture_rail, PictureRail.ICloud.Source,
+    req_options: [plug: {Req.Test, PictureRail.ICloud.Source}]
 end
