@@ -18,4 +18,8 @@ defmodule PictureRail.Paths do
   @doc "Downloaded photos and Live Photo clips."
   @spec photo_cache_dir() :: Path.t()
   def photo_cache_dir, do: Path.join([data_dir(), "cache", "photos"])
+
+  @doc "Photos uploaded from the settings web page (`PictureRail.Uploads`)."
+  @spec uploads_dir() :: Path.t()
+  def uploads_dir, do: Path.join(data_dir(), "uploads")
 end

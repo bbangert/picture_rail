@@ -34,6 +34,15 @@ defmodule PictureRail.View.SetupPageTest do
     assert SetupPage.section_summary(:photo_source, exposed(%{})) == "Not set up"
     assert SetupPage.section_summary(:home_assistant, exposed(%{})) == "Not set up"
     assert SetupPage.section_summary(:photo_source, nil) == "Not set up"
+
+    uploads = exposed(%{"photo_source" => %{"type" => "uploads"}})
+    assert SetupPage.section_summary(:photo_source, uploads) == "Uploads"
+
+    assert SetupPage.section_summary(:photo_source, uploads, %{status: :online, photos: 12}) ==
+             "Uploads · 12 photos"
+
+    assert SetupPage.section_summary(:photo_source, uploads, %{status: :empty, photos: 0}) ==
+             "Uploads"
   end
 
   test "field rows of a section: values, masked or set secrets, bounds, choices" do

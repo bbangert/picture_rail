@@ -57,13 +57,15 @@ defmodule PictureRail.View.SetupPage do
         :error -> source["type"]
       end
 
+    # only a source that has albums (Immich) counts them
     albums =
-      case Map.get(source, "album_ids", []) do
-        [one] when is_binary(one) -> "1 album"
-        ids -> "#{length(ids)} albums"
+      case Map.get(source, "album_ids") do
+        nil -> []
+        [one] when is_binary(one) -> ["1 album"]
+        ids -> ["#{length(ids)} albums"]
       end
 
-    Enum.join([label, albums] ++ photo_count(photos), " · ")
+    Enum.join([label] ++ albums ++ photo_count(photos), " · ")
   end
 
   def section_summary(:home_assistant, %{settings: %{home_assistant: %{"url" => url}}}, _, _)

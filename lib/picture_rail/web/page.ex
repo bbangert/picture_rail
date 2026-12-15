@@ -1,8 +1,9 @@
 defmodule PictureRail.Web.Page do
   @moduledoc """
   The settings web page's HTML: the pairing form, the list of sections,
-  and a section's form (from `PictureRail.Web.Form.inputs/5`). Plain
-  server-rendered pages, no JavaScript.
+  a section's form (from `PictureRail.Web.Form.inputs/5`) and the uploaded
+  photos. Plain server-rendered pages. Only the photos page has a script
+  (`priv/web/upload.js`, which resizes photos before sending them).
 
   Templates escape everything they print with `h/1`; nothing is printed
   without it except the output of another template here.
@@ -41,6 +42,16 @@ defmodule PictureRail.Web.Page do
     title = Setup.label(assigns.section)
     layout(title, section_body(csrf, Map.put(assigns, :title, title)))
   end
+
+  @doc """
+  The uploaded photos, with the form that adds more. `assigns`: `:photos`
+  (`PictureRail.Uploads.list/1`), `:max_photos`, `:max_edge` (the longest
+  edge, in pixels, the page resizes a photo to), `:active?` (whether
+  Uploads is the photo source in use) and `:message` (`{:ok | :error,
+  text}` or `nil`).
+  """
+  @spec photos(String.t(), map()) :: String.t()
+  def photos(csrf, assigns), do: layout("Photos", photos_body(csrf, assigns))
 
   @doc "A plain page with a message (not found, and the like)."
   @spec message(String.t(), String.t()) :: String.t()
@@ -113,6 +124,9 @@ defmodule PictureRail.Web.Page do
 
   defp labelled?(%{field: %{type: type}}), do: type not in [:toggle, {:choices, :multi}]
 
+  defp count(1), do: "1 photo"
+  defp count(n), do: "#{n} photos"
+
   # -- Templates --
 
   EEx.function_from_string(
@@ -154,6 +168,14 @@ defmodule PictureRail.Web.Page do
     .message { padding: 12px 16px; border-radius: 12px; background: #1a1a24; }
     .message.ok { color: var(--sky); } .message.error { color: var(--red); }
     .code { width: 9em; font-size: 28px; letter-spacing: 6px; text-align: center; }
+    input[type=file] { width: 100%; padding: 12px 14px; font: inherit; color: #fff; background: #1a1a24; border: 2px solid var(--orange); border-radius: 12px; }
+    select { width: 100%; padding: 12px 14px; font: inherit; color: #fff; background: #1a1a24; border: 2px solid var(--orange); border-radius: 12px; }
+    .note a { color: var(--sky); }
+    .note.lead { margin: 0 0 22px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+    .tile { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+    .tile img { width: 100%; height: 120px; object-fit: cover; border-radius: 12px; background: #1a1a24; }
+    .tile button { min-width: 0; padding: 8px 16px; font-size: 15px; text-align: center; }
     </style>
     </head>
     <body>
@@ -192,7 +214,8 @@ defmodule PictureRail.Web.Page do
     <h1>Settings</h1>
     <div class="pills">
     <%= for {slug, label} <- sections do %><a class="pill" href="/settings/<%= h(slug) %>"><%= h(label) %></a>
-    <% end %></div>
+    <% end %><a class="pill" href="/photos">Uploaded photos</a>
+    </div>
     <p class="note">Wi-Fi is set on the frame itself.</p>
     <form method="post" action="/logout">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
@@ -228,6 +251,35 @@ defmodule PictureRail.Web.Page do
     <a class="pill back" href="/">Back</a>
     </div>
     </form>
+    """,
+    [:csrf, :a]
+  )
+
+  EEx.function_from_string(
+    :defp,
+    :photos_body,
+    ~S"""
+    <h1>Add photos</h1>
+    <%= case a.message do %><% {kind, text} -> %><p class="message <%= h(kind) %>"><%= h(text) %></p><% nil -> %><% end %>
+    <%= if not a.active? do %><p class="note lead">The frame shows these when its photo source is Uploads. <a href="/settings/photo_source">Choose the source</a></p><% end %>
+    <form id="upload" method="post" action="/photos" enctype="multipart/form-data" data-max-edge="<%= h(a.max_edge) %>">
+    <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
+    <div class="field"><label for="files">Photos</label>
+    <input type="file" id="files" name="photo" accept="image/*" multiple>
+    <p class="help">Each photo is resized to fit the frame before it's sent. The frame keeps up to <%= h(a.max_photos) %>.</p></div>
+    <p id="progress" class="message" hidden></p>
+    <noscript><p class="note">Adding photos needs JavaScript turned on for this page.</p></noscript>
+    <div class="buttons"><button type="submit">Send</button><a class="pill back" href="/">Back</a></div>
+    </form>
+    <h1><%= h(count(length(a.photos))) %> on the frame</h1>
+    <div class="grid">
+    <%= for photo <- a.photos do %><form class="tile" method="post" action="/photos/<%= h(photo.id) %>/delete">
+    <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
+    <img src="/photos/file/<%= h(photo.name) %>" width="<%= h(photo.width) %>" height="<%= h(photo.height) %>" loading="lazy" alt="">
+    <button class="second" type="submit">Remove</button>
+    </form>
+    <% end %></div>
+    <script src="/assets/upload.js"></script>
     """,
     [:csrf, :a]
   )

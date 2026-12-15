@@ -31,6 +31,10 @@ defmodule PictureRail.View.StatusTest do
     assert Status.message(@configured, %{status: :something_new}) == "Loading photos"
     assert Status.message(@configured, nil) == "Loading photos"
 
+    uploads = %{@configured | photo_source_type: "uploads"}
+    assert Status.message(uploads, %{status: :empty, photos: 0}) =~ "No photos yet"
+    assert Status.message(uploads, %{status: :online, photos: 3}) == "Loading photos"
+
     unknown = %{@configured | photo_source_type: "retired"}
     assert Status.message(unknown, %{status: :offline}) == "Photos offline"
     assert Status.message(unknown, %{status: :invalid_key}) == "Loading photos"
