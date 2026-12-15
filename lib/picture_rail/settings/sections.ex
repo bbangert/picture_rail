@@ -1,8 +1,8 @@
 defmodule PictureRail.Settings.Sections do
   @moduledoc """
   The built-in sections of the settings file, declared as
-  `PictureRail.Setup.Field`s: Home Assistant, and the slideshow, cache,
-  panel and Live Photo timings. Photo sources declare their own
+  `PictureRail.Setup.Field`s: Home Assistant, and the screen,
+  slideshow, cache, panel and Live Photo timings. Photo sources declare their own
   (`PictureRail.PhotoSource`).
   """
 
@@ -10,7 +10,7 @@ defmodule PictureRail.Settings.Sections do
 
   @doc "The built-in section names, in the order they're validated."
   @spec names() :: [String.t()]
-  def names, do: ~w(home_assistant slideshow cache panel live_photo)
+  def names, do: ~w(home_assistant screen slideshow cache panel live_photo)
 
   @doc "The fields of a built-in section."
   @spec fields(String.t()) :: [Field.t()]
@@ -37,6 +37,27 @@ defmodule PictureRail.Settings.Sections do
         default: true,
         secures?: true,
         help: "Turn off for a self-signed certificate"
+      }
+    ]
+  end
+
+  def fields("screen") do
+    [
+      %Field{
+        key: "brightness",
+        label: "Brightness (%)",
+        type: :integer,
+        default: 80,
+        min: 10,
+        max: 100,
+        step: 10
+      },
+      %Field{
+        key: "auto_brightness",
+        label: "Dim with the room",
+        type: :toggle,
+        default: true,
+        help: "Follows the light sensor: the brightness above is for a well-lit room"
       }
     ]
   end
@@ -142,7 +163,7 @@ defmodule PictureRail.Settings.Sections do
   def defaults(name), do: Map.new(fields(name), &{atom_key(&1.key), &1.default})
 
   @atom_keys Map.new(
-               ~w(interval_ms fade_ms fitting_only zoom window include_live_photos timeout_ms long_press_ms pause_ms)a,
+               ~w(brightness auto_brightness interval_ms fade_ms fitting_only zoom window include_live_photos timeout_ms long_press_ms pause_ms)a,
                &{Atom.to_string(&1), &1}
              )
 

@@ -40,6 +40,29 @@ defmodule PictureRail.Hardware do
   @callback orientation() :: PictureRail.Orientation.reading() | :unknown
 
   @doc """
+  The screen's backlight, if its brightness can be set: its directory in
+  `/sys/class/backlight` and, with a light sensor, the sensor's file and
+  what it reads in the dark and in a bright room.
+  """
+  @callback backlight() :: backlight() | nil
+  @optional_callbacks backlight: 0
+
+  @type backlight :: %{
+          required(:path) => Path.t(),
+          optional(:light) => %{path: Path.t(), dark: number(), bright: number()} | nil
+        }
+
+  @doc "The backlight of the device this runs on (`c:backlight/0`), or `nil`."
+  @spec backlight() :: backlight() | nil
+  def backlight do
+    impl = impl()
+
+    if Code.ensure_loaded?(impl) and function_exported?(impl, :backlight, 0),
+      do: impl.backlight(),
+      else: nil
+  end
+
+  @doc """
   The mode of the first connected connector on a DRM card, read from
   sysfs (`/sys/class/drm/<card>-*/modes`), or `nil`.
   """

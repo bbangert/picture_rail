@@ -1,13 +1,12 @@
 defmodule PictureRail.Hardware.PF1007L.Accelerometer do
   @moduledoc """
-  Frame orientation from the SC7A20 accelerometer on i2c1 at 0x19, read
-  directly from `/dev/i2c-1`: 12-bit X/Y/Z, left-justified in 16 bits (LSB
-  first) at 0x28-0x2D, about 16384 counts per g in the +/-2 g range.
+  Frame orientation from the SC7A20 accelerometer, through its kernel
+  driver (`PictureRail.Hardware.IIO`). The system sets its sample rate at
+  boot (`pf1007l-hw-init`).
 
   Standing in landscape the frame reads about -1 g on X, and in portrait
-  about 1 g on Y. (That's a quarter turn from what the system's sample app
-  expects.) On its stand it leans well back, so much of gravity is on Z:
-  which way up it is comes from comparing X with Y, not from how much of
+  about 1 g on Y. On its stand it leans well back, so much of gravity is on
+  Z: which way up it is comes from comparing X with Y, not from how much of
   gravity either carries.
 
   Each change is reported with `PictureRail.Orientation.report/1` (or the
@@ -17,17 +16,11 @@ defmodule PictureRail.Hardware.PF1007L.Accelerometer do
 
   require Logger
 
-  @bus "i2c-1"
-  @address 0x19
-  @reg_ctrl1 0x20
-  # 50 Hz, X, Y and Z on
-  @ctrl1_on 0x47
-  @reg_ctrl4 0x23
-  # whole samples only (block data update), high resolution, +/-2 g
-  @ctrl4_2g 0x88
-  # 0x28, with the bit that steps through the registers
-  @reg_xout 0xA8
-  @counts_per_g 16_384
+  alias PictureRail.Hardware.IIO
+
+  @name "sc7a20"
+  # m/s^2
+  @g 9.80665
   @poll_ms 250
 
   # With less than this on both X and Y, the frame is lying down
@@ -52,15 +45,22 @@ defmodule PictureRail.Hardware.PF1007L.Accelerometer do
   def init(opts) do
     report = Keyword.get(opts, :report, &PictureRail.Orientation.report/1)
 
-    with {:ok, i2c} <- Circuits.I2C.open(@bus),
-         :ok <- Circuits.I2C.write(i2c, @address, <<@reg_ctrl1, @ctrl1_on>>),
-         :ok <- Circuits.I2C.write(i2c, @address, <<@reg_ctrl4, @ctrl4_2g>>) do
-      send(self(), :poll)
-      {:ok, %{i2c: i2c, orientation: :unknown, acceleration: nil, report: report}}
-    else
-      error ->
-        Logger.warning("Accelerometer: not available: #{inspect(error)}")
+    case Keyword.get_lazy(opts, :device, fn -> IIO.device(@name) end) do
+      nil ->
+        Logger.warning("Accelerometer: not found")
         :ignore
+
+      device ->
+        send(self(), :poll)
+
+        {:ok,
+         %{
+           device: device,
+           orientation: :unknown,
+           acceleration: nil,
+           report: report,
+           failing?: false
+         }}
     end
   end
 
@@ -72,9 +72,8 @@ defmodule PictureRail.Hardware.PF1007L.Accelerometer do
   def handle_info(:poll, state) do
     Process.send_after(self(), :poll, @poll_ms)
 
-    case Circuits.I2C.write_read(state.i2c, @address, <<@reg_xout>>, 6) do
-      {:ok, data} ->
-        accel = decode(data)
+    case read(state.device) do
+      {:ok, accel} ->
         orientation = classify(accel, state.orientation)
 
         if orientation != state.orientation do
@@ -82,18 +81,31 @@ defmodule PictureRail.Hardware.PF1007L.Accelerometer do
           state.report.(orientation)
         end
 
-        {:noreply, %{state | acceleration: accel, orientation: orientation}}
+        {:noreply, %{state | acceleration: accel, orientation: orientation, failing?: false}}
 
-      error ->
-        Logger.warning("Accelerometer: read failed: #{inspect(error)}")
-        {:noreply, state}
+      {:error, reason} ->
+        # once per run of failures, not four times a second
+        unless state.failing?,
+          do: Logger.warning("Accelerometer: read failed: #{inspect(reason)}")
+
+        {:noreply, %{state | failing?: true}}
     end
   end
 
-  @doc "A sample's six bytes, in g."
-  @spec decode(<<_::48>>) :: acceleration()
-  def decode(<<x::little-signed-16, y::little-signed-16, z::little-signed-16>>),
-    do: %{x: x / @counts_per_g, y: y / @counts_per_g, z: z / @counts_per_g}
+  @doc "A reading of the sensor in `device` (its directory), in g."
+  @spec read(Path.t()) :: {:ok, acceleration()} | {:error, term()}
+  def read(device) do
+    with {:ok, x} <- axis(device, "x"),
+         {:ok, y} <- axis(device, "y"),
+         {:ok, z} <- axis(device, "z"),
+         do: {:ok, %{x: x, y: y, z: z}}
+  end
+
+  defp axis(device, axis) do
+    with {:ok, raw} <- IIO.number(Path.join(device, "in_accel_#{axis}_raw")),
+         {:ok, scale} <- IIO.number(Path.join(device, "in_accel_#{axis}_scale")),
+         do: {:ok, raw * scale / @g}
+  end
 
   @doc """
   The orientation for a reading: whichever of X and Y clearly carries more

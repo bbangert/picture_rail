@@ -83,6 +83,7 @@ defmodule PictureRail.Settings do
 
   defstruct photo_source: nil,
             home_assistant: nil,
+            screen: Sections.defaults("screen"),
             slideshow: Sections.defaults("slideshow"),
             cache: Sections.defaults("cache"),
             panel: Sections.defaults("panel"),
@@ -91,6 +92,7 @@ defmodule PictureRail.Settings do
   @type t :: %__MODULE__{
           photo_source: PhotoSource.t() | nil,
           home_assistant: HomeAssistant.t() | nil,
+          screen: %{brightness: pos_integer(), auto_brightness: boolean()},
           slideshow: %{
             interval_ms: pos_integer(),
             fade_ms: non_neg_integer(),
@@ -103,6 +105,7 @@ defmodule PictureRail.Settings do
         }
 
   @timing_sections %{
+    "screen" => :screen,
     "slideshow" => :slideshow,
     "cache" => :cache,
     "panel" => :panel,

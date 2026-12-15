@@ -37,11 +37,11 @@ defmodule PictureRail.Orientation do
   Clockwise rotation (degrees) that turns the UI upright for `orientation`.
 
   A landscape screen needs none in `:landscape`. A portrait one
-  (`native_portrait?`) needs none in `:portrait_x_pos`.
+  (`native_portrait?`) needs none in `:portrait_x_neg`.
   """
   @spec rotation(t(), boolean()) :: 0 | 90 | 180 | 270
   def rotation(orientation, native_portrait?)
-  def rotation(orientation, true), do: rem(rotation(orientation) + 90, 360)
+  def rotation(orientation, true), do: rem(rotation(orientation) + 270, 360)
   def rotation(orientation, false), do: rotation(orientation)
 
   # Which portrait side needs 90 vs 270 is checked on the device in the

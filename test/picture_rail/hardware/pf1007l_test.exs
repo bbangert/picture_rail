@@ -8,11 +8,20 @@ defmodule PictureRail.Hardware.PF1007LTest do
   describe "accelerometer" do
     defp g(x, y, z), do: %{x: x, y: y, z: z}
 
-    test "a sample is three left-justified 12-bit numbers" do
-      data =
-        <<576 * 16::little-signed-16, -512 * 16::little-signed-16, 1024 * 16::little-signed-16>>
+    @tag :tmp_dir
+    test "a reading is each axis's number times its scale, in g", %{tmp_dir: dir} do
+      for {axis, raw} <- [x: -1010, y: 12, z: 250] do
+        File.write!(Path.join(dir, "in_accel_#{axis}_raw"), "#{raw}\n")
+        File.write!(Path.join(dir, "in_accel_#{axis}_scale"), "0.009806\n")
+      end
 
-      assert Accelerometer.decode(data) == %{x: 0.5625, y: -0.5, z: 1.0}
+      assert {:ok, %{x: x, y: y, z: z}} = Accelerometer.read(dir)
+      assert_in_delta x, -1.01, 0.001
+      assert_in_delta y, 0.012, 0.001
+      assert_in_delta z, 0.25, 0.001
+
+      File.rm!(Path.join(dir, "in_accel_z_raw"))
+      assert Accelerometer.read(dir) == {:error, :enoent}
     end
 
     test "the orientation is found while leaning back on the stand" do
@@ -32,23 +41,14 @@ defmodule PictureRail.Hardware.PF1007LTest do
   describe "panel" do
     @describetag :tmp_dir
 
-    test "takes the console off the screen and runs the helper", %{tmp_dir: dir} do
+    test "takes the console off the screen; without one the app still starts", %{tmp_dir: dir} do
       console = Path.join(dir, "bind")
-      ran = Path.join(dir, "ran")
-      helper = Path.join(dir, "helper")
-      File.write!(helper, "#!/bin/sh\ntouch #{ran}\n")
-      File.chmod!(helper, 0o755)
-
-      assert Panel.start_link(console: console, helper: helper) == :ignore
+      assert Panel.start_link(console: console) == :ignore
       assert File.read!(console) == "0\n"
-      assert File.exists?(ran)
-    end
 
-    test "a helper that fails or isn't there doesn't stop the app", %{tmp_dir: dir} do
-      opts = [console: Path.join(dir, "no/such"), helper: Path.join(dir, "none")]
-
-      assert capture_log(fn -> assert Panel.start_link(opts) == :ignore end) =~
-               "Panel: setup failed"
+      assert capture_log(fn ->
+               assert Panel.start_link(console: Path.join(dir, "no/such")) == :ignore
+             end) =~ "the console stays on"
     end
   end
 end

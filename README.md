@@ -228,6 +228,7 @@ file is logged and the previous settings stay in use.
     "url": "http://homeassistant.local:8123",
     "token": "..."
   },
+  "screen": {"brightness": 80, "auto_brightness": true},
   "slideshow": {"interval_ms": 6000, "fade_ms": 1500, "fitting_only": false, "zoom": false},
   "cache": {"window": 25, "include_live_photos": true},
   "panel": {"timeout_ms": 30000, "long_press_ms": 500},
@@ -250,6 +251,13 @@ with a space between links.
 
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
+
+### Brightness
+
+On frames whose backlight can be set (the PF1007L), `screen.brightness` is
+the brightness in percent in a well-lit room. With
+`screen.auto_brightness` on ("Dim with the room") the screen follows the
+light sensor, down to 5% in the dark.
 
 ### Avoiding black bars
 

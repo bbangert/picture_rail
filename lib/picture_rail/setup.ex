@@ -13,7 +13,8 @@ defmodule PictureRail.Setup do
     * `:photo_source` - the photo source's own fields (`"photo_source"`)
     * `:home_assistant` - `"home_assistant"`
     * `:display` - "Slideshow & panel": `"slideshow"`, `"cache"`,
-      `"panel"` and `"live_photo"`
+      `"panel"` and `"live_photo"`, after `"screen"` on devices with a
+      backlight (`PictureRail.Hardware.backlight/0`)
 
   A field is addressed by its id, `{file_section, key}`. A draft maps ids to
   values. Stored secrets are never in a draft: a secret the user types is
@@ -21,6 +22,7 @@ defmodule PictureRail.Setup do
   the saved values, so the stored one is kept.
   """
 
+  alias PictureRail.Hardware
   alias PictureRail.PhotoSource
   alias PictureRail.Settings.Sections
   alias PictureRail.Setup.{Field, Secret}
@@ -85,14 +87,16 @@ defmodule PictureRail.Setup do
     do: for(%Field{ui?: true} = f <- Sections.fields("home_assistant"), do: {"home_assistant", f})
 
   def fields(:display, _draft),
-    do: for(name <- @display, %Field{ui?: true} = f <- Sections.fields(name), do: {name, f})
+    do: for(name <- display(), %Field{ui?: true} = f <- Sections.fields(name), do: {name, f})
 
   @doc "The file sections a section saves."
   @spec file_sections(section()) :: [String.t()]
   def file_sections(:wifi), do: []
   def file_sections(:photo_source), do: ["photo_source"]
   def file_sections(:home_assistant), do: ["home_assistant"]
-  def file_sections(:display), do: @display
+  def file_sections(:display), do: display()
+
+  defp display, do: if(Hardware.backlight(), do: ["screen" | @display], else: @display)
 
   @doc ~s{The id of a Wi-Fi draft value: `"mode"`, `"ssid"`, ...}
   @spec wifi_id(String.t()) :: id()
