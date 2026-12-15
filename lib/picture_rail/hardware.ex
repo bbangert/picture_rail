@@ -61,6 +61,35 @@ defmodule PictureRail.Hardware do
     end)
   end
 
+  @doc """
+  The DRM card with a display on it (`"card0"`), or `nil`: the one that has
+  connectors. A GPU can be a card of its own, with none.
+  """
+  @spec drm_display_card(Path.t()) :: String.t() | nil
+  def drm_display_card(sysfs \\ "/sys/class/drm") do
+    Path.join(sysfs, "card*-*")
+    |> Path.wildcard()
+    |> Enum.sort()
+    |> Enum.find_value(fn connector ->
+      case File.read(Path.join(connector, "status")) do
+        {:ok, "connected" <> _} -> connector |> Path.basename() |> String.split("-") |> hd()
+        _ -> nil
+      end
+    end)
+  end
+
+  @doc """
+  Whether the screen itself is taller than wide, so that the UI is upright
+  without any rotation when the device stands in portrait.
+  """
+  @spec native_portrait?() :: boolean()
+  def native_portrait? do
+    case impl().screen_size() do
+      {width, height} -> height > width
+      nil -> false
+    end
+  end
+
   @doc "The configured hardware module."
   @spec impl() :: module()
   def impl, do: Application.get_env(:picture_rail, :hardware, PictureRail.Hardware.Host)

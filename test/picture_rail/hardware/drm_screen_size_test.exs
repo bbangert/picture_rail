@@ -20,4 +20,14 @@ defmodule PictureRail.Hardware.DrmScreenSizeTest do
     connector(dir, "card0-eDP-1", "disconnected\n", "")
     assert PictureRail.Hardware.drm_screen_size("card0", dir) == nil
   end
+
+  test "the display's card is the one with a connector", %{tmp_dir: dir} do
+    # a GPU alone: no connectors
+    File.mkdir_p!(Path.join(dir, "card0"))
+    assert PictureRail.Hardware.drm_display_card(dir) == nil
+
+    connector(dir, "card1-DSI-1", "connected\n", "800x1280\n")
+    assert PictureRail.Hardware.drm_display_card(dir) == "card1"
+    assert PictureRail.Hardware.drm_screen_size("card1", dir) == {800, 1280}
+  end
 end

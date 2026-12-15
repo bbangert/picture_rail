@@ -9,9 +9,9 @@ defmodule PictureRail.View do
   photo fades in.
 
   The container is turned by the `:orientation` controller's rotation.
-  Emerge rotates it during layout, so hit testing follows: for portrait
-  the box is authored at the screen's height x width and turned 90 or 270
-  degrees, which is why the viewport needs the screen size: from the
+  Emerge rotates it during layout, so hit testing follows: for a quarter
+  turn the box is authored at the screen's height x width and turned 90 or
+  270 degrees, which is why the viewport needs the screen size: from the
   hardware module (`screen_size/0`, DRM sends no resize event) or else from
   `:resize` events (a desktop window).
 
@@ -164,13 +164,19 @@ defmodule PictureRail.View do
 
   defp previous_photo(_slideshow), do: []
 
-  defp rotation_attrs({w, h}, %{portrait?: true, rotation: degrees}),
+  defp rotation_attrs({w, h}, %{rotation: degrees}) when degrees in [90, 270],
     do: [width(px(h)), height(px(w)), center_x(), center_y(), rotate(degrees)]
 
   defp rotation_attrs(_size, %{rotation: degrees}) when degrees != 0,
     do: [width(fill()), height(fill()), rotate(degrees)]
 
   defp rotation_attrs(_size, _orientation), do: [width(fill()), height(fill())]
+
+  @doc false
+  # The UI's size, as it's read: a quarter turn swaps the screen's edges.
+  @spec ui_size({pos_integer(), pos_integer()}, map() | nil) :: {pos_integer(), pos_integer()}
+  def ui_size({w, h}, %{rotation: degrees}) when degrees in [90, 270], do: {h, w}
+  def ui_size(size, _orientation), do: size
 
   # Each photo fades in on its own black, keyed layer (so nothing of the
   # previous photo shows in the letterbox bars). A tap anywhere shows the
@@ -235,11 +241,10 @@ defmodule PictureRail.View do
   end
 
   defp panel(state, orientation, panel) do
-    {w, h} = state.size || {1920, 1080}
     portrait? = orientation && orientation.portrait?
 
     ctx = %{
-      size: if(portrait?, do: {h, w}, else: {w, h}),
+      size: ui_size(state.size || {1920, 1080}, orientation),
       portrait?: portrait? || false,
       panel: panel,
       ha: solve(App, :ha) || %{status: :unconfigured, slice: nil, states: %{}, names: %{}},

@@ -6,7 +6,7 @@ defmodule PictureRail.MixProject do
   # Devices this app has a Nerves system and a PictureRail.Hardware module
   # for. To support another touch display, add its system below and its
   # hardware module in lib/picture_rail/hardware/ (see README).
-  @all_targets [:frame156]
+  @all_targets [:frame156, :pf1007l]
 
   def project do
     [
@@ -83,7 +83,8 @@ defmodule PictureRail.MixProject do
       {:circuits_i2c, "~> 2.1"},
 
       # Dependencies for specific targets
-      frame156_system()
+      frame156_system(),
+      pf1007l_system()
     ]
   end
 
@@ -95,6 +96,19 @@ defmodule PictureRail.MixProject do
 
     {:nerves_system_rk3326_frame156,
      path: path, runtime: false, targets: :frame156, nerves: [compile: true]}
+  end
+
+  # The same, for the PF1007L: the system is a directory of the frame's
+  # repository (bbangert/nerves_pf1007l_pictureframe).
+  defp pf1007l_system do
+    path =
+      System.get_env(
+        "PF1007L_SYSTEM_PATH",
+        "../nerves_pf1007l_pictureframe/nerves_system_pf1007l"
+      )
+
+    {:nerves_system_pf1007l,
+     path: path, runtime: false, targets: :pf1007l, nerves: [compile: true]}
   end
 
   defp argus do

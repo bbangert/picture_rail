@@ -22,6 +22,7 @@ GPU), [Solve](https://hex.pm/packages/solve) for state, and
 | Target | Device | Nerves system |
 |---|---|---|
 | `frame156` | Pastigio FRAME156 (Rockchip PX30, 1920x1080 touch) | [nerves_system_rk3326_frame156](https://github.com/bbangert/nerves_system_rk3326_frame156) |
+| `pf1007l` | AEEZO PF1007L (Allwinner A33, 800x1280 touch) | [nerves_system_pf1007l](https://github.com/bbangert/nerves_pf1007l_pictureframe/tree/claude/picture-rail/nerves_system_pf1007l) |
 | host | your laptop (a window, for development) | - |
 
 ### Adding another touch display
@@ -36,7 +37,8 @@ with a touchscreen and a GPU (or enough CPU for raster rendering):
    `children/0` for any sensors or boot-time tweaks, `emerge_config/0` for
    the display output, renderer and input, and `screen_size/0` (DRM devices
    can use `PictureRail.Hardware.drm_screen_size/1`); see
-   `PictureRail.Hardware.Frame156`. If the device can sense its
+   `PictureRail.Hardware.Frame156`, or `PictureRail.Hardware.PF1007L` for
+   a screen that is mounted in portrait. If the device can sense its
    orientation, report changes with `PictureRail.Orientation.report/1`.
 3. Add `config/<target>.exs` with
    `config :picture_rail, hardware: PictureRail.Hardware.<Device>, data_dir: "/root"`.
@@ -59,7 +61,9 @@ mix firmware
 
 The FRAME156 system is used from a local checkout until it publishes
 release artifacts: by default `../nerves_system_rk3326_frame156`, or set
-`FRAME156_SYSTEM_PATH`.
+`FRAME156_SYSTEM_PATH`. The PF1007L's is used the same way, from
+`../nerves_pf1007l_pictureframe/nerves_system_pf1007l` or
+`PF1007L_SYSTEM_PATH`.
 
 ### SSH keys
 
@@ -91,6 +95,23 @@ Nerves overwrites the stock kernel. The system README's
 [Touchscreen](https://github.com/bbangert/nerves_system_rk3326_frame156#touchscreen)
 section has every step, from the backup to checking `silead_ts` on the
 frame.
+
+### PF1007L: installing on a microSD card
+
+The PF1007L starts from its microSD slot when there's a bootable card in
+it, and from its internal storage (Android) when there isn't, so nothing
+on the frame is overwritten: take the card out to have the stock frame
+back. Build the firmware, then write the whole card, which erases it:
+
+```sh
+export MIX_TARGET=pf1007l
+mix deps.get
+mix firmware
+mix burn            # or: mix firmware.image picture_rail.img, and write that
+```
+
+With a USB cable to a computer the frame also shows up as a network
+adapter, which is a way in (`ssh nerves.local`) before Wi-Fi is set up.
 
 ### Installing
 

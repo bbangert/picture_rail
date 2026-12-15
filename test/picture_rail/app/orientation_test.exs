@@ -61,4 +61,22 @@ defmodule PictureRail.App.OrientationTest do
     refute_receive {:settle, _}
     assert Orientation.expose(state, %{}, nil).orientation == :landscape
   end
+
+  test "on a portrait screen, portrait needs no rotation" do
+    rotations =
+      for orientation <- [:portrait_x_pos, :landscape, :portrait_x_neg, :landscape_inverted] do
+        params = %{default: :landscape, reading: orientation, native_portrait?: true}
+        exposed = params |> Orientation.init(%{}) |> Orientation.expose(%{}, nil)
+        {exposed.rotation, exposed.portrait?}
+      end
+
+    assert rotations == [{0, true}, {90, false}, {180, true}, {270, false}]
+  end
+
+  test "the UI is as wide as it's read, on either kind of screen" do
+    assert PictureRail.View.ui_size({800, 1280}, %{rotation: 0}) == {800, 1280}
+    assert PictureRail.View.ui_size({800, 1280}, %{rotation: 90}) == {1280, 800}
+    assert PictureRail.View.ui_size({1920, 1080}, %{rotation: 270}) == {1080, 1920}
+    assert PictureRail.View.ui_size({1920, 1080}, nil) == {1920, 1080}
+  end
 end
