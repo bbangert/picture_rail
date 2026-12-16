@@ -284,15 +284,22 @@ orientation get blurred edges. With `slideshow.zoom` on as well, photos
 fill the screen.
 
 With `slideshow.smart_crop` ("Smart crop", on unless you turn it off),
-what's cut off isn't simply the same on both sides: the frame keeps
-people's faces in view, the larger ones first, and otherwise the part of
-the photo with the most to see, going by fine detail, skin colours and
-strong colours. All of it is worked out on the frame, from small copies of
-the photo. Faces are found with
-[YuNet](https://huggingface.co/opencv/face_detection_yunet), a small
-neural network (MIT license, in `priv/yunet`); it doesn't tell whose they
-are. The C program that runs it (`c_src/faces.c`) is built along with the
-app, so the host needs `make` and a C compiler.
+what's cut off isn't simply the same on both sides. People's faces stay in
+view, the larger ones first, and otherwise the part that looks best does.
+Two small neural networks work that out on the frame, from a small copy of
+the photo:
+
+- [YuNet](https://huggingface.co/opencv/face_detection_yunet) finds faces.
+  It doesn't tell whose they are.
+- [GAIC](https://github.com/HuiZeng/Grid-Anchor-based-Image-Cropping-Pytorch)
+  says how good a crop looks. It learned that from people's scores for
+  about 90 crops of each of a few thousand photos.
+
+Both are under the MIT license (`priv/yunet`, `priv/gaic`). On the PF1007L
+they take about two seconds, while the photo before is on screen, and once
+for each photo: the result is saved in `cache/focus`. The C programs that
+run them (`c_src/`) are built along with the app, so the host needs `make`
+and a C compiler.
 
 ### Adding a photo source
 

@@ -2,42 +2,43 @@ defmodule PictureRail.PhotoLook do
   @moduledoc """
   What the slideshow works out from a photo's pixels before showing it:
 
-    * `:focus` - where the photo is worth looking at, for cutting off the
-      rest (`PictureRail.PhotoLayout`): `%{faces: [...], cols: [...], rows: [...]}`.
-      `faces` are the ones `PictureRail.Faces` finds. `cols` and `rows` say
-      how much there is to see in each column and row of a small copy, for
-      photos without faces and for what to keep besides them. Fine detail,
-      strong colours, and colours in the range of human skin (of any tone:
-      they differ in brightness far more than in hue) count, unless they're
-      like those along the top edge, which is a wall more often than a person.
+    * `:focus` - what to keep when some of it is cut off
+      (`t:PictureRail.PhotoLayout.focus/0`): where its faces are, and how good
+      the parts that could stay look, both from `PictureRail.Vision`. It's for
+      a screen of a certain shape and a mode, and covers both ways the
+      frame can be turned.
     * `:backdrop` - a tiny, blurred and darkened copy as a PNG file, which
       fills the screen behind a photo that doesn't. The renderer smooths it
       further as it stretches it.
 
-  They come from a copy of the photo at most 64 pixels wide or high, and the
-  faces from one of 320, drawn by Emerge's off-screen renderer. On the
-  PF1007L that takes about 250 ms each for a 3-megapixel photo, and finding
-  the faces half a second, so a second in all. When it fails, the photo is shown without them.
+  They come from small copies of the photo, drawn by Emerge's off-screen
+  renderer. On the PF1007L a backdrop takes about a quarter of a second, and
+  a focus two seconds. So the focus is saved, and worked out once for each
+  photo, however often it comes round. When something fails, the photo is
+  shown without it.
   """
   # not `use Emerge.UI`, whose `max` and `min` are for sizes
   import Emerge.UI, only: [el: 2, none: 0]
   import Emerge.UI.Size, only: [height: 1, px: 1, width: 1]
 
   alias Emerge.UI.Background
+  alias PictureRail.{PhotoLayout, Vision}
 
   require Logger
 
+  # The longer side of the copy for the backdrop.
   @size 64
-  @face_size 320
+  # The shorter side of the one for the focus, which GAIC was made for, and
+  # the most the longer side can be.
+  @focus_size 256
+  @focus_longest 1024
   @keep 5
   @darken 0.5
+  # A saved focus takes about a kilobyte.
+  @saved 2_000
 
-  @type focus :: %{
-          optional(:faces) => [PictureRail.Faces.face()],
-          cols: [float()],
-          rows: [float()]
-        }
-  @type t :: %{optional(:focus) => focus(), optional(:backdrop) => Path.t()}
+  @type wanted :: {:focus, PhotoLayout.screen(), :zoom | :blur} | :backdrop
+  @type t :: %{optional(:focus) => PhotoLayout.focus(), optional(:backdrop) => Path.t()}
   @typep pixel :: {non_neg_integer(), non_neg_integer(), non_neg_integer()}
 
   @doc "Where backdrops go: in memory on the frames, whose `/tmp` is."
@@ -45,56 +46,61 @@ defmodule PictureRail.PhotoLook do
   def dir, do: Path.join([System.tmp_dir!(), "picture_rail", "backdrops"])
 
   @doc """
-  Look at a photo, for the parts in `wanted` (`:focus`, `:backdrop`). Takes
-  a while: see above. `opts` has `:dir` (for `dir/0`) and `:draw`, the
-  function that draws the small copy (the file, its width and its height to
-  rows of `{r, g, b}`), and `:faces`, the one that finds the faces (the same
-  to a list of them), for tests.
+  Look at a photo, for the parts in `wanted`. Takes a while: see above.
+  `opts` are for tests: `:dir` (for `dir/0`), `:saved` (where focuses are
+  saved), `:draw` (draws the small copies: the file, a width and a height to
+  RGBA pixels), and `:faces` and `:scores` (for those of
+  `PictureRail.Vision`).
   """
-  @spec look(PictureRail.PhotoSource.photo(), [:focus | :backdrop], keyword()) :: t()
+  @spec look(PictureRail.PhotoSource.photo(), [wanted()], keyword()) :: t()
   def look(photo, wanted, opts \\ [])
 
-  def look(%{path: path, width: w, height: h}, [_ | _] = wanted, opts)
-      when is_integer(w) and is_integer(h) and w > 0 and h > 0 do
-    draw = Keyword.get(opts, :draw, &draw/3)
-    dir = Keyword.get_lazy(opts, :dir, &dir/0)
-    {small_w, small_h} = within(w, h, @size)
-    rows = draw.(path, small_w, small_h)
-
-    wanted
-    |> Map.new(&part(&1, rows, dir))
-    |> add_faces(path, within(w, h, @face_size), Keyword.get(opts, :faces, &faces/3))
-  rescue
-    error ->
-      Logger.warning("Slideshow: couldn't look at #{path}: #{Exception.message(error)}")
-      %{}
-  end
+  def look(%{width: w, height: h} = photo, wanted, opts)
+      when is_integer(w) and is_integer(h) and w > 0 and h > 0,
+      do: wanted |> Enum.flat_map(&try_part(&1, photo, opts)) |> Map.new()
 
   def look(_photo, _wanted, _opts), do: %{}
 
-  defp within(w, h, size) do
-    scale = size / max(w, h)
-    {max(round(w * scale), 4), max(round(h * scale), 4)}
-  end
-
-  # Without the faces, the rest still tells where to look.
-  defp add_faces(%{focus: focus} = look, path, {w, h}, find) do
-    %{look | focus: Map.put(focus, :faces, find.(path, w, h))}
+  # Nothing, or the part found.
+  defp try_part(part, photo, opts) do
+    [part(part, photo, opts)]
   rescue
-    error ->
-      Logger.warning("Slideshow: no faces from #{path}: #{Exception.message(error)}")
-      look
+    error -> failed(photo.path, error, [])
   end
 
-  defp add_faces(look, _path, _size, _find), do: look
+  defp failed(path, error, result) do
+    Logger.warning("Slideshow: couldn't look at #{path}: #{Exception.message(error)}")
+    result
+  end
 
-  defp faces(path, w, h), do: path |> pixels(w, h) |> PictureRail.Faces.find(w, h)
+  defp part(:backdrop, %{path: path, width: w, height: h}, opts) do
+    {_rgba, small_w, _h} = picture = draw(path, scaled(w, h, @size / max(w, h)), opts)
+    dir = Keyword.get_lazy(opts, :dir, &dir/0)
+    {:backdrop, picture |> rows(small_w) |> backdrop() |> write(dir)}
+  end
 
-  defp part(:focus, rows, _dir), do: {:focus, focus(rows)}
-  defp part(:backdrop, rows, dir), do: {:backdrop, write(backdrop(rows), dir)}
+  defp part({:focus, screen, mode}, photo, opts) do
+    file = saved_file(photo, screen, mode, opts)
 
-  defp draw(path, w, h) do
-    rgb = for <<r, g, b, _a <- pixels(path, w, h)>>, do: {r, g, b}
+    case read_focus(file) do
+      {:ok, focus} ->
+        {:focus, focus}
+
+      :error ->
+        focus = focus(photo, screen, mode, opts)
+        # with something missing it's worth another try next time
+        if map_size(focus) == 3, do: save_focus(file, focus)
+        {:focus, focus}
+    end
+  end
+
+  defp draw(path, {w, h}, opts),
+    do: {Keyword.get(opts, :draw, &pixels/3).(path, w, h), w, h}
+
+  defp scaled(w, h, scale), do: {max(round(w * scale), 4), max(round(h * scale), 4)}
+
+  defp rows({rgba, _w, _h}, w) do
+    rgb = for <<r, g, b, _a <- rgba>>, do: {r, g, b}
     Enum.chunk_every(rgb, w)
   end
 
@@ -116,64 +122,76 @@ defmodule PictureRail.PhotoLook do
 
   # -- Focus --
 
-  @doc false
-  @spec focus([[pixel()]]) :: focus()
-  def focus(rows) do
-    lumas = Enum.map(rows, fn row -> Enum.map(row, &luma/1) end)
-    # the row above and below each; the edge rows are their own neighbours
-    above = [hd(lumas) | lumas]
-    below = tl(lumas) ++ [List.last(lumas)]
+  # Both networks at once, as the frames have cores to spare.
+  defp focus(%{path: path, width: w, height: h}, {long, short}, mode, opts) do
+    scale = min(@focus_size / min(w, h), @focus_longest / max(w, h))
+    picture = draw(path, scaled(w, h, scale), opts)
+    landscape = PhotoLayout.crops({w, h}, {long, short}, mode)
+    portrait = PhotoLayout.crops({w, h}, {short, long}, mode)
+    faces = Keyword.get(opts, :faces, &Vision.faces/1)
+    scores = Keyword.get(opts, :scores, &Vision.scores/2)
 
-    background = average(hd(rows))
+    find = fn -> %{faces: faces.(picture)} end
 
-    scores =
-      [rows, lumas, above, below]
-      |> Enum.zip_with(fn [row, luma, up, down] ->
-        row_scores(row, luma, up, down, background)
-      end)
+    score = fn ->
+      {landscape, portrait} =
+        picture |> scores.(landscape ++ portrait) |> Enum.split(length(landscape))
 
-    %{
-      cols: Enum.zip_with(scores, &Enum.sum/1),
-      rows: Enum.map(scores, &Enum.sum/1)
-    }
+      %{landscape: landscape, portrait: portrait}
+    end
+
+    [find, score]
+    |> Task.async_stream(&attempt(path, &1), timeout: :infinity)
+    |> Enum.reduce(%{}, fn {:ok, found}, focus -> Map.merge(focus, found) end)
   end
 
-  defp row_scores(row, luma, up, down, background) do
-    left = [hd(luma) | luma]
-    right = tl(luma) ++ [List.last(luma)]
-
-    Enum.zip_with([row, luma, left, right, up, down], fn [rgb, y, l, r, u, d] ->
-      detail = min(abs(4 * y - l - r - u - d) / 255, 1.0)
-      detail + skin(rgb, y) * apart(rgb, background) + 0.2 * saturation(rgb)
-    end)
+  # One of them still helps without the other.
+  defp attempt(path, fun) do
+    fun.()
+  rescue
+    error -> failed(path, error, %{})
   end
 
-  defp luma({r, g, b}), do: 0.299 * r + 0.587 * g + 0.114 * b
-
-  # The usual bounds for skin in YCbCr, which leave brightness out of it.
-  defp skin({r, _g, b}, y) when y > 20 do
-    cb = 128 + 0.564 * (b - y)
-    cr = 128 + 0.713 * (r - y)
-    if cb >= 77 and cb <= 127 and cr >= 133 and cr <= 173, do: 0.6, else: 0.0
+  # A photo's file is named after its contents, so this never goes stale.
+  defp saved_file(%{path: path}, {w, h}, mode, opts) do
+    dir = Keyword.get_lazy(opts, :saved, &PictureRail.Paths.focus_dir/0)
+    Path.join(dir, "#{Path.basename(path)}-#{w}x#{h}-#{mode}.json")
   end
 
-  defp skin(_rgb, _y), do: 0.0
-
-  defp average(row) do
-    n = length(row)
-    {r, g, b} = Enum.reduce(row, fn {r, g, b}, {r0, g0, b0} -> {r0 + r, g0 + g, b0 + b} end)
-    {r / n, g / n, b / n}
+  defp read_focus(file) do
+    with {:ok, json} <- File.read(file),
+         {:ok, %{"faces" => faces, "landscape" => landscape, "portrait" => portrait}}
+         when is_list(faces) and is_list(landscape) and is_list(portrait) <- Jason.decode(json) do
+      {:ok, %{faces: Enum.map(faces, &face/1), landscape: landscape, portrait: portrait}}
+    else
+      _ -> :error
+    end
   end
 
-  # How different a colour is from the top edge's, 0 to 1: a beige wall or a
-  # wooden ceiling passes for skin, but goes on to the top.
-  defp apart({r1, g1, b1}, {r2, g2, b2}),
-    do: min((abs(r1 - r2) + abs(g1 - g2) + abs(b1 - b2)) / 150, 1.0)
+  defp face(%{"left" => left, "top" => top, "width" => width, "height" => height}),
+    do: %{left: left, top: top, width: width, height: height}
 
-  defp saturation({r, g, b}) do
-    case max(r, max(g, b)) do
-      0 -> 0.0
-      most -> (most - min(r, min(g, b))) / 255
+  # A full disk only means it's worked out again.
+  defp save_focus(file, focus) do
+    dir = Path.dirname(file)
+    part = file <> ".part"
+
+    with :ok <- File.mkdir_p(dir),
+         :ok <- File.write(part, Jason.encode!(focus)),
+         :ok <- File.rename(part, file),
+         {:ok, names} when length(names) > @saved <- File.ls(dir) do
+      names
+      |> Enum.map(&Path.join(dir, &1))
+      |> Enum.sort_by(&modified/1)
+      |> Enum.take(div(@saved, 10))
+      |> Enum.each(&File.rm/1)
+    end
+  end
+
+  defp modified(file) do
+    case File.stat(file, time: :posix) do
+      {:ok, %{mtime: mtime}} -> mtime
+      _ -> 0
     end
   end
 

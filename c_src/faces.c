@@ -1,5 +1,5 @@
 // Finds faces in a small image with YuNet (a 50,000-weight network by
-// Shiqi Yu and others, see priv/yunet/LICENSE), without any library.
+// Shiqi Yu and others, see priv/yunet/LICENSE).
 //
 //   faces WEIGHTS IMAGE WIDTH HEIGHT [MIN_SCORE]
 //
@@ -9,115 +9,17 @@
 //
 // Prints a line for each face, best first: score, left, top, width and height
 // (the last four in pixels).
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
+#include "net.h"
 
-enum { WEIGHTS = 50854, MAX_SIDE = 1024, MAX_FACES = 64, MAX_FOUND = 4096 };
-
-typedef struct {
-  int c, h, w;
-  float *d;
-} Map;
+enum { WEIGHTS = 50854, MAX_FACES = 64, MAX_FOUND = 4096 };
 
 typedef struct {
   float score, x, y, w, h;
 } Face;
 
-static const float *weights, *weights_end;
-
-static void die(const char *why) {
-  fprintf(stderr, "faces: %s\n", why);
-  exit(1);
-}
-
-static const float *take(int n) {
-  const float *at = weights;
-  if (weights_end - weights < n) die("the weights file is too short");
-  weights += n;
-  return at;
-}
-
-static Map map(int c, int h, int w) {
-  Map m = {c, h, w, calloc((size_t)c * h * w, sizeof(float))};
-  if (!m.d) die("out of memory");
-  return m;
-}
-
-static float *row(Map m, int c, int y) { return m.d + ((size_t)c * m.h + y) * m.w; }
-
-static void relu(Map m) {
-  size_t n = (size_t)m.c * m.h * m.w;
-  for (size_t i = 0; i < n; i++) m.d[i] = m.d[i] > 0 ? m.d[i] : 0;
-}
-
-// The first layer: 3x3 over all channels, every other pixel.
-static Map conv_in(Map in, int out_c) {
-  const float *k = take(out_c * in.c * 9), *bias = take(out_c);
-  Map out = map(out_c, in.h / 2, in.w / 2);
-  for (int o = 0; o < out_c; o++)
-    for (int y = 0; y < out.h; y++) {
-      float *to = row(out, o, y);
-      for (int x = 0; x < out.w; x++) to[x] = bias[o];
-      for (int c = 0; c < in.c; c++)
-        for (int ky = 0; ky < 3; ky++) {
-          int sy = 2 * y + ky - 1;
-          if (sy < 0 || sy >= in.h) continue;
-          const float *from = row(in, c, sy), *w = k + (o * in.c + c) * 9 + ky * 3;
-          to[0] += from[0] * w[1] + from[1] * w[2];
-          for (int x = 1; x < out.w; x++)
-            to[x] += from[2 * x - 1] * w[0] + from[2 * x] * w[1] + from[2 * x + 1] * w[2];
-        }
-    }
-  return out;
-}
-
-// 1x1 over all channels, a row at a time and four channels at once.
-static Map pointwise(Map in, int out_c) {
-  const float *k = take(out_c * in.c), *bias = take(out_c);
-  Map out = map(out_c, in.h, in.w);
-  for (int y = 0; y < in.h; y++)
-    for (int o = 0; o < out_c; o++) {
-      float *restrict to = row(out, o, y);
-      const float *w = k + o * in.c;
-      for (int x = 0; x < in.w; x++) to[x] = bias[o];
-      for (int c = 0; c < in.c; c += 4) {
-        const float *restrict a = row(in, c, y), *restrict b = row(in, c + 1, y);
-        const float *restrict e = row(in, c + 2, y), *restrict f = row(in, c + 3, y);
-        float wa = w[c], wb = w[c + 1], we = w[c + 2], wf = w[c + 3];
-        for (int x = 0; x < in.w; x++) to[x] += a[x] * wa + b[x] * wb + e[x] * we + f[x] * wf;
-      }
-    }
-  return out;
-}
-
-// 3x3 within each channel.
-static Map depthwise(Map in) {
-  const float *k = take(in.c * 9), *bias = take(in.c);
-  Map out = map(in.c, in.h, in.w);
-  int last = in.w - 1;
-  for (int c = 0; c < in.c; c++, k += 9)
-    for (int y = 0; y < in.h; y++) {
-      float *restrict to = row(out, c, y);
-      for (int x = 0; x < in.w; x++) to[x] = bias[c];
-      for (int ky = 0; ky < 3; ky++) {
-        int sy = y + ky - 1;
-        if (sy < 0 || sy >= in.h) continue;
-        const float *restrict from = row(in, c, sy);
-        float l = k[ky * 3], m = k[ky * 3 + 1], r = k[ky * 3 + 2];
-        to[0] += from[0] * m + from[1] * r;
-        for (int x = 1; x < last; x++) to[x] += from[x - 1] * l + from[x] * m + from[x + 1] * r;
-        to[last] += from[last - 1] * l + from[last] * m;
-      }
-    }
-  return out;
-}
-
 // The network's building block; frees its input unless told to keep it.
 static Map unit(Map in, int out_c, int keep, int activate) {
-  Map mid = pointwise(in, out_c), out = depthwise(mid);
+  Map mid = pointwise(in, out_c), out = depthwise(mid, 1);
   free(mid.d);
   if (!keep) free(in.d);
   if (activate) relu(out);
@@ -165,22 +67,11 @@ int main(int argc, char **argv) {
   if (argc < 5) die("usage: faces WEIGHTS IMAGE WIDTH HEIGHT [MIN_SCORE]");
   int w = atoi(argv[3]), h = atoi(argv[4]);
   float min_score = argc > 5 ? atof(argv[5]) : 0.6f;
-  if (w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE) die("bad image size");
   if (nice(10) == -1) { /* only a courtesy to the screen */ }
 
-  static float all_weights[WEIGHTS];
-  FILE *file = fopen(argv[1], "rb");
-  if (!file || fread(all_weights, sizeof(float), WEIGHTS, file) != WEIGHTS)
-    die("can't read the weights");
-  fclose(file);
-  weights = all_weights;
-  weights_end = all_weights + WEIGHTS;
-
-  size_t bytes = (size_t)w * h * 4;
-  unsigned char *rgba = malloc(bytes);
-  file = fopen(argv[2], "rb");
-  if (!rgba || !file || fread(rgba, 1, bytes, file) != bytes) die("can't read the image");
-  fclose(file);
+  weights = (float *)read_file(argv[1], WEIGHTS * sizeof(float), "can't read the weights");
+  weights_end = weights + WEIGHTS;
+  unsigned char *rgba = read_picture(argv[2], w, h);
 
   // The network takes blue, green, red, in sizes that are a multiple of 32.
   Map in = map(3, (h + 31) / 32 * 32, (w + 31) / 32 * 32);

@@ -8,9 +8,8 @@ defmodule PictureRail.PhotoLayoutTest do
 
   defp photo(w, h, focus \\ nil), do: %{width: w, height: h, focus: focus}
 
-  # There's only something to see between `from` and `to` (of 10 parts).
-  defp peak(from, to), do: for(i <- 0..9, do: if(i in from..to//1, do: 1.0, else: 0.0))
-  defp flat, do: List.duplicate(1.0, 10)
+  # The scores of the 25 parts, when the one at `best` looks best.
+  defp best(best), do: for(i <- 0..24, do: -abs(i - best) / 1)
 
   test "whole photos, and ones of unknown size, have no layout" do
     assert PhotoLayout.layout(photo(4, 3), @landscape, :whole) == nil
@@ -44,60 +43,57 @@ defmodule PictureRail.PhotoLayoutTest do
     assert upright == %{width: 750, height: 1000, x: 265, y: -100}
   end
 
-  test "what there is to see stays in view, and the photo always covers its side" do
-    left = %{cols: peak(0, 2), rows: flat()}
-    right = %{cols: peak(8, 9), rows: flat()}
-    top = %{cols: flat(), rows: peak(0, 1)}
-    bottom = %{cols: flat(), rows: peak(8, 9)}
+  test "the parts to choose from go from one end to the other" do
+    parts = PhotoLayout.crops({4000, 3000}, @landscape, :zoom)
+    assert length(parts) == 25
+    assert {0, first, 1, first_end} = hd(parts)
+    assert {0, last, 1, last_end} = List.last(parts)
+    assert first == 0
+    assert_in_delta first_end, 800 / 960, 1.0e-6
+    assert_in_delta last, 160 / 960, 1.0e-6
+    assert_in_delta last_end, 1.0, 1.0e-6
 
-    wide = fn focus -> PhotoLayout.layout(photo(3000, 1000, focus), @landscape, :zoom) end
-    # 2400 wide, so 1120 sticks out
-    assert wide.(left).x in -260..0
-    assert wide.(right).x == -1120
-
-    tall = fn focus -> PhotoLayout.layout(photo(3000, 4000, focus), @landscape, :zoom) end
-    # 1707 high, so 907 sticks out
-    assert tall.(top).y in -120..0
-    assert tall.(bottom).y in -907..-870
+    assert [{+0.0, 0, _, 1} | _] = PhotoLayout.crops({4000, 3000}, @portrait, :zoom)
+    assert PhotoLayout.crops({1600, 1000}, @landscape, :zoom) == []
   end
 
-  test "with the same to see everywhere it stays about the middle, a little above it" do
-    same = %{cols: flat(), rows: flat()}
-    assert PhotoLayout.layout(photo(3000, 1000, same), @landscape, :zoom).x == -560
+  test "the part that looks best stays, by the scores for this screen" do
+    focus = %{landscape: best(0), portrait: best(24)}
+    assert PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom).y == 0
+    # 1707 wide, so 907 sticks out
+    assert PhotoLayout.layout(photo(4000, 3000, focus), @portrait, :zoom).x == -907
+  end
 
-    y = PhotoLayout.layout(photo(3000, 4000, same), @landscape, :zoom).y
-    assert y > -453 and y < -300
+  test "scores for something else are no use" do
+    for focus <- [%{landscape: []}, %{landscape: [1.0, 2.0]}, %{portrait: best(0)}] do
+      assert PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom).y == -80
+    end
   end
 
   defp face(left, top, size), do: %{left: left, top: top, width: size, height: size}
 
-  test "faces stay in view, with room around them, whatever else there is to see" do
-    # all there is to see is at the top, and the face is near the bottom
-    focus = %{cols: flat(), rows: peak(0, 1), faces: [face(0.4, 0.75, 0.1)]}
+  test "faces stay in view, with room around them, whatever looks best" do
+    focus = %{landscape: best(0), faces: [face(0.4, 0.75, 0.1)]}
     %{y: y, height: height} = PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom)
-    assert (800 - y) / height >= 0.88
+    assert (800 - y) / height >= 0.87
 
     # and the hair of one near the top
-    focus = %{cols: flat(), rows: peak(8, 9), faces: [face(0.4, 0.1, 0.1)]}
+    focus = %{landscape: best(24), faces: [face(0.4, 0.1, 0.1)]}
     %{y: y, height: height} = PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom)
-    assert -y / height <= 0.05
+    assert -y / height <= 0.06
+  end
+
+  test "as long as they do, the rest is up to the scores" do
+    focus = %{landscape: best(20), faces: [face(0.4, 0.5, 0.1)]}
+    assert PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom).y == -133
+    # or the middle, without them
+    focus = %{faces: [face(0.4, 0.5, 0.1)]}
+    assert PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom).y == -80
   end
 
   test "of faces too far apart, the largest stays, and whole" do
-    focus = %{cols: flat(), rows: flat(), faces: [face(0.05, 0.4, 0.1), face(0.8, 0.4, 0.15)]}
+    focus = %{faces: [face(0.05, 0.4, 0.1), face(0.8, 0.4, 0.15)]}
     %{x: x, width: width} = PhotoLayout.layout(photo(3000, 1000, focus), @landscape, :zoom)
-    assert -x / width <= 0.8 and (1280 - x) / width >= 0.95
-  end
-
-  test "without faces, the rest decides" do
-    focus = %{cols: flat(), rows: peak(8, 9)}
-
-    assert PhotoLayout.layout(photo(3000, 4000, focus), @landscape, :zoom) ==
-             PhotoLayout.layout(photo(3000, 4000, Map.put(focus, :faces, [])), @landscape, :zoom)
-  end
-
-  test "a photo of nothing at all is cut evenly" do
-    none = %{cols: List.duplicate(0.0, 10), rows: List.duplicate(0.0, 10)}
-    assert PhotoLayout.layout(photo(1000, 1000, none), @landscape, :zoom).y == -240
+    assert -x / width <= 0.8 and (1280 - x) / width >= 0.94
   end
 end

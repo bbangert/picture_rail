@@ -18,6 +18,7 @@ defmodule PictureRail.App.SlideshowTest do
 
     %{
       lead_ms: 0,
+      screen_size: fn -> {800, 1280} end,
       next_photo: fn _screen ->
         Agent.get_and_update(agent, fn
           [e | rest] -> {{:ok, e}, rest}
@@ -32,6 +33,25 @@ defmodule PictureRail.App.SlideshowTest do
     assert_receive :tick
     state
   end
+
+  # A tick, and the one after the photo it's waiting for was looked at.
+  defp tick(state, deps, callbacks) do
+    state = Slideshow.tick(state, deps, callbacks)
+
+    if state.next && state.next.looking do
+      state = looked(state, deps, callbacks)
+      if state.next.ready_at <= now(), do: Slideshow.tick(state, deps, callbacks), else: state
+    else
+      state
+    end
+  end
+
+  defp looked(%{next: %{looking: ref}} = state, deps, callbacks) do
+    assert_receive {:looked, ^ref, _found} = message, 1_000
+    Slideshow.handle_info(message, state, deps, callbacks)
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
 
   test "each tick shows the next photo and keeps the last one for the fade" do
     callbacks = photos([entry(1), entry(2, 3, 4)])
@@ -64,13 +84,15 @@ defmodule PictureRail.App.SlideshowTest do
       deps = put_in(@deps.settings.settings.slideshow[:zoom], true)
       callbacks = Map.put(photos([entry(1), entry(2), entry(3)]), :look, look)
 
-      state = Slideshow.tick(init(), deps, callbacks)
+      state = tick(init(), deps, callbacks)
       assert %{current: %{id: "p1"}, next: nil} = Slideshow.expose(state, deps, nil)
       assert_received {:look, "p1"}
       refute_received {:look, _}
 
       assert_receive {:clear_previous, 1} = faded, 1_000
       state = Slideshow.handle_info(faded, state, deps, slow(callbacks))
+      assert %{current: %{id: "p1"}, next: nil} = Slideshow.expose(state, deps, nil)
+      state = looked(state, deps, slow(callbacks))
       assert_received {:look, "p2"}
 
       assert %{current: %{id: "p1"}, next: %{id: "p2", focus: "p2"}, previous: nil} =
@@ -107,7 +129,11 @@ defmodule PictureRail.App.SlideshowTest do
 
     test "is done again for a changed setting, with the same photo" do
       test = self()
-      look = fn _photo, parts -> Map.new(parts, &{&1, send(test, &1)}) end
+
+      look = fn _photo, parts ->
+        for part <- parts, is_atom(part), into: %{}, do: {part, send(test, part)}
+      end
+
       callbacks = Map.put(photos([entry(1), entry(2)]), :look, look)
       state = Slideshow.tick(init(), @deps, callbacks)
       state = Slideshow.tick(state, @deps, slow(callbacks))
@@ -115,11 +141,43 @@ defmodule PictureRail.App.SlideshowTest do
       refute_received :backdrop
 
       blur = put_in(@deps.settings.settings.slideshow[:blur], true)
-      state = Slideshow.tick(ready(state), blur, slow(callbacks))
+      state = tick(ready(state), blur, slow(callbacks))
       assert_received :backdrop
 
       assert %{current: %{id: "p1"}, next: %{id: "p2", backdrop: :backdrop}} =
                Slideshow.expose(state, blur, nil)
+    end
+  end
+
+  describe "a photo that's still being looked at" do
+    setup do
+      deps = put_in(@deps.settings.settings.slideshow[:zoom], true)
+      callbacks = Map.put(photos([entry(1), entry(2)]), :look, fn _, _ -> %{focus: :found} end)
+      state = tick(init(), deps, callbacks)
+      %{deps: deps, callbacks: callbacks, state: Slideshow.tick(state, deps, callbacks)}
+    end
+
+    test "waits, and is shown as soon as it's ready", context do
+      %{deps: deps, callbacks: callbacks, state: state} = context
+      assert %{current: %{id: "p1"}, next: nil} = Slideshow.expose(state, deps, nil)
+      assert Process.read_timer(state.timer) > 10_000
+
+      state = looked(state, deps, callbacks)
+      assert_receive :tick, 1_000
+      state = Slideshow.tick(state, deps, callbacks)
+      assert %{id: "p2", focus: :found} = Slideshow.expose(state, deps, nil).current
+    end
+
+    test "is shown without it when that takes too long", context do
+      %{deps: deps, callbacks: callbacks, state: state} = context
+      ref = state.next.looking
+      state = Slideshow.tick(ready(state), deps, callbacks)
+      current = Slideshow.expose(state, deps, nil).current
+      assert current.id == "p2" and not Map.has_key?(current, :focus)
+
+      # what comes later is for a photo that's gone
+      assert Slideshow.handle_info({:looked, ref, %{focus: :late}}, state, deps, callbacks) ==
+               state
     end
   end
 
@@ -192,11 +250,15 @@ defmodule PictureRail.App.SlideshowTest do
 
       look = fn photo, wanted ->
         send(test, {:look, photo.id, wanted})
-        Map.new(wanted, &{&1, :found})
+
+        Map.new(wanted, fn
+          {:focus, _screen, _mode} -> {:focus, :found}
+          part -> {part, :found}
+        end)
       end
 
       deps = with_slideshow(settings)
-      state = Slideshow.tick(init(), deps, Map.put(photos([entry(1)]), :look, look))
+      state = tick(init(), deps, Map.put(photos([entry(1)]), :look, look))
       %{current: photo, mode: mode} = Slideshow.expose(state, deps, nil)
       {mode, photo |> Map.take([:focus, :backdrop]) |> Map.keys() |> Enum.sort()}
     end
@@ -209,7 +271,8 @@ defmodule PictureRail.App.SlideshowTest do
 
     test "zoomed ones are looked at for their focus, with smart_crop" do
       assert looked_for(%{zoom: true, smart_crop: true}) == {:zoom, [:focus]}
-      assert_received {:look, "p1", [:focus]}
+      # whichever way the screen is turned
+      assert_received {:look, "p1", [{:focus, {1280, 800}, :zoom}]}
       assert looked_for(%{zoom: true, smart_crop: false}) == {:zoom, []}
       refute_received {:look, _, _}
     end
@@ -231,7 +294,7 @@ defmodule PictureRail.App.SlideshowTest do
 
       callbacks = Map.put(photos([entry(1), entry(1)]), :look, look)
 
-      init() |> Slideshow.tick(deps, callbacks) |> Slideshow.tick(deps, callbacks)
+      init() |> tick(deps, callbacks) |> tick(deps, callbacks)
       assert_received :look
       refute_received :look
     end

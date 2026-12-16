@@ -27,6 +27,10 @@ defmodule PictureRail.Paths do
   @spec uploads_dir() :: Path.t()
   def uploads_dir, do: Path.join(data_dir(), "uploads")
 
+  @doc "What the slideshow worked out about photos (`PictureRail.PhotoLook`)."
+  @spec focus_dir() :: Path.t()
+  def focus_dir, do: Path.join([data_dir(), "cache", "focus"])
+
   @doc """
   Everywhere a photo source keeps photos. The renderer only opens files in
   these (`PictureRail.View.Config`): a source with a directory of its own

@@ -3,57 +3,36 @@ defmodule PictureRail.PhotoLookTest do
 
   import ExUnit.CaptureLog
 
-  alias PictureRail.PhotoLook
+  alias PictureRail.{PhotoLayout, PhotoLook}
 
   @moduletag :tmp_dir
 
-  @sky {120, 170, 230}
-  # light to dark
-  @skin [{255, 219, 172}, {198, 134, 66}, {141, 85, 36}, {75, 45, 30}]
-
-  # A plain picture with a spot (`cols` x `rows`) of another colour.
-  defp picture(w, h, cols, rows, colour) do
-    for y <- 0..(h - 1) do
-      Enum.map(0..(w - 1), &if(&1 in cols and y in rows, do: colour, else: @sky))
-    end
-  end
+  @focus {:focus, {1280, 800}, :zoom}
+  @face %{left: 0.5, top: 0.2, width: 0.1, height: 0.2}
 
   defp photo(w, h), do: %{id: "p", path: "/photos/p.jpg", width: w, height: h, clip: nil}
 
-  defp top(scores), do: scores |> Enum.with_index() |> Enum.max() |> elem(1)
+  # Tells the test what it's asked for, and finds one face and scores that
+  # count the crops.
+  defp opts(dir) do
+    test = self()
 
-  test "the focus is where skin is, whatever its tone" do
-    for colour <- @skin do
-      focus = 40 |> picture(30, 28..33, 4..9, colour) |> PhotoLook.focus()
-      assert length(focus.cols) == 40 and length(focus.rows) == 30
-      assert top(focus.cols) in 27..34, "#{inspect(colour)}"
-      assert top(focus.rows) in 3..10, "#{inspect(colour)}"
-    end
-  end
-
-  test "a wall of a skin colour isn't taken for skin" do
-    wall = {240, 208, 165}
-    rows = picture(40, 30, 10..30, 18..26, {190, 120, 70})
-
-    rows =
-      for {row, y} <- Enum.with_index(rows),
-          do: if(y < 12, do: List.duplicate(wall, 40), else: row)
-
-    focus = PhotoLook.focus(rows)
-    assert top(focus.rows) in 17..27
-    assert Enum.sum(Enum.take(focus.rows, 11)) < Enum.sum(Enum.slice(focus.rows, 18..26)) / 2
-  end
-
-  test "detail counts as well" do
-    rows =
-      for y <- 0..29,
-          do:
-            for(
-              x <- 0..39,
-              do: if(x < 8 and rem(x + y, 2) == 0, do: {0, 0, 0}, else: {128, 128, 128})
-            )
-
-    assert top(PhotoLook.focus(rows).cols) < 9
+    [
+      dir: Path.join(dir, "backdrops"),
+      saved: Path.join(dir, "focus"),
+      draw: fn path, w, h ->
+        send(test, {:drawn, path, w, h})
+        :binary.copy(<<120, 170, 230, 255>>, w * h)
+      end,
+      faces: fn {_rgba, w, h} ->
+        send(test, {:faces, w, h})
+        [@face]
+      end,
+      scores: fn {_rgba, _w, _h}, crops ->
+        send(test, {:scores, crops})
+        Enum.map(1..length(crops), &(&1 / 1))
+      end
+    ]
   end
 
   test "the backdrop is small, dark and smooth" do
@@ -69,61 +48,75 @@ defmodule PictureRail.PhotoLookTest do
     assert Enum.min(steps) >= 0 and Enum.max(steps) < 45
   end
 
-  test "looks at a small copy of the photo", %{tmp_dir: dir} do
-    test = self()
-
-    draw = fn path, w, h ->
-      send(test, {:drawn, path, w, h})
-      picture(w, h, 48..56, 8..16, hd(@skin))
-    end
-
-    face = %{left: 0.5, top: 0.2, width: 0.1, height: 0.2}
-
-    faces = fn path, w, h ->
-      send(test, {:searched, path, w, h})
-      [face]
-    end
-
-    opts = [dir: Path.join(dir, "out"), draw: draw, faces: faces]
-
-    assert %{focus: focus, backdrop: backdrop} =
-             PhotoLook.look(photo(4000, 3000), [:focus, :backdrop], opts)
-
-    # once, for both
+  test "a backdrop is made from a tiny copy of the photo", %{tmp_dir: dir} do
+    opts = opts(dir)
+    assert %{backdrop: backdrop} = look = PhotoLook.look(photo(4000, 3000), [:backdrop], opts)
+    assert map_size(look) == 1
     assert_received {:drawn, "/photos/p.jpg", 64, 48}
-    refute_received {:drawn, _, _, _}
-    assert_received {:searched, "/photos/p.jpg", 320, 240}
-    assert focus.faces == [face]
-
-    assert length(focus.cols) == 64 and length(focus.rows) == 48
-    assert top(focus.cols) in 47..57
-    assert top(focus.rows) in 7..17
-
+    refute_received {:faces, _, _}
     assert Path.dirname(backdrop) == opts[:dir]
     assert <<0x89, "PNG", _::binary-size(12), 32::32, 24::32, _::binary>> = File.read!(backdrop)
-
-    assert Map.keys(PhotoLook.look(photo(3000, 4000), [:focus], opts)) == [:focus]
-    assert_received {:drawn, _, 48, 64}
-    assert_received {:searched, _, 240, 320}
-
-    # the backdrop needs no faces
-    PhotoLook.look(photo(3000, 4000), [:backdrop], opts)
-    refute_received {:searched, _, _, _}
   end
 
-  test "without the faces it goes by the rest" do
-    opts = [
-      draw: fn _, w, h -> picture(w, h, 1..2, 1..2, @sky) end,
-      faces: fn _, _, _ -> raise "no program" end
-    ]
+  test "a focus has the faces, and scores for both ways to turn the frame", %{tmp_dir: dir} do
+    assert %{focus: focus} = PhotoLook.look(photo(4000, 3000), [@focus], opts(dir))
+    assert_received {:drawn, "/photos/p.jpg", 341, 256}
+    assert_received {:faces, 341, 256}
+    assert_received {:scores, crops}
+
+    assert crops ==
+             PhotoLayout.crops({4000, 3000}, {1280, 800}, :zoom) ++
+               PhotoLayout.crops({4000, 3000}, {800, 1280}, :zoom)
+
+    assert focus.faces == [@face]
+    assert focus.landscape == Enum.map(1..25, &(&1 / 1))
+    assert focus.portrait == Enum.map(26..50, &(&1 / 1))
+  end
+
+  test "a photo that needs no cutting one way has no scores for it", %{tmp_dir: dir} do
+    assert %{focus: focus} = PhotoLook.look(photo(1600, 1000), [@focus], opts(dir))
+    assert focus.landscape == [] and length(focus.portrait) == 25
+  end
+
+  test "the copy of a wide panorama stays small", %{tmp_dir: dir} do
+    PhotoLook.look(photo(10_000, 1_000), [@focus], opts(dir))
+    assert_received {:drawn, _, 1024, 102}
+  end
+
+  test "a focus is worked out once, for each screen and mode", %{tmp_dir: dir} do
+    first = PhotoLook.look(photo(4000, 3000), [@focus], opts(dir))
+    assert_received {:drawn, _, _, _}
+    assert PhotoLook.look(photo(4000, 3000), [@focus], opts(dir)) == first
+    refute_received {:drawn, _, _, _}
+
+    PhotoLook.look(photo(4000, 3000), [{:focus, {1280, 800}, :blur}], opts(dir))
+    assert_received {:drawn, _, _, _}
+
+    # a broken file is written again
+    for file <- File.ls!(Path.join(dir, "focus")),
+        do: File.write!(Path.join([dir, "focus", file]), "{")
+
+    assert PhotoLook.look(photo(4000, 3000), [@focus], opts(dir)) == first
+    assert_received {:drawn, _, _, _}
+    assert PhotoLook.look(photo(4000, 3000), [@focus], opts(dir)) == first
+    refute_received {:drawn, _, _, _}
+  end
+
+  test "either the faces or the scores will do, but aren't saved", %{tmp_dir: dir} do
+    broken = fn _ -> raise "no program" end
 
     log =
       capture_log(fn ->
-        assert %{focus: focus} = PhotoLook.look(photo(4, 3), [:focus], opts)
-        refute Map.has_key?(focus, :faces)
+        opts = Keyword.put(opts(dir), :faces, broken)
+        assert %{focus: focus} = PhotoLook.look(photo(4, 3), [@focus], opts)
+        assert Enum.sort(Map.keys(focus)) == [:landscape, :portrait]
+
+        opts = Keyword.put(opts(dir), :scores, fn _, _ -> raise "no program" end)
+        assert PhotoLook.look(photo(4, 3), [@focus], opts) == %{focus: %{faces: [@face]}}
       end)
 
-    assert log =~ "no faces from /photos/p.jpg: no program"
+    assert log =~ "couldn't look at /photos/p.jpg: no program"
+    refute File.exists?(Path.join(dir, "focus"))
   end
 
   test "the backdrop is a PNG with the right pixels" do
@@ -144,7 +137,7 @@ defmodule PictureRail.PhotoLookTest do
   end
 
   test "keeps the last few backdrops only", %{tmp_dir: dir} do
-    opts = [dir: Path.join(dir, "out"), draw: fn _, w, h -> picture(w, h, 1..2, 1..2, @sky) end]
+    opts = opts(dir)
     paths = for _ <- 1..7, do: PhotoLook.look(photo(4, 3), [:backdrop], opts).backdrop
     assert Enum.uniq(paths) == paths
     assert length(File.ls!(opts[:dir])) == 5
@@ -152,11 +145,13 @@ defmodule PictureRail.PhotoLookTest do
   end
 
   test "a photo it can't look at has nothing to go by", %{tmp_dir: dir} do
-    opts = [dir: dir, draw: fn _, _, _ -> raise "no such photo" end]
-    assert PhotoLook.look(photo(nil, nil), [:focus], opts) == %{}
+    opts = Keyword.put(opts(dir), :draw, fn _, _, _ -> raise "no such photo" end)
+    assert PhotoLook.look(photo(nil, nil), [@focus], opts) == %{}
     assert PhotoLook.look(photo(4, 3), [], opts) == %{}
 
-    log = capture_log(fn -> assert PhotoLook.look(photo(4, 3), [:focus], opts) == %{} end)
+    log =
+      capture_log(fn -> assert PhotoLook.look(photo(4, 3), [@focus, :backdrop], opts) == %{} end)
+
     assert log =~ "couldn't look at /photos/p.jpg: no such photo"
   end
 end

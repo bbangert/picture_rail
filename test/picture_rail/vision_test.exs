@@ -1,7 +1,7 @@
-defmodule PictureRail.FacesTest do
+defmodule PictureRail.VisionTest do
   use ExUnit.Case, async: true
 
-  alias PictureRail.Faces
+  alias PictureRail.Vision
 
   # A drawn face, `size` wide, around {cx, cy} on a plain wall.
   defp picture(w, h, {cx, cy}, size) do
@@ -34,21 +34,31 @@ defmodule PictureRail.FacesTest do
   defp oval?(x, y, rx, ry), do: x * x / (rx * rx) + y * y / (ry * ry) < 1
 
   test "finds a face, where it is" do
-    assert [face] = 320 |> picture(240, {220, 100}, 60) |> Faces.find(320, 240)
+    assert [face] = Vision.faces({picture(320, 240, {220, 100}, 60), 320, 240})
     assert_in_delta face.left + face.width / 2, 220 / 320, 0.03
     assert_in_delta face.top + face.height / 2, 100 / 240, 0.06
     assert_in_delta face.width, 60 / 320, 0.06
   end
 
   test "finds none on a wall, in any shape of picture" do
-    for {w, h} <- [{320, 240}, {180, 320}, {320, 4}, {4, 320}] do
-      assert Faces.find(:binary.copy(<<150, 170, 190, 255>>, w * h), w, h) == []
+    for {w, h} <- [{320, 240}, {180, 320}, {341, 256}] do
+      assert Vision.faces({:binary.copy(<<150, 170, 190, 255>>, w * h), w, h}) == []
     end
   end
 
-  test "says why it can't look" do
-    assert_raise RuntimeError, ~r/bad image size/, fn ->
-      Faces.find(:binary.copy(<<0>>, 2000 * 32 * 4), 2000, 32)
+  test "a crop with the face in it scores better than one that cuts it" do
+    picture = {picture(341, 256, {250, 130}, 90), 341, 256}
+    assert Vision.scores(picture, []) == []
+    assert [left, right] = Vision.scores(picture, [{0, 0, 0.7, 1}, {0.3, 0, 1, 1}])
+    assert right > left
+  end
+
+  test "say why they can't look" do
+    wide = {:binary.copy(<<0>>, 2000 * 32 * 4), 2000, 32}
+    assert_raise RuntimeError, ~r/faces failed.*bad image size/, fn -> Vision.faces(wide) end
+
+    assert_raise RuntimeError, ~r/crops failed.*bad image size/, fn ->
+      Vision.scores(wide, [{0, 0, 1, 1}])
     end
   end
 end
