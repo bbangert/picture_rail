@@ -46,10 +46,8 @@ defmodule PictureRail.Web.RouterTest do
         Plug.Conn.put_req_header(conn, key, value)
       end)
 
-    Router.call(
-      conn,
-      Router.init(pairing: ctx.pairing, watcher: ctx.watcher, uploads_dir: ctx.uploads_dir)
-    )
+    opts = ctx |> Map.take([:pairing, :watcher, :uploads_dir, :registry]) |> Map.to_list()
+    Router.call(conn, Router.init(opts))
   end
 
   defp csrf(conn) do
@@ -549,6 +547,30 @@ defmodule PictureRail.Web.RouterTest do
 
       assert redirected_to(removed) == "/photos"
       assert Uploads.list(ctx.uploads_dir) == []
+    end
+
+    test "the slideshow is told of a photo added and one removed", ctx do
+      registry = :"registry_#{System.unique_integer([:positive])}"
+      start_supervised!({Registry, keys: :unique, name: registry})
+      ctx = Map.put(ctx, :registry, registry)
+      test = self()
+
+      start_supervised!(
+        {Uploads.Source,
+         name: {:via, Registry, {registry, :active, Uploads.Source}},
+         dir: ctx.uploads_dir,
+         notify: &send(test, {:photos, &1.photos})}
+      )
+
+      assert_receive {:photos, 0}
+      conn = paired(ctx)
+      assert send_photo(ctx, conn, jpeg(10, 10)).status == 201
+      assert_receive {:photos, 1}
+
+      page = request(ctx, :get, "/photos", nil, conn)
+      [photo] = Uploads.list(ctx.uploads_dir)
+      request(ctx, :post, "/photos/#{photo.id}/delete", %{"_csrf_token" => csrf(page)}, page)
+      assert_receive {:photos, 0}
     end
 
     test "a post needs the CSRF token", ctx do

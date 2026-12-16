@@ -3,17 +3,83 @@ defmodule PictureRail.Hardware.PF1007LTest do
 
   import ExUnit.CaptureLog
 
+  alias PictureRail.Hardware.PF1007L
   alias PictureRail.Hardware.PF1007L.{Accelerometer, Panel}
 
   describe "accelerometer" do
     defp g(x, y, z), do: %{x: x, y: y, z: z}
 
+    # A sensor's directory, reading this many hundredths of a g.
+    defp sensor(dir, {x, y, z}) do
+      for {axis, raw} <- [x: x, y: y, z: z] do
+        File.write!(Path.join(dir, "in_accel_#{axis}_raw"), "#{raw}\n")
+        File.write!(Path.join(dir, "in_accel_#{axis}_scale"), "0.0980665\n")
+      end
+    end
+
+    # Without its name, which the device's own would have.
+    defp start(device) do
+      test = self()
+      opts = [device: device, report: &send(test, {:reported, &1})]
+      start = {GenServer, :start_link, [Accelerometer, opts]}
+      start_supervised!(%{id: Accelerometer, start: start})
+    end
+
+    # A poll now, over by the time this returns.
+    defp poll(pid) do
+      send(pid, :poll)
+      GenServer.call(pid, :get)
+    end
+
+    @tag :tmp_dir
+    test "each change is reported, once", %{tmp_dir: dir} do
+      sensor(dir, {-97, 0, 24})
+      pid = start(dir)
+      assert_receive {:reported, :landscape}
+      assert poll(pid) == :landscape
+      assert %{x: x} = GenServer.call(pid, :acceleration)
+      assert_in_delta x, -0.97, 0.001
+
+      sensor(dir, {0, 56, 85})
+      assert poll(pid) == :portrait_x_neg
+      assert poll(pid) == :portrait_x_neg
+      assert_received {:reported, :portrait_x_neg}
+      refute_received {:reported, _}
+    end
+
+    @tag :tmp_dir
+    test "failed reads keep the orientation, and are logged once in a row", %{tmp_dir: dir} do
+      sensor(dir, {-97, 0, 24})
+      pid = start(dir)
+      assert_receive {:reported, :landscape}
+
+      failures = fn ->
+        log = capture_log(fn -> for _ <- 1..3, do: assert(poll(pid) == :landscape) end)
+        length(String.split(log, "Accelerometer: read failed")) - 1
+      end
+
+      File.rm!(Path.join(dir, "in_accel_x_raw"))
+      assert failures.() == 1
+      assert failures.() == 0
+
+      # it works again, and then it doesn't
+      sensor(dir, {-97, 0, 24})
+      assert failures.() == 0
+      File.rm!(Path.join(dir, "in_accel_x_raw"))
+      assert failures.() == 1
+      refute_received {:reported, _}
+    end
+
+    test "without the sensor the app still starts, and the orientation isn't known" do
+      assert capture_log(fn -> assert Accelerometer.start_link(device: nil) == :ignore end) =~
+               "Accelerometer: not found"
+
+      assert PF1007L.orientation() == :unknown
+    end
+
     @tag :tmp_dir
     test "a reading is each axis's number times its scale, in g", %{tmp_dir: dir} do
-      for {axis, raw} <- [x: -1010, y: 12, z: 250] do
-        File.write!(Path.join(dir, "in_accel_#{axis}_raw"), "#{raw}\n")
-        File.write!(Path.join(dir, "in_accel_#{axis}_scale"), "0.009806\n")
-      end
+      sensor(dir, {-101, 1.2, 25})
 
       assert {:ok, %{x: x, y: y, z: z}} = Accelerometer.read(dir)
       assert_in_delta x, -1.01, 0.001
