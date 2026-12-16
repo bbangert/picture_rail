@@ -618,6 +618,22 @@ defmodule PictureRail.Immich.CacheTest do
     assert "p2" in ids
   end
 
+  @tag :capture_log
+  test "while downloads fail, the photos on disk keep cycling", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..12, &asset/1))
+    {pid, cache} = start_cache(agent, dir, download_retry_ms: 60_000)
+    wait_ready(3)
+
+    failing = Map.new(1..12, &{"p#{&1}", {:error, :offline}})
+    Fake.set(agent, &%{&1 | formats: failing})
+    {:ok, _first} = Cache.next(cache)
+    assert poll(fn -> :sys.get_state(pid).paused? end)
+
+    shown = for _ <- 1..7, do: elem(Cache.next(cache), 1).asset.id
+    assert Enum.uniq(shown) |> length() == 3
+    assert Enum.take(shown, 3) == Enum.slice(shown, 3, 3)
+  end
+
   # Every download fails as `failure`, and the test hears of each try.
   defp all_fail(failure) do
     agent = Fake.start(Enum.map(1..4, &asset/1), formats: Map.new(1..4, &{"p#{&1}", failure}))

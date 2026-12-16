@@ -576,7 +576,7 @@ defmodule PictureRail.Immich.Cache do
   end
 
   defp coming?(state, wanted?) do
-    state.status == :online and
+    refilling?(state) and
       Enum.any?(state.index, fn asset ->
         wanted?.(asset) and not bad?(state, asset) and not on_disk?(state, asset) and
           not MapSet.member?(state.failed, key(asset))
@@ -652,13 +652,17 @@ defmodule PictureRail.Immich.Cache do
     if wanted?.(entry.asset) or not coming?(state, wanted?), do: {:ok, entry}, else: :none
   end
 
-  # New photos can come in when online and some photo isn't on disk yet.
+  # New photos can come in while the window refills and some photo
+  # isn't on disk yet.
   defp can_refill?(state) do
     wanted? = wanted(state)
 
-    state.status == :online and
+    refilling?(state) and
       Enum.any?(state.index, &(wanted?.(&1) and not on_disk?(state, &1)))
   end
+
+  # Offline, or waiting after a failed download, the window has to last.
+  defp refilling?(state), do: state.status == :online and not state.paused?
 
   defp on_disk?(state, asset) do
     k = key(asset)
