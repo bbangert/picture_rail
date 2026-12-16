@@ -61,7 +61,7 @@ defmodule PictureRail.App.Slideshow do
       # what the one on screen was looked at for
       parts: [],
       # the photo made ready: %{photo:, wanted:, parts:, source:, ready_at:,
-      # looking:, due?:} with the settings of the source it's from, the task
+      # looking:, due?:} with a hash of its source's settings, the task
       # it's waiting for (or nil), and whether it's its turn to be shown
       next: nil,
       index: 0,
@@ -306,7 +306,8 @@ defmodule PictureRail.App.Slideshow do
   defp panel_visible?(%{panel: %{visible?: true}}), do: true
   defp panel_visible?(_deps), do: false
 
-  defp source(%{settings: %{settings: %{photo_source: source}}}), do: source
+  # Only to notice a change: album links have no place in this state.
+  defp source(%{settings: %{settings: %{photo_source: source}}}), do: :erlang.phash2(source)
   defp source(_deps), do: nil
 
   defp timings(%{settings: %{settings: %{slideshow: slideshow}}}), do: slideshow

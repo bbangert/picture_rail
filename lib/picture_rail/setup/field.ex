@@ -24,6 +24,9 @@ defmodule PictureRail.Setup.Field do
       (`item` is the label of one). The file may also have them as one
       string, with spaces or commas between (`links/1`)
 
+  A `:secret` is never shown again once it's saved. One that can be, but is
+  no business of the log's, is `private?`.
+
   Fields with `ui?: false` are read from the file but never shown (older
   keys kept for files edited by hand). One with `superseded_by: key` is an
   older way of setting that field: a save from the Setup page or the web
@@ -52,7 +55,8 @@ defmodule PictureRail.Setup.Field do
     ui?: true,
     secures?: false,
     superseded_by: nil,
-    item: nil
+    item: nil,
+    private?: false
   ]
 
   @type type ::
@@ -71,7 +75,8 @@ defmodule PictureRail.Setup.Field do
           ui?: boolean(),
           secures?: boolean(),
           superseded_by: String.t() | nil,
-          item: String.t() | nil
+          item: String.t() | nil,
+          private?: boolean()
         }
 
   @doc """
@@ -205,6 +210,14 @@ defmodule PictureRail.Setup.Field do
   @doc "What a kept secret needs when the server changes."
   @spec retype() :: String.t()
   def retype, do: "must be entered again for a new server"
+
+  @doc """
+  The keys of the fields to leave out of logs: the secret ones, and those
+  that are `private?`.
+  """
+  @spec unlogged_keys([t()]) :: [String.t()]
+  def unlogged_keys(fields),
+    do: secret_keys(fields) ++ for(%__MODULE__{private?: true, key: key} <- fields, do: key)
 
   @doc "The keys of the secret fields."
   @spec secret_keys([t()]) :: [String.t()]

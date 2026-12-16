@@ -17,6 +17,18 @@ defmodule PictureRail.ICloud.Source do
   alias PictureRail.Settings
   alias PictureRail.Setup.Field
 
+  defmodule Albums do
+    @moduledoc """
+    The albums to show, as the client connects with them. Whoever has an id
+    can open its album, so they stay out of `inspect/1`.
+    """
+    @derive {Inspect, except: [:ids]}
+    @enforce_keys [:ids]
+    defstruct [:ids]
+
+    @type t :: %__MODULE__{ids: [String.t()]}
+  end
+
   @link ~r{\Ahttps://photos\.icloud\.com/shared/album/([A-Za-z0-9_-]+)/?(?:[?#]\S*)?\z}
 
   @impl PictureRail.PhotoSource
@@ -34,6 +46,8 @@ defmodule PictureRail.ICloud.Source do
         item: "Album link",
         type: :links,
         required?: true,
+        # a link opens its album for anyone
+        private?: true,
         help:
           "https://photos.icloud.com/shared/album/..., from an album shared with " <>
             "Anyone with the Link"
@@ -70,7 +84,7 @@ defmodule PictureRail.ICloud.Source do
   @impl PictureRail.PhotoSource
   def check(config) do
     with {:ok, ids} <- ids(config["links"]) do
-      client = Client.connect(%{ids: ids})
+      client = Client.connect(%Albums{ids: ids})
       Enum.find_value(ids, :ok, &problem(client, &1))
     end
   end
@@ -116,10 +130,10 @@ defmodule PictureRail.ICloud.Source do
   What the client connects with, from the settings; `nil` when the photo
   source isn't iCloud.
   """
-  @spec icloud(Settings.t()) :: %{ids: [String.t()]} | nil
+  @spec icloud(Settings.t()) :: Albums.t() | nil
   def icloud(%Settings{photo_source: %Settings.PhotoSource{module: __MODULE__, config: config}}) do
     case ids(config["links"]) do
-      {:ok, ids} -> %{ids: ids}
+      {:ok, ids} -> %Albums{ids: ids}
       {:error, _message} -> nil
     end
   end

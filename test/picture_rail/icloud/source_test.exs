@@ -189,7 +189,7 @@ defmodule PictureRail.ICloud.SourceTest do
   test "the settings file selects it, and the cache gets the albums' ids" do
     section = %{"type" => "icloud", "links" => "#{@link} #{@link}"}
     assert {:ok, settings} = Settings.parse(%{"photo_source" => section})
-    assert Source.icloud(settings) == %{ids: [@id]}
+    assert %{ids: [@id]} = Source.icloud(settings)
     assert Source.icloud(%Settings{}) == nil
   end
 
@@ -215,6 +215,14 @@ defmodule PictureRail.ICloud.SourceTest do
   end
 
   # -- Listing --
+
+  test "album links stay out of what's logged" do
+    source = %Settings.PhotoSource{module: Source, config: %{"links" => [@link]}}
+    albums = Source.icloud(%Settings{photo_source: source})
+    assert %{ids: [@id]} = albums
+    refute inspect(albums) =~ @id
+    refute inspect(source) =~ @id
+  end
 
   test "lists albums with what changes when they do, without the link's id" do
     serve(%{@id => [photo("P1", [medium("m1")])]})
