@@ -69,6 +69,33 @@ defmodule PictureRail.PhotoLayoutTest do
     assert y > -453 and y < -300
   end
 
+  defp face(left, top, size), do: %{left: left, top: top, width: size, height: size}
+
+  test "faces stay in view, with room around them, whatever else there is to see" do
+    # all there is to see is at the top, and the face is near the bottom
+    focus = %{cols: flat(), rows: peak(0, 1), faces: [face(0.4, 0.75, 0.1)]}
+    %{y: y, height: height} = PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom)
+    assert (800 - y) / height >= 0.88
+
+    # and the hair of one near the top
+    focus = %{cols: flat(), rows: peak(8, 9), faces: [face(0.4, 0.1, 0.1)]}
+    %{y: y, height: height} = PhotoLayout.layout(photo(4000, 3000, focus), @landscape, :zoom)
+    assert -y / height <= 0.05
+  end
+
+  test "of faces too far apart, the largest stays, and whole" do
+    focus = %{cols: flat(), rows: flat(), faces: [face(0.05, 0.4, 0.1), face(0.8, 0.4, 0.15)]}
+    %{x: x, width: width} = PhotoLayout.layout(photo(3000, 1000, focus), @landscape, :zoom)
+    assert -x / width <= 0.8 and (1280 - x) / width >= 0.95
+  end
+
+  test "without faces, the rest decides" do
+    focus = %{cols: flat(), rows: peak(8, 9)}
+
+    assert PhotoLayout.layout(photo(3000, 4000, focus), @landscape, :zoom) ==
+             PhotoLayout.layout(photo(3000, 4000, Map.put(focus, :faces, [])), @landscape, :zoom)
+  end
+
   test "a photo of nothing at all is cut evenly" do
     none = %{cols: List.duplicate(0.0, 10), rows: List.duplicate(0.0, 10)}
     assert PhotoLayout.layout(photo(1000, 1000, none), @landscape, :zoom).y == -240

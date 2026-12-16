@@ -16,6 +16,9 @@ defmodule PictureRail.MixProject do
       archives: [nerves_bootstrap: "~> 1.17"],
       listeners: listeners(Mix.target(), Mix.env()),
       start_permanent: Mix.env() == :prod,
+      # the Makefile, for c_src/
+      compilers: [:elixir_make | Mix.compilers()],
+      make_clean: ["clean"],
       elixirc_paths: elixirc_paths(Mix.env()),
       # One deps directory per target: Emerge downloads its NIF into its
       # priv/, which the host and the device would otherwise share.
@@ -62,6 +65,7 @@ defmodule PictureRail.MixProject do
       {:hassock, "~> 0.4.1"},
       {:req, "~> 0.7.5"},
       {:jason, "~> 1.4"},
+      {:elixir_make, "~> 0.10", runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},

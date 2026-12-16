@@ -77,7 +77,14 @@ defmodule PictureRail.PhotoLookTest do
       picture(w, h, 48..56, 8..16, hd(@skin))
     end
 
-    opts = [dir: Path.join(dir, "out"), draw: draw]
+    face = %{left: 0.5, top: 0.2, width: 0.1, height: 0.2}
+
+    faces = fn path, w, h ->
+      send(test, {:searched, path, w, h})
+      [face]
+    end
+
+    opts = [dir: Path.join(dir, "out"), draw: draw, faces: faces]
 
     assert %{focus: focus, backdrop: backdrop} =
              PhotoLook.look(photo(4000, 3000), [:focus, :backdrop], opts)
@@ -85,6 +92,8 @@ defmodule PictureRail.PhotoLookTest do
     # once, for both
     assert_received {:drawn, "/photos/p.jpg", 64, 48}
     refute_received {:drawn, _, _, _}
+    assert_received {:searched, "/photos/p.jpg", 320, 240}
+    assert focus.faces == [face]
 
     assert length(focus.cols) == 64 and length(focus.rows) == 48
     assert top(focus.cols) in 47..57
@@ -95,6 +104,26 @@ defmodule PictureRail.PhotoLookTest do
 
     assert Map.keys(PhotoLook.look(photo(3000, 4000), [:focus], opts)) == [:focus]
     assert_received {:drawn, _, 48, 64}
+    assert_received {:searched, _, 240, 320}
+
+    # the backdrop needs no faces
+    PhotoLook.look(photo(3000, 4000), [:backdrop], opts)
+    refute_received {:searched, _, _, _}
+  end
+
+  test "without the faces it goes by the rest" do
+    opts = [
+      draw: fn _, w, h -> picture(w, h, 1..2, 1..2, @sky) end,
+      faces: fn _, _, _ -> raise "no program" end
+    ]
+
+    log =
+      capture_log(fn ->
+        assert %{focus: focus} = PhotoLook.look(photo(4, 3), [:focus], opts)
+        refute Map.has_key?(focus, :faces)
+      end)
+
+    assert log =~ "no faces from /photos/p.jpg: no program"
   end
 
   test "the backdrop is a PNG with the right pixels" do

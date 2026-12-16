@@ -3,21 +3,21 @@ defmodule PictureRail.PhotoLook do
   What the slideshow works out from a photo's pixels before showing it:
 
     * `:focus` - where the photo is worth looking at, for cutting off the
-      rest (`PictureRail.PhotoLayout`): how much there is to see in each
-      column and each row of a small copy, as `%{cols: [...], rows: [...]}`.
-      Faces aren't recognised. Fine detail, strong colours, and colours in
-      the range of human skin (of any tone: they differ in brightness far
-      more than in hue) count, unless they're like those along the top edge,
-      which is a wall more often than a face. So a person in front of a
-      plain sky or wall stands out, and one in front of a busy hedge less.
+      rest (`PictureRail.PhotoLayout`): `%{faces: [...], cols: [...], rows: [...]}`.
+      `faces` are the ones `PictureRail.Faces` finds. `cols` and `rows` say
+      how much there is to see in each column and row of a small copy, for
+      photos without faces and for what to keep besides them. Fine detail,
+      strong colours, and colours in the range of human skin (of any tone:
+      they differ in brightness far more than in hue) count, unless they're
+      like those along the top edge, which is a wall more often than a person.
     * `:backdrop` - a tiny, blurred and darkened copy as a PNG file, which
       fills the screen behind a photo that doesn't. The renderer smooths it
       further as it stretches it.
 
-  Both come from one copy of the photo at most 64 pixels wide or high,
-  drawn by Emerge's off-screen renderer. On the PF1007L that takes about
-  150 ms for a 3-megapixel photo. When it fails, the photo is shown
-  without them.
+  They come from a copy of the photo at most 64 pixels wide or high, and the
+  faces from one of 320, drawn by Emerge's off-screen renderer. On the
+  PF1007L that takes about 250 ms each for a 3-megapixel photo, and finding
+  the faces half a second, so a second in all. When it fails, the photo is shown without them.
   """
   # not `use Emerge.UI`, whose `max` and `min` are for sizes
   import Emerge.UI, only: [el: 2, none: 0]
@@ -28,10 +28,15 @@ defmodule PictureRail.PhotoLook do
   require Logger
 
   @size 64
+  @face_size 320
   @keep 5
   @darken 0.5
 
-  @type focus :: %{cols: [float()], rows: [float()]}
+  @type focus :: %{
+          optional(:faces) => [PictureRail.Faces.face()],
+          cols: [float()],
+          rows: [float()]
+        }
   @type t :: %{optional(:focus) => focus(), optional(:backdrop) => Path.t()}
   @typep pixel :: {non_neg_integer(), non_neg_integer(), non_neg_integer()}
 
@@ -43,7 +48,8 @@ defmodule PictureRail.PhotoLook do
   Look at a photo, for the parts in `wanted` (`:focus`, `:backdrop`). Takes
   a while: see above. `opts` has `:dir` (for `dir/0`) and `:draw`, the
   function that draws the small copy (the file, its width and its height to
-  rows of `{r, g, b}`), for tests.
+  rows of `{r, g, b}`), and `:faces`, the one that finds the faces (the same
+  to a list of them), for tests.
   """
   @spec look(PictureRail.PhotoSource.photo(), [:focus | :backdrop], keyword()) :: t()
   def look(photo, wanted, opts \\ [])
@@ -52,9 +58,12 @@ defmodule PictureRail.PhotoLook do
       when is_integer(w) and is_integer(h) and w > 0 and h > 0 do
     draw = Keyword.get(opts, :draw, &draw/3)
     dir = Keyword.get_lazy(opts, :dir, &dir/0)
-    scale = @size / max(w, h)
-    rows = draw.(path, max(round(w * scale), 4), max(round(h * scale), 4))
-    Map.new(wanted, &part(&1, rows, dir))
+    {small_w, small_h} = within(w, h, @size)
+    rows = draw.(path, small_w, small_h)
+
+    wanted
+    |> Map.new(&part(&1, rows, dir))
+    |> add_faces(path, within(w, h, @face_size), Keyword.get(opts, :faces, &faces/3))
   rescue
     error ->
       Logger.warning("Slideshow: couldn't look at #{path}: #{Exception.message(error)}")
@@ -63,12 +72,35 @@ defmodule PictureRail.PhotoLook do
 
   def look(_photo, _wanted, _opts), do: %{}
 
+  defp within(w, h, size) do
+    scale = size / max(w, h)
+    {max(round(w * scale), 4), max(round(h * scale), 4)}
+  end
+
+  # Without the faces, the rest still tells where to look.
+  defp add_faces(%{focus: focus} = look, path, {w, h}, find) do
+    %{look | focus: Map.put(focus, :faces, find.(path, w, h))}
+  rescue
+    error ->
+      Logger.warning("Slideshow: no faces from #{path}: #{Exception.message(error)}")
+      look
+  end
+
+  defp add_faces(look, _path, _size, _find), do: look
+
+  defp faces(path, w, h), do: path |> pixels(w, h) |> PictureRail.Faces.find(w, h)
+
   defp part(:focus, rows, _dir), do: {:focus, focus(rows)}
   defp part(:backdrop, rows, dir), do: {:backdrop, write(backdrop(rows), dir)}
 
+  defp draw(path, w, h) do
+    rgb = for <<r, g, b, _a <- pixels(path, w, h)>>, do: {r, g, b}
+    Enum.chunk_every(rgb, w)
+  end
+
   # Emerge has no public way to draw a tree off screen (its renderer's own
   # module does); a version without it ends up in the rescue above.
-  defp draw(path, w, h) do
+  defp pixels(path, w, h) do
     tree = el([width(px(w)), height(px(h)), Background.image({:path, path}, fit: :cover)], none())
 
     opts = [
@@ -79,9 +111,7 @@ defmodule PictureRail.PhotoLook do
       assets: [runtime_paths: [enabled: true, allowlist: [Path.dirname(path)]]]
     ]
 
-    pixels = EmergeSkia.TreeRenderer.render_to_pixels(tree, opts, 5_000)
-    rgb = for <<r, g, b, _a <- pixels>>, do: {r, g, b}
-    Enum.chunk_every(rgb, w)
+    EmergeSkia.TreeRenderer.render_to_pixels(tree, opts, 5_000)
   end
 
   # -- Focus --

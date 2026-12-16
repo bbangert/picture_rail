@@ -23,7 +23,7 @@ defmodule PictureRail.App.Slideshow do
   With `slideshow.zoom` or `slideshow.blur` photos can lose their edges or
   need a backdrop. Both are worked out from the photo's pixels through the
   `:look` callback (`PictureRail.PhotoLook.look/2`) when it's made ready,
-  which holds this process up for a fraction of a second, and nothing else.
+  which holds this process up for about a second, and nothing else.
 
   Exposes `%{current: photo | nil, previous: photo | nil, next: photo | nil, index: n, fade_ms: ms, mode: mode}`
   where a photo is `%{path:, id:, width:, height:, portrait?:}`, with

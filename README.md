@@ -284,10 +284,15 @@ orientation get blurred edges. With `slideshow.zoom` on as well, photos
 fill the screen.
 
 With `slideshow.smart_crop` ("Smart crop", on unless you turn it off),
-what's cut off isn't simply the same on both sides: the frame keeps the
-part of the photo with the most to see. It goes by fine detail, skin
-colours and strong colours in a small copy, all on the frame. It doesn't
-recognise faces, so a busy background can still win.
+what's cut off isn't simply the same on both sides: the frame keeps
+people's faces in view, the larger ones first, and otherwise the part of
+the photo with the most to see, going by fine detail, skin colours and
+strong colours. All of it is worked out on the frame, from small copies of
+the photo. Faces are found with
+[YuNet](https://huggingface.co/opencv/face_detection_yunet), a small
+neural network (MIT license, in `priv/yunet`); it doesn't tell whose they
+are. The C program that runs it (`c_src/faces.c`) is built along with the
+app, so the host needs `make` and a C compiler.
 
 ### Adding a photo source
 
