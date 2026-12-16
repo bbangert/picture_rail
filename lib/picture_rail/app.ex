@@ -68,8 +68,14 @@ defmodule PictureRail.App do
       controller!(
         name: :slideshow,
         module: PictureRail.App.Slideshow,
-        dependencies: [:settings, :panel],
-        callbacks: %{next_photo: &next_photo/0}
+        dependencies: [:settings, :panel, :orientation],
+        callbacks: %{
+          next_photo: &PictureRail.PhotoSource.next/2,
+          run: &run_task/1,
+          look: &PictureRail.PhotoLook.look/2,
+          discard: &File.rm/1,
+          screen_size: fn -> PictureRail.Hardware.impl().screen_size() end
+        }
       ),
       controller!(
         name: :ha,
@@ -142,8 +148,4 @@ defmodule PictureRail.App do
   catch
     :exit, _reason -> false
   end
-
-  # The source never waits on the network; if none is running, there's
-  # nothing to show.
-  defp next_photo, do: PictureRail.PhotoSource.next()
 end

@@ -17,7 +17,7 @@ defmodule PictureRail.PhotoSource do
   changes. The source's process re-reads its own settings (with
   credentials, from `PictureRail.Settings.current/0`) when they change, and
   reports its `stats/1` to the `:photos` controller. The slideshow asks
-  `next/0` here for the next photo, which never waits on the network.
+  `next/2` here for the next photo, which never waits on the network.
 
   Statuses common to every source are `:unconfigured`, `:connecting`,
   `:online` and `:offline`; anything else is the source's own, put into
@@ -81,8 +81,21 @@ defmodule PictureRail.PhotoSource do
   """
   @callback child_spec(opts :: keyword()) :: Supervisor.child_spec()
 
-  @doc "The next photo to show, or `:none` yet. Must not wait on the network."
-  @callback next(GenServer.server()) :: {:ok, photo()} | :none
+  @doc """
+  The next photo to show, or `:none` yet. Must not wait on the network.
+
+  With a `screen`, only photos that fit it (`PictureRail.PhotoFit`),
+  unless the source has none: then any photo is better than a black
+  screen. It changes when the frame is turned. `:none` can then also mean
+  that the first one that fits is on its way, so the photo on screen had
+  better stay.
+
+  A photo is asked for while the one before it is on screen, and may not be
+  shown, when the frame is turned first. `showing` has the paths of those on
+  screen: their files have to stay.
+  """
+  @callback next(GenServer.server(), PictureRail.PhotoFit.screen(), showing :: [Path.t()]) ::
+              {:ok, photo()} | :none
 
   @doc "Status and counts. Must not wait on the network."
   @callback stats(GenServer.server()) :: stats()
@@ -129,11 +142,14 @@ defmodule PictureRail.PhotoSource do
     end
   end
 
-  @doc "The next photo from the running source; `:none` when nothing is running."
-  @spec next(atom()) :: {:ok, photo()} | :none
-  def next(registry \\ @registry) do
+  @doc """
+  The next photo from the running source, for this `screen` (`c:next/3`);
+  `:none` when nothing is running.
+  """
+  @spec next(PictureRail.PhotoFit.screen(), [Path.t()], atom()) :: {:ok, photo()} | :none
+  def next(screen, showing, registry \\ @registry) do
     case active(registry) do
-      {pid, module} -> module.next(pid)
+      {pid, module} -> module.next(pid, screen, showing)
       nil -> :none
     end
   catch

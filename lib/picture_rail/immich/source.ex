@@ -114,40 +114,11 @@ defmodule PictureRail.Immich.Source do
   defp describe({:error, {:http_error, status}}), do: "The server answered #{status}"
   defp describe(_other), do: "Unexpected answer from the server"
 
-  # The cache and the tasks it downloads in, as one subtree that lives and
-  # dies together (`:one_for_all`): stopping the source stops the cache,
-  # then its tasks, before a replacement can start and tidy the same
-  # directory, and a crashed cache takes its downloads with it for the
-  # same reason. The tasks come first: the cache can start some in init.
   @impl PictureRail.PhotoSource
-  def child_spec(opts) do
-    name = Keyword.fetch!(opts, :name)
-    tasks = tasks_name(name)
-    children = [{Task.Supervisor, name: tasks}, {Cache, name: name, task_sup: tasks}]
-
-    %{
-      id: Cache,
-      type: :supervisor,
-      start: {Supervisor, :start_link, [children, [strategy: :one_for_all]]}
-    }
-  end
-
-  # Next to the cache's name: in its registry, or beside its atom.
-  defp tasks_name({:via, Registry, {registry, _key, _value}}),
-    do: {:via, Registry, {registry, {__MODULE__, :tasks}}}
-
-  defp tasks_name(name) when is_atom(name), do: Module.concat(name, Tasks)
+  def child_spec(opts), do: opts |> Keyword.fetch!(:name) |> Cache.supervised()
 
   @impl PictureRail.PhotoSource
-  def next(server) do
-    case Cache.next(server) do
-      {:ok, %{asset: asset, path: path, clip: clip}} ->
-        {:ok, %{id: asset.id, path: path, width: asset.width, height: asset.height, clip: clip}}
-
-      :none ->
-        :none
-    end
-  end
+  defdelegate next(server, screen, showing), to: Cache, as: :next_photo
 
   @impl PictureRail.PhotoSource
   defdelegate stats(server), to: Cache

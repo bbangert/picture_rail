@@ -18,4 +18,24 @@ defmodule PictureRail.Paths do
   @doc "Downloaded photos and Live Photo clips."
   @spec photo_cache_dir() :: Path.t()
   def photo_cache_dir, do: Path.join([data_dir(), "cache", "photos"])
+
+  @doc "Photos downloaded from iCloud shared albums."
+  @spec icloud_cache_dir() :: Path.t()
+  def icloud_cache_dir, do: Path.join([data_dir(), "cache", "icloud"])
+
+  @doc "Photos uploaded from the settings web page (`PictureRail.Uploads`)."
+  @spec uploads_dir() :: Path.t()
+  def uploads_dir, do: Path.join(data_dir(), "uploads")
+
+  @doc "What the slideshow worked out about photos (`PictureRail.PhotoLook`)."
+  @spec focus_dir() :: Path.t()
+  def focus_dir, do: Path.join([data_dir(), "cache", "focus"])
+
+  @doc """
+  Everywhere a photo source keeps photos. The renderer only opens files in
+  these (`PictureRail.View.Config`): a source with a directory of its own
+  has to add it, or its photos show as a red cross.
+  """
+  @spec photo_dirs() :: [Path.t()]
+  def photo_dirs, do: [photo_cache_dir(), icloud_cache_dir(), uploads_dir()]
 end

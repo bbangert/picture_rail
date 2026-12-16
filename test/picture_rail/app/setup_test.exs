@@ -326,4 +326,66 @@ defmodule PictureRail.App.SetupTest do
              }
     end
   end
+
+  describe "a list of links" do
+    @links {"photo_source", "links"}
+    @album "https://photos.icloud.com/shared/album/"
+
+    # saved as one string, as earlier versions did
+    defp links_editor do
+      source = %{"type" => "icloud", "links" => "#{@album}one #{@album}two"}
+      deps = deps(%{"photo_source" => source})
+      {open(:photo_source, deps, callbacks()), deps}
+    end
+
+    defp link(index), do: {"photo_source", "links", index}
+
+    test "each is edited and removed on its own" do
+      {state, deps} = links_editor()
+      assert state.draft[@links] == [@album <> "one", @album <> "two"]
+      refute exposed(state, deps).busy?
+
+      state = Controller.edit(link(1), state)
+      assert state.editing == link(1)
+      state = Controller.set({link(1), @album <> "three"}, state)
+      assert Controller.kb(:cancel, state).draft[@links] == [@album <> "one", @album <> "two"]
+
+      state = Controller.kb(:done, state)
+      assert state.editing == nil
+      assert state.draft[@links] == [@album <> "one", @album <> "three"]
+
+      state = Controller.remove_link(link(0), state)
+      assert state.draft[@links] == [@album <> "three"]
+      assert exposed(state, deps).busy?
+
+      # no such link
+      assert Controller.remove_link(link(1), state) == state
+      assert Controller.edit(link(1), state) == state
+      assert Controller.discard(nil, state, deps).draft[@links] |> length() == 2
+    end
+
+    test "one is added by typing it; nothing typed adds nothing" do
+      {state, _deps} = links_editor()
+      before = state.draft
+      adding = Controller.add_link(@links, state)
+      assert adding.editing == link(2)
+      assert Controller.kb(:cancel, adding).draft == before
+      assert Controller.kb(:done, adding).draft == before
+
+      added = Controller.kb(:done, Controller.set({link(2), " #{@album}new "}, adding))
+      assert List.last(added.draft[@links]) == @album <> "new"
+      assert length(added.draft[@links]) == 3
+
+      assert Controller.add_link({"photo_source", "type"}, state) == state
+    end
+
+    test "a wrong link is marked, until the list changes" do
+      {state, deps} = links_editor()
+      save = callbacks(save: fn _ -> {:error, ["photo_source.links.2 is not an album"]} end)
+      state = Controller.save(nil, state, deps, save) |> settle()
+      assert state.errors == %{link(1) => "is not an album"}
+      assert Controller.set({link(1), "x"}, Controller.edit(link(1), state)).errors == %{}
+      assert Controller.remove_link(link(0), state).errors == %{}
+    end
+  end
 end

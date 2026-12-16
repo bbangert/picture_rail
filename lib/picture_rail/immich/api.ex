@@ -1,17 +1,19 @@
 defmodule PictureRail.Immich.Api do
   @moduledoc """
-  The Immich calls the photo cache makes, as a behaviour so tests can stand
-  in a fake server. `PictureRail.Immich.Client` is the real one; `conn` is
-  whatever `connect/1` returns.
+  The Immich calls the photo cache makes, as a behaviour so another server
+  can stand in: a fake one in tests, or iCloud
+  (`PictureRail.ICloud.Client`). `PictureRail.Immich.Client` is the one for
+  Immich; `config` is what the cache's `:config` function took from the
+  settings, and `conn` whatever `connect/1` returns.
   """
 
   alias PictureRail.Immich.{Album, Asset, Client}
-  alias PictureRail.Settings
 
+  @type config :: term()
   @type conn :: term()
   @type version :: {integer(), integer(), integer()}
 
-  @callback connect(Settings.Immich.t()) :: conn()
+  @callback connect(config()) :: conn()
   @callback ping(conn()) :: :ok | {:error, Client.error()}
   @callback version(conn()) :: {:ok, version()} | {:error, Client.error()}
   @callback list_albums(conn()) :: {:ok, [Album.t()]} | {:error, Client.error()}

@@ -3,10 +3,13 @@ defmodule PictureRail.View.Config do
   The Emerge configuration for the viewport: the hardware module's screen
   settings plus the app's fonts and asset rules.
 
-  Images load from the photo cache and from the Home Assistant pictures
-  the panel shows (`PictureRail.HA.Picture.dir/0`). Photos are decoded at their on-screen size and the decoded-image cache
-  is kept small (16 images, 64 MB), so a device with 1 GB of RAM never
-  holds full-size originals. The renderer's cache of painted layers (a
+  Images load from the photo sources' directories
+  (`PictureRail.Paths.photo_dirs/0`) and from the Home Assistant pictures
+  the panel shows (`PictureRail.HA.Picture.dir/0`), and the blurred copies
+  behind photos (`PictureRail.PhotoLook.dir/0`). Photos are decoded at
+  their on-screen size and the decoded-image cache is kept small (16
+  images, 64 MB), so a device with 1 GB of RAM never holds full-size
+  originals. The renderer's cache of painted layers (a
   full-screen layer is about 8 MB) is capped at 64 MB, down from 640 MB.
   """
 
@@ -21,6 +24,7 @@ defmodule PictureRail.View.Config do
   }
 
   alias PictureRail.HA.Picture
+  alias PictureRail.PhotoLook
 
   @fonts [
     {"Antonio", "fonts/Antonio-Regular.ttf", 400},
@@ -39,7 +43,7 @@ defmodule PictureRail.View.Config do
         cache: %AssetCache{max_entries: 16, max_bytes: 64 * 1024 * 1024},
         runtime_paths: %RuntimePaths{
           enabled: true,
-          allowlist: [PictureRail.Paths.photo_cache_dir(), Picture.dir()]
+          allowlist: PictureRail.Paths.photo_dirs() ++ [Picture.dir(), PhotoLook.dir()]
         },
         fonts:
           for(

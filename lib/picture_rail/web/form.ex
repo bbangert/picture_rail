@@ -10,6 +10,10 @@ defmodule PictureRail.Web.Form do
   checkbox (which posts nothing) reads as off, while an album list that
   couldn't be loaded, and so wasn't drawn, leaves the saved albums alone.
 
+  A list of links is an input per link and an empty one for another. Its
+  Add and Remove buttons post the form with an `action` (`"add"`,
+  `"remove:<shown id>:<index>"`) that changes the form, not what's saved.
+
   A secret is never put back into a page: its input is always empty, and
   left empty it keeps the saved one.
   """
@@ -57,6 +61,31 @@ defmodule PictureRail.Web.Form do
     end
   end
 
+  @doc """
+  The posted form without the input a Remove button (its `action`) is
+  beside. It's taken out before a draft is made of the form: a draft has no
+  empty links, and takes apart those pasted into one input, so its numbers
+  can be others than the inputs'.
+  """
+  @spec remove(map(), String.t()) :: map()
+  def remove(params, "remove:" <> action) do
+    form = map_param(params, "f")
+
+    with [id, index] <- String.split(action, ":"),
+         [name, key] <- String.split(id, "/"),
+         {index, ""} when index >= 0 <- Integer.parse(index),
+         %{^key => links} = fields when is_list(links) <- map_param(form, name) do
+      fields = Map.put(fields, key, List.delete_at(links, index))
+      Map.put(params, "f", Map.put(form, name, fields))
+    else
+      _ -> params
+    end
+  end
+
+  @doc "The `action` of a link's Remove button."
+  @spec remove_action(Setup.id(), non_neg_integer()) :: String.t()
+  def remove_action(id, index), do: "remove:#{shown_id(id)}:#{index}"
+
   defp base_draft(:photo_source, params, public) do
     saved = Setup.draft(:photo_source, public)
     type = params["type"]
@@ -83,6 +112,8 @@ defmodule PictureRail.Web.Form do
     do: Enum.filter(raw, &is_binary/1)
 
   defp value(%Field{type: {:choices, _}}, _raw), do: []
+
+  defp value(%Field{type: :links}, raw), do: Field.links(raw)
 
   defp value(%Field{type: :secret}, raw) do
     case trim(raw) do
@@ -120,9 +151,9 @@ defmodule PictureRail.Web.Form do
 
   @doc """
   The inputs of a section, for the page to draw: `%{id:, field:, value:,
-  set?:, error:, choices:}`. `value` is what the input shows (`nil` for a
+  set?:, error:, errors:, choices:}`. `value` is what the input shows (`nil` for a
   secret, seconds as a number for `:seconds`), `set?` whether a secret is
-  saved, `choices` `{:ok, [{value, label}]}` or `{:error, text}` for a
+  saved, `errors` those of single links by index, `choices` `{:ok, [{value, label}]}` or `{:error, text}` for a
   multiple choice (from `choices`, by id).
   """
   @spec inputs(Setup.section(), Setup.draft(), map(), map(), map()) :: [map()]
@@ -136,6 +167,8 @@ defmodule PictureRail.Web.Form do
         value: shown_value(f, Map.get(draft, id)),
         set?: f.type == :secret and Setup.secret_set?(id, draft, public),
         error: Map.get(errors, id),
+        errors:
+          for({{^name, key, index}, text} <- errors, key == f.key, into: %{}, do: {index, text}),
         choices: Map.get(choices, id, {:error, "Not loaded"})
       }
     end
@@ -144,6 +177,7 @@ defmodule PictureRail.Web.Form do
   defp shown_value(%Field{type: :secret}, _value), do: nil
   defp shown_value(%Field{type: :seconds}, ms) when is_integer(ms), do: seconds(ms)
   defp shown_value(%Field{type: {:choices, _}}, value), do: List.wrap(value)
+  defp shown_value(%Field{type: :links}, value), do: value || []
   defp shown_value(%Field{}, value), do: value
 
   @doc ~s{Milliseconds as the seconds a number input shows: `"6"`, `"1.5"`.}

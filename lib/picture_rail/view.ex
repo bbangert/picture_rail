@@ -9,9 +9,9 @@ defmodule PictureRail.View do
   photo fades in.
 
   The container is turned by the `:orientation` controller's rotation.
-  Emerge rotates it during layout, so hit testing follows: for portrait
-  the box is authored at the screen's height x width and turned 90 or 270
-  degrees, which is why the viewport needs the screen size: from the
+  Emerge rotates it during layout, so hit testing follows: for a quarter
+  turn the box is authored at the screen's height x width and turned 90 or
+  270 degrees, which is why the viewport needs the screen size: from the
   hardware module (`screen_size/0`, DRM sends no resize event) or else from
   `:resize` events (a desktop window).
 
@@ -39,6 +39,7 @@ defmodule PictureRail.View do
   require Logger
 
   alias PictureRail.App
+  alias PictureRail.PhotoLayout
   alias PictureRail.View.{Config, Panel, SetupPage, Status}
 
   # how far a held finger may drift and still count as a long press
@@ -116,9 +117,45 @@ defmodule PictureRail.View do
         Font.family("Antonio"),
         Nearby.in_front(container(state, orientation, panel, slideshow))
       ],
-      none()
+      upcoming(state, orientation, panel, slideshow)
     )
   end
+
+  # The next photo, for the renderer to load and decode before its fade
+  # starts: drawn at the size it will have, but under black and behind the
+  # container. (The renderer decodes a photo when it first draws it.) Two
+  # things about Emerge 0.5.1 make it differ from the photo on screen:
+  #
+  #   * It's one element in another, not `Nearby` as in `photo_attrs/3`. What
+  #     was drawn of a `Nearby` element is kept, and isn't drawn again when
+  #     its image has loaded, unless something else about it changes.
+  #   * It isn't rotated. A photo is decoded for the width and height it
+  #     covers of the panel, so turned a quarter it comes out too small for
+  #     the layer it fades in on, which is drawn upright and then turned, and
+  #     it would be decoded again.
+  defp upcoming(state, orientation, panel, %{next: %{path: _} = photo, mode: mode}) do
+    if panel_up?(state, panel) do
+      none()
+    else
+      screen = screen(state, orientation)
+      el(size_attrs(screen) ++ backdrop(photo, mode), black(upcoming_photo(photo, screen, mode)))
+    end
+  end
+
+  defp upcoming(_state, _orientation, _panel, _slideshow), do: none()
+
+  defp upcoming_photo(photo, screen, mode) do
+    case PhotoLayout.layout(photo, screen, mode) do
+      nil -> el([width(fill()), height(fill()), whole(photo, mode)], black(none()))
+      at -> placed(photo, at, black(none()))
+    end
+  end
+
+  defp size_attrs({w, h}), do: [width(px(w)), height(px(h)), align_left(), align_top()]
+  defp size_attrs(nil), do: [width(fill()), height(fill())]
+
+  defp black(child),
+    do: el([width(fill()), height(fill()), Background.color(color(:black))], child)
 
   # The container stays mounted while photos change (only a turn of the
   # frame re-mounts it, fading in from black): it is rotated to the
@@ -129,7 +166,7 @@ defmodule PictureRail.View do
     # would paint them for nothing. They fade back in on close.
     panel_up? = panel_up?(state, panel)
     overlay = overlay(state, orientation, panel, panel_up?)
-    previous = if panel_up?, do: [], else: previous_photo(slideshow)
+    previous = if panel_up?, do: [], else: previous_photo(state, orientation, slideshow)
 
     el(
       [
@@ -142,7 +179,7 @@ defmodule PictureRail.View do
       ] ++ rotation_attrs(state.size, orientation) ++ previous ++ overlay,
       if(panel_up?,
         do: el([width(fill()), height(fill()), Background.color(color(:black))], none()),
-        else: photo_layer(state, panel, slideshow)
+        else: photo_layer(state, orientation, panel, slideshow)
       )
     )
   end
@@ -159,12 +196,51 @@ defmodule PictureRail.View do
 
   defp overlay(_state, _orientation, _panel, false), do: []
 
-  defp previous_photo(%{previous: %{path: path}}),
-    do: [Background.image({:path, path}, fit: :contain)]
+  defp previous_photo(state, orientation, %{previous: %{path: _} = photo, mode: mode}),
+    do: photo_attrs(photo, screen(state, orientation), mode)
 
-  defp previous_photo(_slideshow), do: []
+  defp previous_photo(_state, _orientation, _slideshow), do: []
 
-  defp rotation_attrs({w, h}, %{portrait?: true, rotation: degrees}),
+  # The UI's size; `nil` until a desktop window has one.
+  defp screen(%{size: nil}, _orientation), do: nil
+  defp screen(%{size: size}, orientation), do: ui_size(size, orientation)
+
+  @doc false
+  # A photo as the attributes of an element that fills the screen: whole, or
+  # laid out by `PhotoLayout` (what sticks out is off the screen) in front of
+  # its backdrop, if it has one.
+  @spec photo_attrs(map(), {pos_integer(), pos_integer()} | nil, PhotoLayout.mode()) :: [term()]
+  def photo_attrs(photo, screen, mode) do
+    case PhotoLayout.layout(photo, screen, mode) do
+      nil -> [whole(photo, mode)]
+      at -> backdrop(photo, mode) ++ [Nearby.behind_content(placed(photo, at, none()))]
+    end
+  end
+
+  defp whole(photo, mode) do
+    fit = if mode == :zoom, do: :cover, else: :contain
+    Background.image({:path, photo.path}, fit: fit)
+  end
+
+  defp placed(photo, at, child) do
+    el(
+      [
+        width(px(at.width)),
+        height(px(at.height)),
+        align_left(),
+        align_top(),
+        Transform.move_x(at.x),
+        Transform.move_y(at.y),
+        Background.image({:path, photo.path}, fit: :cover)
+      ],
+      child
+    )
+  end
+
+  defp backdrop(%{backdrop: path}, :blur), do: [Background.image({:path, path}, fit: :cover)]
+  defp backdrop(_photo, _mode), do: []
+
+  defp rotation_attrs({w, h}, %{rotation: degrees}) when degrees in [90, 270],
     do: [width(px(h)), height(px(w)), center_x(), center_y(), rotate(degrees)]
 
   defp rotation_attrs(_size, %{rotation: degrees}) when degrees != 0,
@@ -172,14 +248,20 @@ defmodule PictureRail.View do
 
   defp rotation_attrs(_size, _orientation), do: [width(fill()), height(fill())]
 
+  @doc false
+  # The UI's size, as it's read: a quarter turn swaps the screen's edges.
+  @spec ui_size({pos_integer(), pos_integer()}, map() | nil) :: {pos_integer(), pos_integer()}
+  def ui_size({w, h}, %{rotation: degrees}) when degrees in [90, 270], do: {h, w}
+  def ui_size(size, _orientation), do: size
+
   # Each photo fades in on its own black, keyed layer (so nothing of the
   # previous photo shows in the letterbox bars). A tap anywhere shows the
   # panel.
-  defp photo_layer(state, panel, slideshow) do
+  defp photo_layer(state, orientation, panel, slideshow) do
     tap = if panel && !state.spike?, do: [Event.on_press(event(panel, :show))], else: []
 
     case slideshow do
-      %{current: %{path: path}, index: index, fade_ms: fade_ms} ->
+      %{current: %{path: _} = photo, index: index, fade_ms: fade_ms, mode: mode} ->
         el(
           [
             key({:photo, index}),
@@ -193,7 +275,8 @@ defmodule PictureRail.View do
             )
           ],
           el(
-            [width(fill()), height(fill()), Background.image({:path, path}, fit: :contain)] ++ tap,
+            [width(fill()), height(fill())] ++
+              photo_attrs(photo, screen(state, orientation), mode) ++ tap,
             none()
           )
         )
@@ -235,11 +318,10 @@ defmodule PictureRail.View do
   end
 
   defp panel(state, orientation, panel) do
-    {w, h} = state.size || {1920, 1080}
     portrait? = orientation && orientation.portrait?
 
     ctx = %{
-      size: if(portrait?, do: {h, w}, else: {w, h}),
+      size: ui_size(state.size || {1920, 1080}, orientation),
       portrait?: portrait? || false,
       panel: panel,
       ha: solve(App, :ha) || %{status: :unconfigured, slice: nil, states: %{}, names: %{}},

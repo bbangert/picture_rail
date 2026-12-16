@@ -14,6 +14,12 @@ config :shoehorn, init: [:nerves_runtime, :nerves_pack]
 config :nerves_runtime, startup_guard_enabled: false
 config :picture_rail, firmware_guard: true
 
+# Emerge's native library with DRM output and OpenGL. It has to be named:
+# for a Nerves system Emerge doesn't know, the default is a library that
+# can't draw to a screen. After changing it:
+# `mix deps.compile emerge --force`.
+config :emerge, compiled_backends: [drm: [:opengl]]
+
 # Wi-Fi setup on the frame drives VintageNet; the settings web page is on
 # port 80.
 config :picture_rail, network_backend: PictureRail.Network.VintageNet, web_port: 80

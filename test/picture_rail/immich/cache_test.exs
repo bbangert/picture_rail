@@ -174,11 +174,11 @@ defmodule PictureRail.Immich.CacheTest do
   defp jpgs(dir), do: dir |> Path.join("*.jpg") |> Path.wildcard() |> length()
 
   test "fills the window and refills it as photos are shown", %{tmp_dir: dir} do
-    agent = Fake.start(Enum.map(1..6, &asset/1))
+    agent = Fake.start(Enum.map(1..12, &asset/1))
     {_pid, cache} = start_cache(agent, dir)
 
     wait_ready(3)
-    assert %{status: :online, photos: 6, ready: 3, window: 3} = Cache.stats(cache)
+    assert %{status: :online, photos: 12, ready: 3, window: 3} = Cache.stats(cache)
     assert jpgs(dir) == 3
 
     {:ok, first} = Cache.next(cache)
@@ -186,12 +186,35 @@ defmodule PictureRail.Immich.CacheTest do
     wait_ready(3)
     assert jpgs(dir) == 4
 
-    # Showing the next one deletes the first and fetches another.
-    {:ok, second} = Cache.next(cache)
-    assert second.asset != first.asset
-    wait_ready(3)
+    # The slideshow asks for others, and more are fetched, while the first
+    # is still on screen.
+    for _ <- 1..4 do
+      {:ok, _} = Cache.next(cache, nil, [first.path])
+      wait_ready(3)
+      assert File.exists?(first.path)
+      # with the last one it had, those before are gone
+      assert jpgs(dir) <= 6
+    end
+
+    {:ok, _} = Cache.next(cache)
     refute File.exists?(first.path)
-    assert jpgs(dir) == 4
+  end
+
+  test "a photo on screen outlives a restart of the cache", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..12, &asset/1))
+    {_pid, cache} = start_cache(agent, dir)
+    wait_ready(3)
+    {:ok, shown} = Cache.next(cache)
+    {:ok, _ready} = Cache.next(cache, nil, [shown.path])
+    stop_supervised!(cache)
+
+    {_pid, cache} = start_cache(agent, dir)
+    assert poll(fn -> Cache.stats(cache).status == :online end)
+    assert File.exists?(shown.path)
+    {:ok, _} = Cache.next(cache, nil, [shown.path])
+    assert File.exists?(shown.path)
+    {:ok, _} = Cache.next(cache)
+    refute File.exists?(shown.path)
   end
 
   test "next and stats answer while Immich hangs", %{tmp_dir: dir} do
@@ -231,6 +254,55 @@ defmodule PictureRail.Immich.CacheTest do
     Fake.release(gate)
     assert_receive {:fake_call, :list_albums}, 1_000
     refute_receive {:fake_call, :list_images}, 200
+  end
+
+  defp turn(pid, orientation),
+    do: send(pid, Solve.Message.update(nil, :orientation, %{orientation: orientation}))
+
+  test "turning the frame checks the albums", %{tmp_dir: dir} do
+    agent = Fake.start([asset(1)])
+    {pid, cache} = start_cache(agent, dir)
+    wait_ready(1)
+    test = self()
+    Fake.set(agent, &Map.put(&1, :notify, test))
+
+    # where it starts isn't a turn, nor is the same reading again
+    turn(pid, :landscape)
+    turn(pid, :landscape)
+    refute_receive {:fake_call, :list_albums}, 100
+
+    Fake.set(agent, fn s ->
+      %{s | assets: [asset(1), asset(2)], album: %{s.album | updated_at: "t1"}}
+    end)
+
+    turn(pid, :portrait_x_pos)
+    await_stats(&(&1.photos == 2))
+    wait_ready(2)
+
+    # offline, it's another try at connecting
+    Fake.set(agent, &%{&1 | fail: :offline})
+    turn(pid, :landscape)
+    await_stats(&(&1.status == :offline))
+    Fake.set(agent, &%{&1 | fail: nil})
+    turn(pid, :portrait_x_pos)
+    await_stats(&(&1.status == :online))
+    assert Cache.stats(cache).photos == 2
+  end
+
+  test "turned while a check is under way, the regular checks go on", %{tmp_dir: dir} do
+    gate = Fake.gate()
+    agent = Fake.start([asset(1)])
+    Fake.set(agent, &Map.put(&1, :gate, gate))
+    {pid, _cache} = start_cache(agent, dir, album_poll_ms: 50)
+    assert_receive :gate_waiting
+
+    turn(pid, :landscape)
+    turn(pid, :portrait_x_pos)
+    Fake.release(gate)
+    wait_ready(1)
+    test = self()
+    Fake.set(agent, &Map.put(&1, :notify, test))
+    for _ <- 1..2, do: assert_receive({:fake_call, :list_albums}, 1_000)
   end
 
   test "offline, the photos on disk keep cycling", %{tmp_dir: dir} do
@@ -558,5 +630,116 @@ defmodule PictureRail.Immich.CacheTest do
     {_pid, cache} = start_cache(agent, dir)
     assert_receive {:stats, %{status: :invalid_key}}
     assert Cache.stats(cache).status == :invalid_key
+  end
+
+  # -- Only photos that fit the screen --
+
+  @landscape {1280, 800}
+  @portrait {800, 1280}
+
+  defp tall(n), do: %{asset(n) | width: 3, height: 4}
+
+  defp await_ready(cache),
+    do: assert(poll(fn -> match?(%{ready: n} when n > 0, Cache.stats(cache)) end))
+
+  defp next_id(cache, screen) do
+    await_ready(cache)
+    {:ok, %{asset: %{id: id}}} = Cache.next(cache, screen)
+    id
+  end
+
+  test "with a screen, the window holds only photos that fit", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..4, &asset/1) ++ Enum.map(5..8, &tall/1))
+    {_pid, cache} = start_cache(agent, dir, window: 2)
+    wait_ready(2)
+
+    # none fits yet, or one just came
+    Cache.next(cache, @portrait)
+    await_ready(cache)
+
+    ids = for _ <- 1..8, do: next_id(cache, @portrait)
+    assert ids |> Enum.uniq() |> Enum.sort() == ~w(p5 p6 p7 p8)
+  end
+
+  test "turned, the photo on screen stays until one that fits is there", %{tmp_dir: dir} do
+    agent = Fake.start([asset(1), asset(2), tall(3)])
+    {_pid, cache} = start_cache(agent, dir, window: 5)
+    wait_ready(3)
+    {:ok, shown} = Cache.next(cache, @landscape)
+    assert shown.asset.id in ~w(p1 p2)
+    # the portrait photo made way
+    assert poll(fn -> jpgs(dir) == 2 end)
+
+    gate = Fake.gate()
+    Fake.set(agent, &Map.put(&1, :download_gate, gate))
+    assert :none = Cache.next(cache, @portrait)
+    assert_receive :gate_waiting
+    assert :none = Cache.next(cache, @portrait)
+    assert File.exists?(shown.path)
+
+    Fake.release(gate)
+    await_stats(&(&1.ready == 1 and not &1.downloading?))
+    assert {:ok, %{asset: %{id: "p3"}}} = Cache.next(cache, @portrait)
+    # the only one that fits: it stays
+    assert {:ok, %{asset: %{id: "p3"}}} = Cache.next(cache, @portrait)
+
+    # and back again
+    assert :none = Cache.next(cache, @landscape)
+    await_ready(cache)
+    assert next_id(cache, @landscape) in ~w(p1 p2)
+  end
+
+  test "the photo on screen keeps its file when the frame is turned", %{tmp_dir: dir} do
+    # the album fits in the window, so the photo on screen is back in it
+    agent = Fake.start([asset(1), asset(2), tall(3), tall(4)])
+    {_pid, cache} = start_cache(agent, dir, window: 5)
+    wait_ready(4)
+
+    {:ok, shown} = Cache.next(cache, @landscape)
+    {:ok, ready} = Cache.next(cache, @landscape, [shown.path])
+    assert [shown.asset.id, ready.asset.id] |> Enum.sort() == ~w(p1 p2)
+
+    # the one made ready doesn't fit now, and isn't shown
+    Cache.next(cache, @portrait, [shown.path])
+    await_ready(cache)
+    assert {:ok, %{asset: %{id: id}}} = Cache.next(cache, @portrait, [shown.path])
+    assert id in ~w(p3 p4)
+    assert File.exists?(shown.path)
+  end
+
+  test "photos of any shape when none fits, or none that does downloads", %{tmp_dir: dir} do
+    agent = Fake.start([asset(1), asset(2)])
+    {_pid, cache} = start_cache(agent, dir)
+    wait_ready(2)
+    ids = for _ <- 1..4, do: next_id(cache, @portrait)
+    assert Enum.sort(Enum.uniq(ids)) == ~w(p1 p2)
+
+    agent =
+      Fake.start([asset(1), asset(2), tall(3)],
+        formats: %{"p3" => {:error, {:unsupported_format, "image/webp"}}}
+      )
+
+    {_pid, cache} = start_cache(agent, Path.join(dir, "b"))
+    wait_ready(2)
+    ids = for _ <- 1..4, do: next_id(cache, @portrait)
+    assert Enum.sort(Enum.uniq(ids)) == ~w(p1 p2)
+  end
+
+  test "offline, photos that fit come first and the rest aren't deleted", %{tmp_dir: dir} do
+    agent = Fake.start([asset(1), asset(2), tall(3)])
+    {_pid, cache} = start_cache(agent, dir)
+    wait_ready(3)
+    stop_supervised!(cache)
+
+    offline = Fake.start([], fail: :offline)
+    {_pid, cache} = start_cache(offline, dir)
+    assert_receive {:stats, %{status: :offline, ready: 3}}, 1_000
+
+    assert {:ok, %{asset: %{id: "p3"}}} = Cache.next(cache, @portrait)
+    assert {:ok, %{asset: %{id: "p3"}}} = Cache.next(cache, @portrait)
+    {:ok, %{asset: %{id: first}}} = Cache.next(cache, @landscape)
+    {:ok, %{asset: %{id: second}}} = Cache.next(cache, @landscape)
+    assert Enum.sort([first, second]) == ~w(p1 p2)
+    assert jpgs(dir) == 3
   end
 end

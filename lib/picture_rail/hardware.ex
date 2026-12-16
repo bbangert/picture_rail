@@ -40,6 +40,29 @@ defmodule PictureRail.Hardware do
   @callback orientation() :: PictureRail.Orientation.reading() | :unknown
 
   @doc """
+  The screen's backlight, if its brightness can be set: its directory in
+  `/sys/class/backlight` and, with a light sensor, the sensor's file and
+  what it reads in the dark and in a bright room.
+  """
+  @callback backlight() :: backlight() | nil
+  @optional_callbacks backlight: 0
+
+  @type backlight :: %{
+          required(:path) => Path.t(),
+          optional(:light) => %{path: Path.t(), dark: number(), bright: number()} | nil
+        }
+
+  @doc "The backlight of the device this runs on (`c:backlight/0`), or `nil`."
+  @spec backlight() :: backlight() | nil
+  def backlight do
+    impl = impl()
+
+    if Code.ensure_loaded?(impl) and function_exported?(impl, :backlight, 0),
+      do: impl.backlight(),
+      else: nil
+  end
+
+  @doc """
   The mode of the first connected connector on a DRM card, read from
   sysfs (`/sys/class/drm/<card>-*/modes`), or `nil`.
   """
@@ -59,6 +82,35 @@ defmodule PictureRail.Hardware do
         _ -> nil
       end
     end)
+  end
+
+  @doc """
+  The DRM card with a display on it (`"card0"`), or `nil`: the one that has
+  connectors. A GPU can be a card of its own, with none.
+  """
+  @spec drm_display_card(Path.t()) :: String.t() | nil
+  def drm_display_card(sysfs \\ "/sys/class/drm") do
+    Path.join(sysfs, "card*-*")
+    |> Path.wildcard()
+    |> Enum.sort()
+    |> Enum.find_value(fn connector ->
+      case File.read(Path.join(connector, "status")) do
+        {:ok, "connected" <> _} -> connector |> Path.basename() |> String.split("-") |> hd()
+        _ -> nil
+      end
+    end)
+  end
+
+  @doc """
+  Whether the screen itself is taller than wide, so that the UI is upright
+  without any rotation when the device stands in portrait.
+  """
+  @spec native_portrait?() :: boolean()
+  def native_portrait? do
+    case impl().screen_size() do
+      {width, height} -> height > width
+      nil -> false
+    end
   end
 
   @doc "The configured hardware module."

@@ -13,7 +13,10 @@ defmodule PictureRail.App.Orientation do
   ignored (the UI keeps its last orientation). Devices without a sensor
   stay in `config :picture_rail, default_orientation: ...` (`:landscape`).
 
-  Exposes `%{orientation: o, rotation: degrees, portrait?: boolean}`.
+  Exposes `%{orientation: o, rotation: degrees, portrait?: boolean}`. The
+  rotation is the screen's, so it also depends on which way the screen is
+  mounted (`PictureRail.Hardware.native_portrait?/0`); `portrait?` is how
+  the UI is laid out.
   """
   use Solve.Controller, events: [:reading]
 
@@ -35,7 +38,12 @@ defmodule PictureRail.App.Orientation do
         _ -> PictureRail.Hardware.impl().orientation()
       end
 
-    %{current: initial(reading, default), pending: nil, settle_ms: settle_ms(params)}
+    %{
+      current: initial(reading, default),
+      pending: nil,
+      settle_ms: settle_ms(params),
+      native_portrait?: native_portrait?(params)
+    }
   end
 
   @doc "Where to start: the sensor's reading if it is an orientation, else the default."
@@ -48,6 +56,9 @@ defmodule PictureRail.App.Orientation do
 
   defp settle_ms(%{settle_ms: ms}), do: ms
   defp settle_ms(_params), do: @settle_ms
+
+  defp native_portrait?(%{native_portrait?: native?}), do: native?
+  defp native_portrait?(_params), do: PictureRail.Hardware.native_portrait?()
 
   def reading(:flat, state), do: state
   def reading(orientation, %{current: orientation} = state), do: %{state | pending: nil}
@@ -73,7 +84,7 @@ defmodule PictureRail.App.Orientation do
   def expose(state, _dependencies, _params) do
     %{
       orientation: state.current,
-      rotation: Orientation.rotation(state.current),
+      rotation: Orientation.rotation(state.current, state.native_portrait?),
       portrait?: Orientation.portrait?(state.current)
     }
   end

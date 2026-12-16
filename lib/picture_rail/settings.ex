@@ -57,7 +57,7 @@ defmodule PictureRail.Settings do
     @moduledoc """
     The photo source in use: its module (a `PictureRail.PhotoSource`) and
     its validated settings (string keys, without `"type"`). `inspect/1`
-    leaves out the fields the module declares secret.
+    leaves out the fields the module declares secret or private.
     """
     @enforce_keys [:module, :config]
     defstruct [:module, :config]
@@ -68,7 +68,7 @@ defmodule PictureRail.Settings do
       import Inspect.Algebra
 
       def inspect(%{module: module, config: config}, opts) do
-        shown = Map.drop(config, Field.secret_keys(module.fields()))
+        shown = Map.drop(config, Field.unlogged_keys(module.fields()))
 
         concat([
           "#PictureRail.Settings.PhotoSource<",
@@ -83,6 +83,7 @@ defmodule PictureRail.Settings do
 
   defstruct photo_source: nil,
             home_assistant: nil,
+            screen: Sections.defaults("screen"),
             slideshow: Sections.defaults("slideshow"),
             cache: Sections.defaults("cache"),
             panel: Sections.defaults("panel"),
@@ -91,13 +92,22 @@ defmodule PictureRail.Settings do
   @type t :: %__MODULE__{
           photo_source: PhotoSource.t() | nil,
           home_assistant: HomeAssistant.t() | nil,
-          slideshow: %{interval_ms: pos_integer(), fade_ms: non_neg_integer()},
+          screen: %{brightness: pos_integer(), auto_brightness: boolean()},
+          slideshow: %{
+            interval_ms: pos_integer(),
+            fade_ms: non_neg_integer(),
+            fitting_only: boolean(),
+            zoom: boolean(),
+            blur: boolean(),
+            smart_crop: boolean()
+          },
           cache: %{window: pos_integer(), include_live_photos: boolean()},
           panel: %{timeout_ms: pos_integer(), long_press_ms: pos_integer()},
           live_photo: %{pause_ms: non_neg_integer()}
         }
 
   @timing_sections %{
+    "screen" => :screen,
     "slideshow" => :slideshow,
     "cache" => :cache,
     "panel" => :panel,

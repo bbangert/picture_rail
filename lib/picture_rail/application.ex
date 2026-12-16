@@ -10,12 +10,14 @@ defmodule PictureRail.Application do
   def start(_type, _args) do
     # pictures downloaded for the panel last time aren't on screen any more
     Picture.clear()
+    File.rm_rf(PictureRail.PhotoLook.dir())
 
     children =
       PictureRail.Hardware.impl().children() ++
         [
           {Task.Supervisor, name: PictureRail.TaskSup},
           PictureRail.Settings.Watcher,
+          PictureRail.Brightness,
           {PictureRail.App, name: PictureRail.App},
           PictureRail.PhotoSource.Supervisor
         ] ++

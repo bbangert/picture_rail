@@ -6,7 +6,7 @@ defmodule PictureRail.MixProject do
   # Devices this app has a Nerves system and a PictureRail.Hardware module
   # for. To support another touch display, add its system below and its
   # hardware module in lib/picture_rail/hardware/ (see README).
-  @all_targets [:frame156]
+  @all_targets [:frame156, :pf1007l]
 
   def project do
     [
@@ -16,6 +16,9 @@ defmodule PictureRail.MixProject do
       archives: [nerves_bootstrap: "~> 1.17"],
       listeners: listeners(Mix.target(), Mix.env()),
       start_permanent: Mix.env() == :prod,
+      # the Makefile, for c_src/
+      compilers: [:elixir_make | Mix.compilers()],
+      make_clean: ["clean"],
       elixirc_paths: elixirc_paths(Mix.env()),
       # One deps directory per target: Emerge downloads its NIF into its
       # priv/, which the host and the device would otherwise share.
@@ -62,6 +65,7 @@ defmodule PictureRail.MixProject do
       {:hassock, "~> 0.4.1"},
       {:req, "~> 0.7.5"},
       {:jason, "~> 1.4"},
+      {:elixir_make, "~> 0.10", runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.14", only: [:dev, :test], runtime: false},
@@ -83,7 +87,8 @@ defmodule PictureRail.MixProject do
       {:circuits_i2c, "~> 2.1"},
 
       # Dependencies for specific targets
-      frame156_system()
+      frame156_system(),
+      pf1007l_system()
     ]
   end
 
@@ -95,6 +100,19 @@ defmodule PictureRail.MixProject do
 
     {:nerves_system_rk3326_frame156,
      path: path, runtime: false, targets: :frame156, nerves: [compile: true]}
+  end
+
+  # The same, for the PF1007L: the system is a directory of the frame's
+  # repository (bbangert/nerves_pf1007l_pictureframe).
+  defp pf1007l_system do
+    path =
+      System.get_env(
+        "PF1007L_SYSTEM_PATH",
+        "../nerves_pf1007l_pictureframe/nerves_system_pf1007l"
+      )
+
+    {:nerves_system_pf1007l,
+     path: path, runtime: false, targets: :pf1007l, nerves: [compile: true]}
   end
 
   defp argus do

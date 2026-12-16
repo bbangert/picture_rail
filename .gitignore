@@ -28,3 +28,7 @@ erl_crash.dump
 
 # Dialyzer PLTs (cached separately in CI).
 /.plts/
+
+# Built by the Makefile
+/priv/faces
+/priv/crops

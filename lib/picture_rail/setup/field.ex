@@ -20,6 +20,12 @@ defmodule PictureRail.Setup.Field do
       `step` are in milliseconds too) and shown in seconds
     * `{:choices, :multi}` - a list of strings picked from choices the
       section provides (a photo source's `choices/2`)
+    * `:links` - a list of links, each added, edited and removed on its own
+      (`item` is the label of one). The file may also have them as one
+      string, with spaces or commas between (`links/1`)
+
+  A `:secret` is never shown again once it's saved. One that can be, but is
+  no business of the log's, is `private?`.
 
   Fields with `ui?: false` are read from the file but never shown (older
   keys kept for files edited by hand). One with `superseded_by: key` is an
@@ -48,10 +54,13 @@ defmodule PictureRail.Setup.Field do
     step: nil,
     ui?: true,
     secures?: false,
-    superseded_by: nil
+    superseded_by: nil,
+    item: nil,
+    private?: false
   ]
 
-  @type type :: :url | :text | :secret | :toggle | :integer | :seconds | {:choices, :multi}
+  @type type ::
+          :url | :text | :secret | :toggle | :integer | :seconds | {:choices, :multi} | :links
 
   @type t :: %__MODULE__{
           key: String.t(),
@@ -65,7 +74,9 @@ defmodule PictureRail.Setup.Field do
           step: pos_integer() | nil,
           ui?: boolean(),
           secures?: boolean(),
-          superseded_by: String.t() | nil
+          superseded_by: String.t() | nil,
+          item: String.t() | nil,
+          private?: boolean()
         }
 
   @doc """
@@ -127,12 +138,33 @@ defmodule PictureRail.Setup.Field do
       else: {:error, "must be a list of strings"}
   end
 
+  defp check_type(:links, field, value) do
+    if is_binary(value) or (is_list(value) and Enum.all?(value, &is_binary/1)) do
+      case links(value) do
+        [] when field.required? -> {:error, "is required"}
+        links -> {:ok, links}
+      end
+    else
+      {:error, "must be a list of links"}
+    end
+  end
+
   defp describe_min(1), do: "must be a positive integer"
   defp describe_min(0), do: "must be a non-negative integer"
   defp describe_min(nil), do: "must be an integer"
   defp describe_min(min), do: "must be an integer of at least #{min}"
 
   defp trim_url(url), do: String.trim_trailing(url, "/")
+
+  @doc """
+  The links of a `:links` value, one by one: from a list, or from a string
+  with spaces, commas or new lines between them. An entry of a list that
+  holds several (pasted together) is taken apart too; empty ones go.
+  """
+  @spec links(term()) :: [String.t()]
+  def links(value) when is_binary(value), do: String.split(value, ~r/[\s,]+/, trim: true)
+  def links(value) when is_list(value), do: Enum.flat_map(value, &links/1)
+  def links(_value), do: []
 
   @doc "The most characters a text field takes on the Setup page."
   @spec max_length(t()) :: pos_integer()
@@ -178,6 +210,14 @@ defmodule PictureRail.Setup.Field do
   @doc "What a kept secret needs when the server changes."
   @spec retype() :: String.t()
   def retype, do: "must be entered again for a new server"
+
+  @doc """
+  The keys of the fields to leave out of logs: the secret ones, and those
+  that are `private?`.
+  """
+  @spec unlogged_keys([t()]) :: [String.t()]
+  def unlogged_keys(fields),
+    do: secret_keys(fields) ++ for(%__MODULE__{private?: true, key: key} <- fields, do: key)
 
   @doc "The keys of the secret fields."
   @spec secret_keys([t()]) :: [String.t()]

@@ -33,7 +33,15 @@ defmodule PictureRail.SettingsTest do
     assert %HomeAssistant{url: "http://ha.lan:8123", token: "secret-token", ssl_verify: true} =
              settings.home_assistant
 
-    assert settings.slideshow == %{interval_ms: 10_000, fade_ms: 1_500}
+    assert settings.slideshow == %{
+             interval_ms: 10_000,
+             fade_ms: 1_500,
+             fitting_only: false,
+             zoom: false,
+             blur: false,
+             smart_crop: true
+           }
+
     assert settings.cache == %{window: 40, include_live_photos: false}
     assert settings.panel == %{timeout_ms: 30_000, long_press_ms: 500}
     assert settings.live_photo == %{pause_ms: 3_000}
@@ -61,10 +69,10 @@ defmodule PictureRail.SettingsTest do
   end
 
   test "the photo source's type must be a known one" do
-    assert {:error, ["photo_source.type must be one of: immich"]} =
+    assert {:error, ["photo_source.type must be one of: immich, icloud, uploads"]} =
              Settings.parse(%{"photo_source" => %{"type" => "flickr"}})
 
-    assert {:error, ["photo_source.type must be one of: immich"]} =
+    assert {:error, ["photo_source.type must be one of: immich, icloud, uploads"]} =
              Settings.parse(%{"photo_source" => %{"type" => 1}})
 
     assert {:error, ["photo_source.type is required"]} =
@@ -85,7 +93,11 @@ defmodule PictureRail.SettingsTest do
 
     assert Settings.values(settings, "slideshow") == %{
              "interval_ms" => 10_000,
-             "fade_ms" => 1_500
+             "fade_ms" => 1_500,
+             "fitting_only" => false,
+             "zoom" => false,
+             "blur" => false,
+             "smart_crop" => true
            }
 
     assert Settings.values(Settings.defaults(), "photo_source") == nil

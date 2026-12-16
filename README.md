@@ -5,6 +5,9 @@ A Home Assistant dashboard and photo frame for Nerves touch displays.
 - Full-screen photos from your [Immich](https://immich.app) albums, with
   GPU crossfades. A rolling cache of the next photos keeps the slideshow
   going when the network is down.
+- Or photos from iCloud shared albums, given just the album's link.
+- Or photos sent straight from a phone: scan the frame's QR code, choose
+  photos, and they're on the frame. No server needed.
 - Tap the screen for an LCARS-style panel with every Home Assistant
   device, organised like Home Assistant's Overview dashboard: floors,
   areas, then lights, climate, media and the rest. Tap to toggle, long-press
@@ -22,6 +25,7 @@ GPU), [Solve](https://hex.pm/packages/solve) for state, and
 | Target | Device | Nerves system |
 |---|---|---|
 | `frame156` | Pastigio FRAME156 (Rockchip PX30, 1920x1080 touch) | [nerves_system_rk3326_frame156](https://github.com/bbangert/nerves_system_rk3326_frame156) |
+| `pf1007l` | AEEZO PF1007L (Allwinner A33, 800x1280 touch) | [nerves_system_pf1007l](https://github.com/bbangert/nerves_pf1007l_pictureframe/tree/main/nerves_system_pf1007l) |
 | host | your laptop (a window, for development) | - |
 
 ### Adding another touch display
@@ -36,7 +40,8 @@ with a touchscreen and a GPU (or enough CPU for raster rendering):
    `children/0` for any sensors or boot-time tweaks, `emerge_config/0` for
    the display output, renderer and input, and `screen_size/0` (DRM devices
    can use `PictureRail.Hardware.drm_screen_size/1`); see
-   `PictureRail.Hardware.Frame156`. If the device can sense its
+   `PictureRail.Hardware.Frame156`, or `PictureRail.Hardware.PF1007L` for
+   a screen that is mounted in portrait. If the device can sense its
    orientation, report changes with `PictureRail.Orientation.report/1`.
 3. Add `config/<target>.exs` with
    `config :picture_rail, hardware: PictureRail.Hardware.<Device>, data_dir: "/root"`.
@@ -59,7 +64,9 @@ mix firmware
 
 The FRAME156 system is used from a local checkout until it publishes
 release artifacts: by default `../nerves_system_rk3326_frame156`, or set
-`FRAME156_SYSTEM_PATH`.
+`FRAME156_SYSTEM_PATH`. The PF1007L's is used the same way, from
+`../nerves_pf1007l_pictureframe/nerves_system_pf1007l` or
+`PF1007L_SYSTEM_PATH`.
 
 ### SSH keys
 
@@ -92,6 +99,23 @@ Nerves overwrites the stock kernel. The system README's
 section has every step, from the backup to checking `silead_ts` on the
 frame.
 
+### PF1007L: installing on a microSD card
+
+The PF1007L starts from its microSD slot when there's a bootable card in
+it, and from its internal storage (Android) when there isn't, so nothing
+on the frame is overwritten: take the card out to have the stock frame
+back. Build the firmware, then write the whole card, which erases it:
+
+```sh
+export MIX_TARGET=pf1007l
+mix deps.get
+mix firmware
+mix burn            # or: mix firmware.image picture_rail.img, and write that
+```
+
+With a USB cable to a computer the frame also shows up as a network
+adapter, which is a way in (`ssh nerves.local`) before Wi-Fi is set up.
+
 ### Installing
 
 Upload new firmware over SSH. The device tries it once: it's marked good
@@ -119,9 +143,14 @@ navigation. Setup has four sections:
   A wrong password, or a network out of reach, puts the previous one back.
 - **Photos**: the photo source and its settings. For Immich, that's the
   server URL and the API key, then LOAD lists your albums to choose from.
-  TEST checks the connection without saving.
+  TEST checks the connection without saving. For iCloud, it's a list
+  of links to shared albums, each added and removed on its own ([iCloud shared
+  albums](#icloud-shared-albums)), easiest to paste [from a
+  phone](#from-a-phone-or-laptop). Uploads has nothing to set up: choose it, save, and add photos from a phone
+  ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
-- **Slideshow & panel**: the photo interval and fade, how many photos
+- **Slideshow & panel**: the photo interval and fade, whether to show
+  [only photos that fit, or zoom them](#avoiding-black-bars), how many photos
   are kept ready, Live Photos, and the panel's timings.
 
 Changes are kept as a draft until SAVE, which checks them as the settings
@@ -156,6 +185,29 @@ listed from the saved connection, so on a new frame save the URL and key
 first. The page is plain HTTP on your local network, like the Home
 Assistant connection can be: pair only on a network you trust.
 
+### Uploading photos
+
+With the photo source set to **Uploads**, the frame shows the photos you
+send it from the settings page. Pair a phone, tablet or laptop as above,
+open **Uploaded photos**, choose photos and tap Send.
+
+Each photo is resized in the browser to the frame's screen before it's
+sent, so a camera original becomes a few hundred kilobytes, turned the
+right way up, without its location or other metadata. The frame keeps
+JPEGs and PNGs, up to 1000 of them, under `uploads/` in its data
+directory (`/root/uploads` on a device), and the same photo sent twice is
+kept once. The page lists what's on the frame, with a Remove button for
+each.
+
+A new photo is shown after the one the frame already has ready. Otherwise
+the slideshow goes through every photo once, in a shuffled order, before
+any comes round again. Photos can be uploaded while another source is
+selected; they're shown once the source is Uploads. A Live Photo arrives
+as a still.
+
+Anyone you pair can also change the frame's settings: pairing is for
+people you'd hand the frame to.
+
 ## Settings
 
 Settings live in a JSON file in the data directory: `/root/picture_rail.json`
@@ -177,7 +229,9 @@ file is logged and the previous settings stay in use.
     "url": "http://homeassistant.local:8123",
     "token": "..."
   },
-  "slideshow": {"interval_ms": 6000, "fade_ms": 1500},
+  "screen": {"brightness": 80, "auto_brightness": true},
+  "slideshow": {"interval_ms": 6000, "fade_ms": 1500, "fitting_only": false, "zoom": false,
+                "blur": false, "smart_crop": true},
   "cache": {"window": 25, "include_live_photos": true},
   "panel": {"timeout_ms": 30000, "long_press_ms": 500},
   "live_photo": {"pause_ms": 3000}
@@ -192,13 +246,68 @@ Only the credentials are required; everything else has the defaults
 shown. Leave a section out to switch that service off. Picture Rail keeps
 the file readable only by its owner (mode 0600).
 
+For uploaded photos the photo source is just
+`"photo_source": {"type": "uploads"}`, and for iCloud shared albums
+`{"type": "icloud", "links": ["https://photos.icloud.com/shared/album/..."]}`
+(one string with spaces between the links works too).
+
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
+
+### Brightness
+
+On frames whose backlight can be set (the PF1007L), `screen.brightness` is
+the brightness in percent in a well-lit room. With
+`screen.auto_brightness` on ("Dim with the room") the screen follows the
+light sensor, down to 5% in the dark.
+
+### Avoiding black bars
+
+Photos are shown whole, so a portrait photo on a landscape screen has
+large black bars beside it. With `slideshow.fitting_only` set to `true`
+("Only photos that fit"), the frame skips photos that would cover less
+than 70% of the screen. In landscape it shows the usual landscape photos
+(4:3, 3:2, 16:9), and leaves out portrait ones, squares and wide
+panoramas; stand the frame upright and it's the other way round. If none
+of the photos fits, it shows them all.
+
+With `slideshow.zoom` ("Zoom to fill") there are no bars at all: each
+photo fills the screen, and what sticks out is cut off. On its own that
+cuts a lot off a portrait photo on a landscape screen (over half of it).
+With both settings on, a photo loses at most 30%, and usual ones much
+less.
+
+`slideshow.blur` ("Blurred edges") is the way between: a photo is enlarged
+until it fills the screen or has lost a fifth, and what's left of the
+screen shows a dark, blurred copy of it. On a 16:10 screen the usual
+shapes (4:3, 3:2, 16:9) fill it; squares and photos of the other
+orientation get blurred edges. With `slideshow.zoom` on as well, photos
+fill the screen.
+
+With `slideshow.smart_crop` ("Smart crop", on unless you turn it off),
+what's cut off isn't simply the same on both sides. People's faces stay in
+view, the larger ones first, and otherwise the part that looks best does.
+Two small neural networks work that out on the frame, from a small copy of
+the photo:
+
+- [YuNet](https://huggingface.co/opencv/face_detection_yunet) finds faces.
+  It doesn't tell whose they are.
+- [GAIC](https://github.com/HuiZeng/Grid-Anchor-based-Image-Cropping-Pytorch)
+  says how good a crop looks. It learned that from people's scores for
+  about 90 crops of each of a few thousand photos.
+
+Both are under the MIT license (`priv/yunet`, `priv/gaic`). On the PF1007L
+they take about two seconds, while the photo before is on screen, and once
+for each photo: the result is saved in `cache/focus`. The C programs that
+run them (`c_src/`) are built along with the app, so the host needs `make`
+and a C compiler.
 
 ### Adding a photo source
 
 A photo source is a module implementing the `PictureRail.PhotoSource`
-behaviour (`PictureRail.Immich.Source` is the example):
+behaviour (`PictureRail.Immich.Source` is the example with a server
+behind it, `PictureRail.Uploads.Source` the one with nothing to set up, and
+`PictureRail.ICloud.Source` one that reuses Immich's photo cache):
 
 - `type/0` is the value of `photo_source.type` that selects it, and
   `label/0` its name on the Setup page.
@@ -211,14 +320,47 @@ behaviour (`PictureRail.Immich.Source` is the example):
   albums) and `check/1` tests a connection. Both may be slow: they run in a
   task.
 - `child_spec/1` starts its process, which fetches and caches photos;
-  `next/1` and `stats/1` answer the slideshow and the UI without waiting
+  `next/3` and `stats/1` answer the slideshow and the UI without waiting
   on the network.
 
 Then list it, with the sources you keep:
 
 ```elixir
-config :picture_rail, photo_sources: [PictureRail.Immich.Source, MySource]
+config :picture_rail,
+  photo_sources: [
+    PictureRail.Immich.Source,
+    PictureRail.ICloud.Source,
+    PictureRail.Uploads.Source,
+    MySource
+  ]
 ```
+
+### iCloud shared albums
+
+In Photos on iOS 27 or later, share the album, let **Anyone with the
+Link** open it, and copy the link. It looks like
+`https://photos.icloud.com/shared/album/...`. The frame needs no Apple
+Account; it checks for new and removed photos every ten minutes, and
+whenever the frame is turned.
+
+The links are a list, on the frame and on the [settings
+page](#from-a-phone-or-laptop): ADD takes one more, and each has its own
+EDIT (on the frame) and REMOVE. SAVE keeps the changes. Several links
+pasted at once, with spaces between, become one entry each.
+
+- Anyone who has the link can see the album, and Apple also gives them
+  the owner's name and Apple Account email address. Treat the link like a
+  password. The frame keeps it in its settings and out of its log.
+- The frame shows the 2048-pixel JPEG iCloud makes of each photo. iCloud
+  makes none for a photo smaller than that: if it isn't a JPEG or PNG
+  itself (a cropped HEIC, say), the frame only gets its thumbnail, which
+  looks soft.
+- Videos are left out, and Live Photos are stills.
+- Links to the older public websites
+  (`www.icloud.com/sharedalbum/#...`) don't work.
+- Apple has no documented way to read these albums. The frame does what
+  the album's web page does, so a change there can break it until Picture
+  Rail is updated. The photos already on the frame keep showing.
 
 ### Immich API key
 

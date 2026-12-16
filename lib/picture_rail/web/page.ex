@@ -1,8 +1,9 @@
 defmodule PictureRail.Web.Page do
   @moduledoc """
   The settings web page's HTML: the pairing form, the list of sections,
-  and a section's form (from `PictureRail.Web.Form.inputs/5`). Plain
-  server-rendered pages, no JavaScript.
+  a section's form (from `PictureRail.Web.Form.inputs/5`) and the uploaded
+  photos. Plain server-rendered pages. Only the photos page has a script
+  (`priv/web/upload.js`, which resizes photos before sending them).
 
   Templates escape everything they print with `h/1`; nothing is printed
   without it except the output of another template here.
@@ -41,6 +42,16 @@ defmodule PictureRail.Web.Page do
     title = Setup.label(assigns.section)
     layout(title, section_body(csrf, Map.put(assigns, :title, title)))
   end
+
+  @doc """
+  The uploaded photos, with the form that adds more. `assigns`: `:photos`
+  (`PictureRail.Uploads.list/1`), `:max_photos`, `:max_edge` (the longest
+  edge, in pixels, the page resizes a photo to), `:active?` (whether
+  Uploads is the photo source in use) and `:message` (`{:ok | :error,
+  text}` or `nil`).
+  """
+  @spec photos(String.t(), map()) :: String.t()
+  def photos(csrf, assigns), do: layout("Photos", photos_body(csrf, assigns))
 
   @doc "A plain page with a message (not found, and the like)."
   @spec message(String.t(), String.t()) :: String.t()
@@ -90,11 +101,29 @@ defmodule PictureRail.Web.Page do
       shown(i.id)
   end
 
+  # An input per link with its Remove button, and an empty one to add.
+  defp input(%{field: %{type: :links} = f} = i) do
+    links =
+      for {link, index} <- Enum.with_index(i.value) do
+        error = if text = i.errors[index], do: ~s{<p class="error">#{h(text)}</p>}, else: ""
+
+        ~s{<div class="link">#{link_input(i, link, "#{f.item} #{index + 1}", "")}} <>
+          ~s{<button class="second" type="submit" name="action" value="#{h(Form.remove_action(i.id, index))}" aria-label="Remove #{h(f.item)} #{index + 1}">Remove</button></div>#{error}}
+      end
+
+    ~s{#{links}<div class="link">#{link_input(i, "", "New #{f.item}", "Add a link")}} <>
+      ~s{<button type="submit" name="action" value="add">Add</button></div>} <> shown(i.id)
+  end
+
   defp input(%{field: f} = i) do
     type = if f.type == :url, do: "url", else: "text"
 
     ~s{<input type="#{type}" id="#{dom_id(i.id)}" name="#{name(i.id)}" value="#{h(i.value)}" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="#{max_length(f)}">} <>
       shown(i.id)
+  end
+
+  defp link_input(i, link, label, placeholder) do
+    ~s{<input type="text" inputmode="url" name="#{name(i.id)}[]" value="#{h(link)}" aria-label="#{h(label)}" placeholder="#{placeholder}" autocapitalize="none" autocorrect="off" spellcheck="false">}
   end
 
   defp choice(i, {value, label}) do
@@ -111,7 +140,10 @@ defmodule PictureRail.Web.Page do
   defp dom_id({section, key}), do: h("f-#{section}-#{key}")
   defp shown(id), do: ~s{<input type="hidden" name="shown[]" value="#{h(Form.shown_id(id))}">}
 
-  defp labelled?(%{field: %{type: type}}), do: type not in [:toggle, {:choices, :multi}]
+  defp labelled?(%{field: %{type: type}}), do: type not in [:toggle, {:choices, :multi}, :links]
+
+  defp count(1), do: "1 photo"
+  defp count(n), do: "#{n} photos"
 
   # -- Templates --
 
@@ -145,6 +177,9 @@ defmodule PictureRail.Web.Page do
     .toggle, .choice { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
     .toggle input, .choice input { width: 24px; height: 24px; accent-color: var(--orange); }
     .choices { max-height: 50vh; overflow: auto; border: 2px solid #333; border-radius: 12px; padding: 4px 12px; }
+    .link { display: flex; gap: 10px; margin-bottom: 10px; } .link input { flex: 1; min-width: 0; text-overflow: ellipsis; }
+    .link button { min-width: 6.5em; padding: 12px 18px; font-size: 16px; }
+    .default { position: absolute; width: 1px; height: 1px; min-width: 0; padding: 0; opacity: 0; pointer-events: none; }
     .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
     button, .pill { min-width: 9em; padding: 14px 24px; border: 0; border-radius: 999px; font: inherit; font-size: 18px; text-transform: uppercase; letter-spacing: 1px; color: #000; background: var(--orange); text-align: right; text-decoration: none; display: inline-block; }
     button.second { background: var(--lilac); }
@@ -152,8 +187,17 @@ defmodule PictureRail.Web.Page do
     .pills { display: flex; flex-direction: column; gap: 12px; }
     .pills .pill { background: var(--sky); text-align: left; }
     .message { padding: 12px 16px; border-radius: 12px; background: #1a1a24; }
+    .message:empty { margin: 0; padding: 0; }
     .message.ok { color: var(--sky); } .message.error { color: var(--red); }
     .code { width: 9em; font-size: 28px; letter-spacing: 6px; text-align: center; }
+    input[type=file] { width: 100%; padding: 12px 14px; font: inherit; color: #fff; background: #1a1a24; border: 2px solid var(--orange); border-radius: 12px; }
+    select { width: 100%; padding: 12px 14px; font: inherit; color: #fff; background: #1a1a24; border: 2px solid var(--orange); border-radius: 12px; }
+    .note a { color: var(--sky); }
+    .note.lead { margin: 0 0 22px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+    .tile { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+    .tile img { width: 100%; height: 120px; object-fit: cover; border-radius: 12px; background: #1a1a24; }
+    .tile button { min-width: 0; padding: 8px 16px; font-size: 15px; text-align: center; }
     </style>
     </head>
     <body>
@@ -192,7 +236,8 @@ defmodule PictureRail.Web.Page do
     <h1>Settings</h1>
     <div class="pills">
     <%= for {slug, label} <- sections do %><a class="pill" href="/settings/<%= h(slug) %>"><%= h(label) %></a>
-    <% end %></div>
+    <% end %><a class="pill" href="/photos">Uploaded photos</a>
+    </div>
     <p class="note">Wi-Fi is set on the frame itself.</p>
     <form method="post" action="/logout">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
@@ -210,13 +255,14 @@ defmodule PictureRail.Web.Page do
     <%= case a.message do %><% {kind, text} -> %><p class="message <%= h(kind) %>"><%= h(text) %></p><% nil -> %><% end %>
     <form method="post" action="/settings/<%= h(Form.slug(a.section)) %>">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
-    <%= if length(a.types) > 1 do %><div class="field"><label for="type">Source</label>
+    <%!-- what Enter in an input presses: the form's first button --%><button class="default" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
+    <%= if a.section == :photo_source and length(a.types) > 1 do %><div class="field"><label for="type">Source</label>
     <select id="type" name="type"><%= for {type, label} <- a.types do %><option value="<%= h(type) %>"<%= if type == a.type, do: " selected" %>><%= h(label) %></option><% end %></select>
     <p class="help">Changing it starts that source afresh when you save.</p></div>
     <% else %><input type="hidden" name="type" value="<%= h(a.type) %>"><% end %>
     <%= for i <- a.inputs do %><div class="field">
     <%= if labelled?(i) do %><label for="<%= dom_id(i.id) %>"><%= h(i.field.label) %></label><% end %>
-    <%= if i.field.type == {:choices, :multi} do %><label><%= h(i.field.label) %></label><% end %>
+    <%= if i.field.type in [{:choices, :multi}, :links] do %><label><%= h(i.field.label) %></label><% end %>
     <%= input(i) %>
     <%= if i.field.help do %><p class="help"><%= h(i.field.help) %></p><% end %>
     <%= if i.error do %><p class="error"><%= h(i.error) %></p><% end %>
@@ -228,6 +274,35 @@ defmodule PictureRail.Web.Page do
     <a class="pill back" href="/">Back</a>
     </div>
     </form>
+    """,
+    [:csrf, :a]
+  )
+
+  EEx.function_from_string(
+    :defp,
+    :photos_body,
+    ~S"""
+    <h1>Add photos</h1>
+    <%= case a.message do %><% {kind, text} -> %><p class="message <%= h(kind) %>"><%= h(text) %></p><% nil -> %><% end %>
+    <%= if not a.active? do %><p class="note lead">The frame shows these when its photo source is Uploads. <a href="/settings/photo_source">Choose the source</a></p><% end %>
+    <form id="upload" method="post" action="/photos" enctype="multipart/form-data" data-max-edge="<%= h(a.max_edge) %>">
+    <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
+    <div class="field"><label for="files">Photos</label>
+    <input type="file" id="files" name="photo" accept="image/*" multiple>
+    <p class="help">Each photo is resized to fit the frame before it's sent. The frame keeps up to <%= h(a.max_photos) %>.</p></div>
+    <p id="progress" class="message" role="status"></p>
+    <noscript><p class="note">Adding photos needs JavaScript turned on for this page.</p></noscript>
+    <div class="buttons"><button type="submit">Send</button><a class="pill back" href="/">Back</a></div>
+    </form>
+    <h1><%= h(count(length(a.photos))) %> on the frame</h1>
+    <div class="grid">
+    <%= for {photo, n} <- Enum.with_index(a.photos, 1) do %><form class="tile" method="post" action="/photos/<%= h(photo.id) %>/delete">
+    <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
+    <img src="/photos/file/<%= h(photo.name) %>" width="<%= h(photo.width) %>" height="<%= h(photo.height) %>" loading="lazy" alt="Photo <%= n %>">
+    <button class="second" type="submit" aria-label="Remove photo <%= n %>">Remove</button>
+    </form>
+    <% end %></div>
+    <script src="/assets/upload.js"></script>
     """,
     [:csrf, :a]
   )

@@ -2,6 +2,7 @@ defmodule PictureRail.View.ConfigTest do
   use ExUnit.Case, async: true
 
   alias PictureRail.HA.Picture
+  alias PictureRail.PhotoLook
   alias PictureRail.View.Config
 
   test "FRAME156 gets DRM output, OpenGL and touch input" do
@@ -16,15 +17,26 @@ defmodule PictureRail.View.ConfigTest do
              Config.build(PictureRail.Hardware.Host).output
   end
 
-  test "assets: screen-sized decodes, a small cache, the photo cache readable, the fonts" do
+  test "assets: screen-sized decodes, a small cache, every source's photos readable, the fonts" do
     assets = Config.build(PictureRail.Hardware.Host).assets
     assert assets.decode_at_size
     assert assets.cache.max_entries == 16
 
     assert assets.runtime_paths.allowlist == [
              PictureRail.Paths.photo_cache_dir(),
-             Picture.dir()
+             PictureRail.Paths.icloud_cache_dir(),
+             PictureRail.Paths.uploads_dir(),
+             Picture.dir(),
+             PhotoLook.dir()
            ]
+
+    # where each source's process keeps its photos
+    for source <- PictureRail.PhotoSource.sources() do
+      name = :"config_test_#{System.unique_integer([:positive])}"
+      start_supervised!(source.child_spec(name: name, config: %{}))
+      assert :sys.get_state(name).dir in assets.runtime_paths.allowlist
+      stop_supervised!(source.child_spec(name: name, config: %{}).id)
+    end
 
     for font <- assets.fonts do
       assert File.exists?(Application.app_dir(:picture_rail, Path.join("priv", font.source)))

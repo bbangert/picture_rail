@@ -128,4 +128,20 @@ defmodule PictureRail.Setup.FieldTest do
              "key_set?" => false
            }
   end
+
+  test "links: a list, or one string taken apart" do
+    fields = [%Field{key: "links", label: "Links", type: :links, required?: true}]
+    validate = &Field.validate(fields, "s", %{"links" => &1})
+
+    assert validate.(["http://a", "http://b"]) == {:ok, %{"links" => ["http://a", "http://b"]}}
+    assert validate.(" http://a, http://b\n") == {:ok, %{"links" => ["http://a", "http://b"]}}
+
+    assert validate.(["http://a http://b", " "]) ==
+             {:ok, %{"links" => ["http://a", "http://b"]}}
+
+    for none <- [nil, "", [], [" "]],
+        do: assert({:error, ["s.links is required"]} = validate.(none))
+
+    for other <- [1, [1]], do: assert({:error, ["s.links must be" <> _]} = validate.(other))
+  end
 end

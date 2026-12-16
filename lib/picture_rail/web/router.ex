@@ -9,7 +9,14 @@ defmodule PictureRail.Web.Router do
       with the code filled in; only `POST /pair` checks it, so a link
       preview can't use the code up
     * `GET /settings/:section`, `POST /settings/:section` (`action`
-      `save`, or `test` for the photo source)
+      `save`, `test` for the photo source, or `add` and `remove:...` for
+      a list of links, which change the form and save nothing)
+    * `GET /photos`: the uploaded photos (`PictureRail.Uploads`) and the
+      form that adds more; `POST /photos` takes one photo (`photo`, a
+      multipart file) from the page's script, which resizes it first;
+      `GET /photos/file/:name` is a stored photo, and
+      `POST /photos/:id/delete` removes one
+    * `GET /assets/upload.js`: that script, the only one the page has
     * `POST /logout`
 
   Everything but pairing needs a session from `PictureRail.Web.Pairing`
@@ -26,16 +33,41 @@ defmodule PictureRail.Web.Router do
   choose it: EEF-CVE-2026-105660 in Bandit 1.12.5): the host check reads
   the raw `host` header.
 
-  Options (for tests): `pairing:` and `watcher:` servers.
+  `POST /photos` alone takes in a file, and it's refused before its body is
+  read unless the browser is paired, so only a paired one can make the
+  frame write a file. The photos page alone gets a content security policy
+  that lets its own script run, show the chosen photos and post them.
+
+  Options (for tests): `pairing:` and `watcher:` servers, `uploads_dir:`
+  and the photo source `registry:`.
   """
   use Plug.Router, copy_opts_to_assign: :web
 
-  alias PictureRail.{PhotoSource, Settings, Setup}
+  alias PictureRail.{PhotoSource, Settings, Setup, Uploads}
   alias PictureRail.Settings.Watcher
   alias PictureRail.Web.{Form, Page, Pairing}
 
   @session_s 12 * 3600
   @csrf Plug.CSRFProtection.init(with: :exception)
+  @form Plug.Parsers.init(parsers: [:urlencoded], length: 100_000)
+
+  # A photo the page has resized is a few hundred kilobytes; the rest is
+  # room for a large screen and the form around it.
+  @upload_bytes 10_000_000
+  @upload Plug.Parsers.init(
+            parsers: [:urlencoded, {:multipart, length: @upload_bytes}],
+            length: 100_000
+          )
+  # The screen's longest edge when the hardware doesn't say (a laptop).
+  @default_edge 1920
+
+  @upload_js_path Path.expand("../../../priv/web/upload.js", __DIR__)
+  @external_resource @upload_js_path
+  @upload_js File.read!(@upload_js_path)
+
+  @photos_csp "default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; " <>
+                "img-src 'self' blob:; connect-src 'self'; form-action 'self'; " <>
+                "frame-ancestors 'none'"
 
   plug(:check_host)
   plug(:put_secret_key_base)
@@ -50,7 +82,7 @@ defmodule PictureRail.Web.Router do
   )
 
   plug(:fetch_session)
-  plug(Plug.Parsers, parsers: [:urlencoded], length: 100_000)
+  plug(:parse_body)
   plug(:check_csrf)
   plug(:put_headers)
   plug(:match)
@@ -94,10 +126,56 @@ defmodule PictureRail.Web.Router do
       draft = Form.draft(section, conn.body_params, Settings.public(settings))
 
       case conn.body_params["action"] do
-        "test" when section == :photo_source -> test(conn, draft, settings)
-        _save -> save(conn, section, draft, settings, watcher)
+        "test" when section == :photo_source ->
+          test(conn, draft, settings)
+
+        "add" ->
+          edited(conn, section, draft, settings, "Added")
+
+        "remove:" <> _ = remove ->
+          params = Form.remove(conn.body_params, remove)
+          draft = Form.draft(section, params, Settings.public(settings))
+          edited(conn, section, draft, settings, "Removed")
+
+        _save ->
+          save(conn, section, draft, settings, watcher)
       end
     end)
+  end
+
+  get "/assets/upload.js" do
+    script(conn, @upload_js)
+  end
+
+  get "/photos" do
+    if paired?(conn), do: render_photos(conn, 200, nil), else: redirect(conn, "/")
+  end
+
+  post "/photos" do
+    case {paired?(conn), conn.body_params["photo"]} do
+      {false, _} -> refuse_unpaired(conn)
+      {true, %Plug.Upload{path: path}} -> add_photo(conn, path)
+      {true, _} -> upload_failed(conn, "No photo was sent")
+    end
+  end
+
+  get "/photos/file/:name" do
+    photo = if paired?(conn), do: Uploads.fetch(uploads_dir(conn), name)
+
+    case photo do
+      nil -> html(conn, 404, Page.message("Not found", "There's no such photo."))
+      photo -> send_photo(conn, photo)
+    end
+  end
+
+  post "/photos/:id/delete" do
+    if paired?(conn) do
+      Uploads.delete(uploads_dir(conn), id)
+      Uploads.Source.changed(registry(conn))
+      redirect(conn, "/photos")
+    else
+      refuse_unpaired(conn)
+    end
   end
 
   match _ do
@@ -126,6 +204,84 @@ defmodule PictureRail.Web.Router do
     end
   end
 
+  # -- Photos --
+
+  defp add_photo(conn, path) do
+    case Uploads.add(uploads_dir(conn), path) do
+      {:ok, _photo} ->
+        Uploads.Source.changed(registry(conn))
+        if wants_html?(conn), do: redirect(conn, "/photos"), else: text(conn, 201, "Saved")
+
+      {:error, reason} ->
+        upload_failed(conn, upload_error(reason))
+    end
+  end
+
+  # The page's script reads the words; a form posted without it gets the
+  # page back.
+  defp upload_failed(conn, message) do
+    if wants_html?(conn),
+      do: render_photos(conn, 422, {:error, message}),
+      else: text(conn, 422, message)
+  end
+
+  defp wants_html?(conn) do
+    conn |> get_req_header("accept") |> Enum.any?(&String.contains?(&1, "text/html"))
+  end
+
+  defp upload_error(:not_an_image), do: "That isn't a JPEG or PNG photo"
+  defp upload_error(:too_big), do: "That photo is too large"
+
+  defp upload_error(:full),
+    do: "The frame is full (#{Uploads.max_photos()} photos). Remove some first"
+
+  defp upload_error(_reason), do: "The frame couldn't save it"
+
+  defp render_photos(conn, status, message) do
+    settings = Watcher.current(server(conn, :watcher))
+
+    assigns = %{
+      photos: Uploads.list(uploads_dir(conn)),
+      max_photos: Uploads.max_photos(),
+      max_edge: max_edge(),
+      active?: match?(%Settings.PhotoSource{module: Uploads.Source}, settings.photo_source),
+      message: message
+    }
+
+    conn
+    |> put_resp_header("content-security-policy", @photos_csp)
+    |> html(status, Page.photos(csrf(), assigns))
+  end
+
+  # What the page resizes a photo to: the screen's longest edge, so a
+  # photo fills it either way up.
+  defp max_edge do
+    case PictureRail.Hardware.impl().screen_size() do
+      {width, height} -> max(width, height)
+      nil -> @default_edge
+    end
+  end
+
+  # `photo` is from PictureRail.Uploads.fetch/2: a file in the uploads
+  # directory whose name matches the pattern stored photos have.
+  # sobelow_skip ["Traversal.SendFile"]
+  defp send_photo(conn, photo) do
+    type =
+      photo.name |> Path.extname() |> String.trim_leading(".") |> Uploads.Image.content_type()
+
+    # named by its contents, so a browser can keep it
+    conn
+    |> put_resp_header("cache-control", "private, max-age=86400, immutable")
+    |> put_resp_content_type(type, nil)
+    |> send_file(200, photo.path)
+  end
+
+  defp uploads_dir(conn),
+    do: Keyword.get_lazy(conn.assigns.web, :uploads_dir, &PictureRail.Paths.uploads_dir/0)
+
+  defp registry(conn),
+    do: Keyword.get(conn.assigns.web, :registry, PictureRail.PhotoSource.Registry)
+
   # -- Sections --
 
   defp with_section(conn, slug, fun) do
@@ -149,6 +305,16 @@ defmodule PictureRail.Web.Router do
         message = {:error, retype(text, draft)}
         render_section(conn, 422, section, draft, settings, errors, message)
     end
+  end
+
+  # A link added or taken out: the form again, not saved yet.
+  defp edited(conn, section, draft, settings, done) do
+    message =
+      if draft == Setup.draft(section, Settings.public(settings)),
+        do: nil,
+        else: {:ok, retype(done <> ". Save to keep the change.", draft)}
+
+    render_section(conn, 200, section, draft, settings, %{}, message)
   end
 
   defp test(conn, draft, settings) do
@@ -247,12 +413,39 @@ defmodule PictureRail.Web.Router do
       match?({:ok, _}, :inet.parse_strict_address(String.to_charlist(name)))
   end
 
+  # A multipart body is written to disk as it's parsed, so it's read for the
+  # photos page only, and not before the browser is known to be paired. (This
+  # compares the path as it was sent. Written another way it gets no file, and
+  # the route checks the pairing itself.) The CSRF check still follows, once
+  # the form is read.
+  defp parse_body(%Plug.Conn{method: "POST", path_info: ["photos"]} = conn, _opts) do
+    if paired?(conn),
+      do: Plug.Parsers.call(conn, @upload),
+      else: refuse_unpaired(conn)
+  end
+
+  defp parse_body(conn, _opts), do: Plug.Parsers.call(conn, @form)
+
+  defp refuse_unpaired(conn),
+    do: refuse(conn, "Pair first", "Pair this device, then try again.")
+
   defp check_csrf(conn, _opts) do
     Plug.CSRFProtection.call(conn, @csrf)
   rescue
     Plug.CSRFProtection.InvalidCSRFTokenError ->
       text = "This page was open too long, or came from somewhere else. Go back and try again."
-      conn |> html(403, Page.message("Try again", text)) |> halt()
+      refuse(conn, "Try again", text)
+  end
+
+  # The photo page's script shows the words it's sent, so it gets only
+  # those; a browser's own form post gets a page.
+  defp refuse(conn, title, words) do
+    conn =
+      if wants_html?(conn),
+        do: html(conn, 403, Page.message(title, words)),
+        else: text(conn, 403, words)
+
+    halt(conn)
   end
 
   defp server(conn, key), do: Keyword.get(conn.assigns.web, key, default(key))
@@ -283,6 +476,26 @@ defmodule PictureRail.Web.Router do
     conn
     |> put_resp_content_type("text/html")
     |> send_resp(status, body)
+  end
+
+  # Fixed words from this module, as plain text.
+  # sobelow_skip ["XSS.SendResp"]
+  defp text(conn, status, body) do
+    conn
+    |> put_resp_content_type("text/plain")
+    |> send_resp(status, body)
+  end
+
+  # The page's own script, read from priv/web at compile time. It holds
+  # nothing of the frame's or the user's, so any page may load it:
+  # Plug.CSRFProtection otherwise refuses JavaScript to a plain GET, which
+  # is how a script tag asks for it.
+  # sobelow_skip ["XSS.SendResp"]
+  defp script(conn, body) do
+    conn
+    |> put_private(:plug_skip_csrf_protection, true)
+    |> put_resp_content_type("text/javascript")
+    |> send_resp(200, body)
   end
 
   defp redirect(conn, path) do
