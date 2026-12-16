@@ -18,6 +18,7 @@ defmodule PictureRail.App.SlideshowTest do
 
     %{
       lead_ms: 0,
+      exists?: fn _path -> true end,
       screen_size: fn -> {800, 1280} end,
       next_photo: fn _screen ->
         Agent.get_and_update(agent, fn
@@ -312,6 +313,7 @@ defmodule PictureRail.App.SlideshowTest do
 
     %{
       lead_ms: 0,
+      exists?: fn _path -> true end,
       next_photo: fn screen ->
         send(test, {:asked, screen})
         entry
@@ -345,6 +347,27 @@ defmodule PictureRail.App.SlideshowTest do
 
     state = Slideshow.tick(state, turned(true), asked({:ok, entry(3, 3, 4)}))
     assert state.current.id == "p3"
+  end
+
+  test "nothing better yet: after a turn the photo on screen stays" do
+    state = Slideshow.tick(init(), turned(false), asked({:ok, entry(1)}))
+    waiting = Map.put(asked({:ok, entry(2)}), :lead_ms, 60_000)
+    state = Slideshow.tick(state, turned(false), waiting)
+    assert state.next.photo.id == "p2"
+
+    state = Slideshow.tick(state, turned(true), asked(:none))
+    assert %{current: %{id: "p1"}, next: nil} = Slideshow.expose(state, turned(true), nil)
+    assert Process.read_timer(state.timer) > 1_000
+  end
+
+  test "a photo that was ready but has been removed makes way for another" do
+    waiting = Map.put(asked({:ok, entry(2)}), :lead_ms, 60_000)
+    state = Slideshow.tick(init(), @deps, asked({:ok, entry(1)}))
+    state = Slideshow.tick(state, @deps, waiting)
+    assert state.next.photo.id == "p2"
+
+    removed = Map.put(asked({:ok, entry(3)}), :exists?, &(&1 != entry(2).path))
+    assert Slideshow.tick(state, @deps, removed).current.id == "p3"
   end
 
   test "turning the frame, or the setting on, looks for a photo at once" do

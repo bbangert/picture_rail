@@ -86,7 +86,13 @@ defmodule PictureRail.PhotoSource do
 
   With a `screen`, only photos that fit it (`PictureRail.PhotoFit`),
   unless the source has none: then any photo is better than a black
-  screen. It changes when the frame is turned.
+  screen. It changes when the frame is turned. `:none` can then also mean
+  that the first one that fits is on its way, so the photo on screen had
+  better stay.
+
+  A photo is asked for while the one before it is on screen, and may not be
+  shown, when the frame is turned first. So the files of the last few have to
+  stay, but for one the user removes.
   """
   @callback next(GenServer.server(), PictureRail.PhotoFit.screen()) :: {:ok, photo()} | :none
 

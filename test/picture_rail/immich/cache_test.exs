@@ -174,11 +174,11 @@ defmodule PictureRail.Immich.CacheTest do
   defp jpgs(dir), do: dir |> Path.join("*.jpg") |> Path.wildcard() |> length()
 
   test "fills the window and refills it as photos are shown", %{tmp_dir: dir} do
-    agent = Fake.start(Enum.map(1..6, &asset/1))
+    agent = Fake.start(Enum.map(1..12, &asset/1))
     {_pid, cache} = start_cache(agent, dir)
 
     wait_ready(3)
-    assert %{status: :online, photos: 6, ready: 3, window: 3} = Cache.stats(cache)
+    assert %{status: :online, photos: 12, ready: 3, window: 3} = Cache.stats(cache)
     assert jpgs(dir) == 3
 
     {:ok, first} = Cache.next(cache)
@@ -187,18 +187,20 @@ defmodule PictureRail.Immich.CacheTest do
     assert jpgs(dir) == 4
 
     # The slideshow asks for the next one, and another is fetched, while the
-    # first is still on screen; it's deleted the time after.
+    # first is still on screen; its file is kept for a few more.
     {:ok, second} = Cache.next(cache)
     assert second.asset != first.asset
-    wait_ready(3)
-    assert File.exists?(first.path)
-    assert jpgs(dir) == 5
 
-    {:ok, _third} = Cache.next(cache)
+    for _ <- 3..4 do
+      wait_ready(3)
+      {:ok, _} = Cache.next(cache)
+      assert File.exists?(first.path)
+    end
+
     wait_ready(3)
+    {:ok, _fifth} = Cache.next(cache)
     refute File.exists?(first.path)
     assert File.exists?(second.path)
-    assert jpgs(dir) == 5
   end
 
   test "next and stats answer while Immich hangs", %{tmp_dir: dir} do
@@ -656,9 +658,9 @@ defmodule PictureRail.Immich.CacheTest do
 
     gate = Fake.gate()
     Fake.set(agent, &Map.put(&1, :download_gate, gate))
-    assert {:ok, ^shown} = Cache.next(cache, @portrait)
+    assert :none = Cache.next(cache, @portrait)
     assert_receive :gate_waiting
-    assert {:ok, ^shown} = Cache.next(cache, @portrait)
+    assert :none = Cache.next(cache, @portrait)
     assert File.exists?(shown.path)
 
     Fake.release(gate)
@@ -668,9 +670,25 @@ defmodule PictureRail.Immich.CacheTest do
     assert {:ok, %{asset: %{id: "p3"}}} = Cache.next(cache, @portrait)
 
     # and back again
-    assert {:ok, %{asset: %{id: "p3"}}} = Cache.next(cache, @landscape)
+    assert :none = Cache.next(cache, @landscape)
     await_ready(cache)
     assert next_id(cache, @landscape) in ~w(p1 p2)
+  end
+
+  test "the photo on screen keeps its file when the frame is turned", %{tmp_dir: dir} do
+    # the album fits in the window, so the photo on screen is back in it
+    agent = Fake.start([asset(1), asset(2), tall(3), tall(4)])
+    {_pid, cache} = start_cache(agent, dir, window: 5)
+    wait_ready(4)
+
+    {:ok, shown} = Cache.next(cache, @landscape)
+    {:ok, ready} = Cache.next(cache, @landscape)
+    assert [shown.asset.id, ready.asset.id] |> Enum.sort() == ~w(p1 p2)
+
+    # the one made ready doesn't fit now, and isn't shown
+    Cache.next(cache, @portrait)
+    assert next_id(cache, @portrait) in ~w(p3 p4)
+    assert File.exists?(shown.path)
   end
 
   test "photos of any shape when none fits, or none that does downloads", %{tmp_dir: dir} do

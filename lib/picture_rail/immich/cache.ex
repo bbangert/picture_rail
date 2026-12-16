@@ -17,17 +17,23 @@ defmodule PictureRail.Immich.Cache do
   this pass only, so the next pass tries it again.
 
   When new photos can be fetched, a photo that has been shown is deleted
-  and the window refills. Its file stays until the next `next/2`: the
-  slideshow asks for a photo while the one before it is still on screen. When they can't (Immich unreachable, or the
+  and the window refills. When they can't (Immich unreachable, or the
   albums fit in the window), shown photos go back to the end of the window
   instead, so the slideshow keeps cycling what it has.
+
+  The slideshow asks for a photo while the one before it is on screen, and
+  may ask again without having shown it, when the frame is turned. So the
+  last `@recent` photos handed out keep their files, whatever becomes of
+  them here: one of them is on screen, and the renderer can need its file
+  again.
 
   `next/2` can ask for photos that fit the screen only
   (`PictureRail.PhotoFit`). The window then fills with those, as if the
   albums had no others; when none of their photos fits, it carries on with
   all of them. When the frame is turned, photos that no longer fit make way
-  for ones that do, and haven't been seen. Until those arrive the photo on
-  screen stays; offline with none on disk, the others are shown after all.
+  for ones that do, and haven't been seen. Until those arrive `next/2`
+  answers `:none`, and the photo on screen stays; offline with none on disk,
+  the others are shown after all.
 
   The albums are checked for changes every ten minutes, and whenever the
   frame is turned: turning it is a way to ask for new photos now.
@@ -82,6 +88,10 @@ defmodule PictureRail.Immich.Cache do
     label: "Immich"
   ]
 
+  # The photo made ready, the one on screen, and two that were made ready
+  # but not shown.
+  @recent 4
+
   # -- API --
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -134,9 +144,10 @@ defmodule PictureRail.Immich.Cache do
   end
 
   @doc """
-  The next photo to show: `{:ok, entry}` or `:none` while nothing is
+  The next photo to show: `{:ok, entry}`, or `:none` while nothing is
   downloaded yet. Never waits on the network (requests run in tasks).
-  With a `screen`, one that fits it, as far as there are any.
+  With a `screen`, one that fits it, as far as there are any; `:none` while
+  the first of those is on its way.
   """
   @spec next(GenServer.server(), PhotoFit.screen()) :: {:ok, entry()} | :none
   def next(server \\ __MODULE__, screen \\ nil), do: GenServer.call(server, {:next, screen})
@@ -180,8 +191,8 @@ defmodule PictureRail.Immich.Cache do
       # photos have to fit this (nil: any will do)
       screen: nil,
       current: nil,
-      # handed out before `current`, and deleted with the next `next/2`
-      leaving: nil,
+      # the last ones handed out, `current` first: their files stay
+      recent: [],
       download: nil,
       # the Immich request in flight: {task ref, kind, generation}
       op: nil,
@@ -211,13 +222,12 @@ defmodule PictureRail.Immich.Cache do
 
     case next_ready(state) do
       {entry, rest} ->
-        old = state.current
-        state = retire(old, delete_leaving(%{state | ready: rest, current: entry}))
-        state = state |> write_manifest() |> maybe_download()
+        state = retire(state.current, %{state | ready: rest, current: entry})
+        state = state |> handed_out(entry) |> write_manifest() |> maybe_download()
         {:reply, {:ok, entry}, state}
 
       nil ->
-        {:reply, maybe_current(state), delete_leaving(state)}
+        again(state)
     end
   end
 
@@ -494,21 +504,22 @@ defmodule PictureRail.Immich.Cache do
 
   # -- The window --
 
-  # Photos that left the albums go, unless one is on screen.
+  # Photos that left the albums go.
   defp drop_removed(state) do
     keys = MapSet.new(state.index, &key/1)
 
     {keep, gone} =
       state.ready |> :queue.to_list() |> Enum.split_with(&MapSet.member?(keys, key(&1.asset)))
 
-    Enum.each(gone, &delete_entry/1)
-    write_manifest(%{state | ready: :queue.from_list(keep)})
+    %{state | ready: :queue.from_list(keep)} |> delete_unused(gone) |> write_manifest()
   end
 
   defp trim_window(state) do
     {keep, extra} = state.ready |> :queue.to_list() |> Enum.split(state.window)
-    Enum.each(extra, &delete_entry/1)
-    if extra == [], do: state, else: write_manifest(%{state | ready: :queue.from_list(keep)})
+
+    if extra == [],
+      do: state,
+      else: %{state | ready: :queue.from_list(keep)} |> delete_unused(extra) |> write_manifest()
   end
 
   # The frame was turned, or the setting changed: what's left of the pass
@@ -529,8 +540,8 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # The first wanted photo of the window, and the window without it. With
-  # none there, nil (the photo on screen stays) if that one is wanted or
-  # one is on its way, else whatever comes first.
+  # none there, nil if the one handed out last is wanted or one is on its
+  # way, else whatever comes first.
   defp next_ready(state) do
     wanted? = wanted(state)
 
@@ -569,19 +580,19 @@ defmodule PictureRail.Immich.Cache do
         state
 
       {keep, gone} ->
-        Enum.each(gone, &delete_entry/1)
         unseen = MapSet.new(gone, &key(&1.asset))
 
         %{state | ready: :queue.from_list(keep)}
+        |> delete_unused(gone)
         |> write_manifest()
         |> write_seen(MapSet.difference(state.seen, unseen))
     end
   end
 
-  # The photo that was on screen (no longer current): deleted if it left
-  # the albums while it was shown (once they've been listed: offline, the
-  # restored window keeps cycling) or if the window can refill with new
-  # photos; otherwise sent round again.
+  # The photo handed out before this one: done with if it has left the
+  # albums since (once they've been listed: offline, the restored window
+  # keeps cycling) or if the window can refill with new photos; otherwise
+  # sent round again.
   defp retire(nil, state), do: state
 
   defp retire(old, state) do
@@ -589,24 +600,41 @@ defmodule PictureRail.Immich.Cache do
       state.album_versions != %{} and
         not Enum.any?(state.index, &(key(&1) == key(old.asset)))
 
-    if removed? or can_refill?(%{state | ready: :queue.in(old, state.ready)}) do
-      %{state | leaving: old}
-    else
-      %{state | ready: :queue.in(old, state.ready)}
-    end
+    again = %{state | ready: :queue.in(old, state.ready)}
+    if removed? or can_refill?(again), do: state, else: again
   end
 
-  # Unless it has been downloaded again since.
-  defp delete_leaving(%{leaving: nil} = state), do: state
-
-  defp delete_leaving(%{leaving: entry} = state) do
-    in_use = [state.current | :queue.to_list(state.ready)]
-    if not Enum.any?(in_use, &(&1.path == entry.path)), do: delete_entry(entry)
-    %{state | leaving: nil}
+  defp handed_out(state, entry) do
+    {recent, done} = Enum.split([entry | state.recent], @recent)
+    delete_unused(%{state | recent: recent}, done)
   end
 
-  defp maybe_current(%{current: nil}), do: :none
-  defp maybe_current(%{current: entry}), do: {:ok, entry}
+  # Delete the files of these entries, but for those still in use.
+  defp delete_unused(state, entries) do
+    used = MapSet.new(state.recent ++ :queue.to_list(state.ready), & &1.path)
+
+    # downloaded again: its file may be there before its entry
+    used =
+      case state.download do
+        {_ref, asset, _gen} -> MapSet.put(used, photo_path(state, asset))
+        nil -> used
+      end
+
+    for entry <- entries, not MapSet.member?(used, entry.path), do: delete_entry(entry)
+    state
+  end
+
+  # With nothing else to hand out, the last one again; or none, if it doesn't
+  # fit and one that does is on its way.
+  defp again(%{current: nil} = state), do: {:reply, :none, state}
+
+  defp again(%{current: entry} = state) do
+    wanted? = wanted(state)
+
+    if wanted?.(entry.asset) or not coming?(state, wanted?),
+      do: {:reply, {:ok, entry}, handed_out(state, entry)},
+      else: {:reply, :none, state}
+  end
 
   # New photos can come in when online and some photo isn't on disk yet.
   defp can_refill?(state) do
@@ -751,10 +779,11 @@ defmodule PictureRail.Immich.Cache do
 
   # A download started under replaced settings: its photo may be from an
   # album no longer shown, so it's thrown away.
-  defp download_done(result, _asset, gen, %{gen: current} = state) when gen != current do
-    with {:ok, entry} <- result, do: delete_entry(entry)
-    maybe_download(state)
-  end
+  defp download_done({:ok, entry}, _asset, gen, %{gen: current} = state) when gen != current,
+    do: state |> delete_unused([entry]) |> maybe_download()
+
+  defp download_done(_error, _asset, gen, %{gen: current} = state) when gen != current,
+    do: maybe_download(state)
 
   defp download_done(result, asset, _gen, state), do: download_done(result, asset, state)
 

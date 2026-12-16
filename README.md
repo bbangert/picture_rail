@@ -199,10 +199,11 @@ directory (`/root/uploads` on a device), and the same photo sent twice is
 kept once. The page lists what's on the frame, with a Remove button for
 each.
 
-A new photo is the next one shown. Otherwise the slideshow goes through
-every photo once, in a shuffled order, before any comes round again.
-Photos can be uploaded while another source is selected; they're shown
-once the source is Uploads. A Live Photo arrives as a still.
+A new photo is shown after the one the frame already has ready. Otherwise
+the slideshow goes through every photo once, in a shuffled order, before
+any comes round again. Photos can be uploaded while another source is
+selected; they're shown once the source is Uploads. A Live Photo arrives
+as a still.
 
 Anyone you pair can also change the frame's settings: pairing is for
 people you'd hand the frame to.

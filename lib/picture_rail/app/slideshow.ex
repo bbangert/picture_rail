@@ -146,9 +146,15 @@ defmodule PictureRail.App.Slideshow do
   end
 
   # Have a photo ready to follow the one on screen, if there's one to be
-  # had. One that's ready already stays, unless the frame was turned and it
-  # no longer fits; after a change of the settings it's looked at again.
+  # had. One that's ready already stays, unless its file is gone (it was
+  # removed on the web page) or the frame was turned and it no longer fits;
+  # after a change of the settings it's looked at again.
   defp prepare(state, deps, callbacks) do
+    exists? = Map.get(callbacks, :exists?, &File.regular?/1)
+
+    state =
+      if state.next && not exists?.(state.next.photo.path), do: %{state | next: nil}, else: state
+
     wanted = wanted(deps)
     parts = parts(timings(deps), callbacks)
     screen = screen(wanted, callbacks)

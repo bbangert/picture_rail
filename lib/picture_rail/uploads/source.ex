@@ -6,9 +6,10 @@ defmodule PictureRail.Uploads.Source do
 
   A pass shows every photo once, in a shuffled order, before any comes
   round again. The web page calls `changed/0` after an upload or a
-  removal: new photos go to the front of the pass, so one just sent shows
-  next, and removed ones are dropped from it. While only photos that fit
-  the screen are wanted, the others keep their place in the pass.
+  removal: new photos go to the front of the pass, so one just sent is
+  shown soon (after the one the slideshow has ready), and removed ones are
+  dropped from it. While only photos that fit the screen are wanted, the
+  others keep their place in the pass.
 
   Status (reported to the `:photos` controller): `:online`, or `:empty`
   while there's nothing uploaded yet.
