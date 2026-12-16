@@ -18,7 +18,7 @@ defmodule PictureRail.HA.Picture do
 
   @doc "Where downloaded pictures go."
   @spec dir() :: Path.t()
-  def dir, do: Path.join([Paths.data_dir(), "cache", "ha"])
+  def dir, do: Path.join(Paths.memory_dir(), "ha")
 
   @doc """
   Download `entity_id`'s picture, unless it's still the one `last`

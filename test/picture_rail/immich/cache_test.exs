@@ -149,7 +149,7 @@ defmodule PictureRail.Immich.CacheTest do
         backoff_max_ms: 40,
         download_retry_ms: Keyword.get(opts, :download_retry_ms, 20),
         album_poll_ms: Keyword.get(opts, :album_poll_ms, 60_000)
-      ]
+      ] ++ Keyword.take(opts, [:max_bytes, :label])
 
     pid = start_supervised!({Cache, opts}, id: opts[:name])
     {pid, opts[:name]}
@@ -331,6 +331,43 @@ defmodule PictureRail.Immich.CacheTest do
 
     for _ <- 1..6, do: {:ok, _} = Cache.next(cache)
     assert Fake.calls(agent, :download) == 2
+  end
+
+  test "the window is full once its files take max_bytes", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    # each of the fake photos is 11 bytes
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 20)
+    wait_ready(2)
+
+    # it goes on from there, two at a time, and shows them all
+    shown =
+      for _ <- 1..8 do
+        {:ok, %{asset: %{id: id}}} = Cache.next(cache)
+        assert poll(fn -> match?(%{ready: 2, downloading?: false}, Cache.stats(cache)) end)
+        id
+      end
+
+    assert shown |> Enum.uniq() |> length() == 8
+  end
+
+  test "another source's photos go, but for the one on screen", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..4, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, label: "Immich")
+    wait_ready(3)
+    {:ok, shown} = Cache.next(cache)
+    wait_ready(3)
+    stop_supervised!(cache)
+
+    # the other server doesn't answer, so there's nothing new to show
+    {_pid, cache} = start_cache(Fake.start([], fail: :offline), dir, label: "iCloud")
+    assert %{ready: 0} = Cache.stats(cache)
+    assert Path.wildcard(Path.join(dir, "*.jpg")) == [shown.path]
+    assert seen(dir) == MapSet.new()
+
+    assert :none = Cache.next(cache, nil, [shown.path])
+    assert File.exists?(shown.path)
+    assert :none = Cache.next(cache)
+    refute File.exists?(shown.path)
   end
 
   test "the manifest brings the window back after a restart without network", %{tmp_dir: dir} do
