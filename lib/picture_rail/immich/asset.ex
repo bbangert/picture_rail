@@ -18,11 +18,14 @@ defmodule PictureRail.Immich.Asset do
           mime: String.t() | nil
         }
 
-  @doc "From an AssetResponseDto map; `nil` for anything that isn't a showable photo."
+  @doc """
+  From an AssetResponseDto map; `nil` for anything that isn't a showable
+  photo, or whose id isn't one: it becomes part of a file's name.
+  """
   @spec from_api(map()) :: t() | nil
   def from_api(%{"id" => id, "checksum" => checksum, "type" => "IMAGE"} = asset)
       when is_binary(id) and is_binary(checksum) do
-    if asset["isTrashed"] == true do
+    if asset["isTrashed"] == true or not (id =~ ~r/\A[A-Za-z0-9-]+\z/) do
       nil
     else
       %__MODULE__{

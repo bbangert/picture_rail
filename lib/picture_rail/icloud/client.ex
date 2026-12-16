@@ -78,6 +78,9 @@ defmodule PictureRail.ICloud.Client do
         # As for Immich: give up connecting after 10 s, and don't reuse a
         # connection that sat idle.
         finch: [conn_max_idle_time: 10_000, conn_opts: [transport_opts: [timeout: 10_000]]],
+        # Copies, as the cache keeps ids and checksums: by default each would
+        # hold on to the whole answer it's a part of.
+        decoders: [json: &Jason.decode(&1, strings: :copy)],
         retry: false
       ]
       |> Keyword.merge(opts)

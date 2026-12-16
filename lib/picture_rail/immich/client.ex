@@ -52,12 +52,35 @@ defmodule PictureRail.Immich.Client do
         # next request hanging. (Req takes either :finch or
         # :connect_options, not both.)
         finch: [conn_max_idle_time: 10_000, conn_opts: [transport_opts: [timeout: 10_000]]],
+        # Copies, as the cache keeps ids and checksums: by default each would
+        # hold on to the whole answer it's a part of.
+        decoders: [json: &Jason.decode(&1, strings: :copy)],
         retry: false
       ]
       |> Keyword.merge(opts)
       |> Req.new()
+      |> Req.Request.prepend_response_steps(keep_key: &keep_key/1)
 
     %__MODULE__{req: req}
+  end
+
+  # The key stays with the server it's for: a redirect is followed with it
+  # only on the same host, and not from https to http. (Req does this for
+  # `authorization` only.)
+  defp keep_key({request, response}) do
+    with true <- response.status in 300..399,
+         [location | _] <- Req.Response.get_header(response, "location"),
+         false <- same_server?(request.url, URI.merge(request.url, location)) do
+      {Req.Request.delete_header(request, "x-api-key"), response}
+    else
+      _ -> {request, response}
+    end
+  end
+
+  defp same_server?(%URI{} = from, %URI{} = to) do
+    String.downcase(to.host || "") == String.downcase(from.host || "") and
+      ({to.scheme, to.port} == {from.scheme, from.port} or
+         {from.scheme, to.scheme} == {"http", "https"})
   end
 
   @doc false
