@@ -1,0 +1,51 @@
+{
+  "name": "Picture Rail",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode",
+
+  "containerEnv": {
+    "LANG": "C.UTF-8",
+    // Erlang and Elixir come from the project's mise.toml; gh and claude
+    // from the container's own mise config (see the Dockerfile).
+    "MISE_TRUSTED_CONFIG_PATHS": "${containerWorkspaceFolder}",
+    // The frame's Nerves system, cloned by post-create.sh.
+    "FRAME156_SYSTEM_PATH": "/workspaces/nerves_system_rk3326_frame156",
+    // Keeps all of Claude Code's state in its volume.
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+    "ERL_AFLAGS": "-kernel shell_history enabled"
+  },
+  // Shims, so tools that don't run a shell (the editor's language server)
+  // find mix and elixir too.
+  "remoteEnv": {
+    "PATH": "/home/vscode/.local/share/mise/shims:${containerEnv:PATH}"
+  },
+
+  // Volumes, so these survive a container rebuild.
+  "mounts": [
+    // Tools installed by mise.
+    "source=picture-rail-mise,target=/home/vscode/.local/share/mise,type=volume",
+    // Claude Code's login and settings.
+    "source=picture-rail-claude,target=/home/vscode/.claude,type=volume",
+    // The Nerves system checkout and its Buildroot output (about 30 GB
+    // once built), and Nerves' toolchain and download cache.
+    "source=picture-rail-system,target=/workspaces/nerves_system_rk3326_frame156,type=volume",
+    "source=picture-rail-nerves,target=/home/vscode/.nerves,type=volume"
+  ],
+
+  // The settings web page when running on the host target.
+  "forwardPorts": [4080],
+  "portsAttributes": { "4080": { "label": "Settings page" } },
+
+  "postCreateCommand": ".devcontainer/post-create.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        // ElixirLS, under its VS Code Marketplace and Open VSX names.
+        "JakeBecker.elixir-ls",
+        "elixir-lsp.elixir-ls",
+        "anthropic.claude-code"
+      ]
+    }
+  }
+}
