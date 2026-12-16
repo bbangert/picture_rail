@@ -21,7 +21,7 @@ config :nerves_runtime,
      }}
 
 # Development on a laptop: Emerge's default windowed backend, no sensors,
-# settings and caches under tmp/ in the project.
+# settings under tmp/ in the project.
 config :picture_rail,
   hardware: PictureRail.Hardware.Host,
   data_dir: Path.expand("../tmp/data", __DIR__)
@@ -35,7 +35,8 @@ if config_env() == :test do
     start_view: false,
     start_network: false,
     start_web: false,
-    data_dir: Path.expand("../tmp/test-data", __DIR__)
+    data_dir: Path.expand("../tmp/test-data", __DIR__),
+    memory_dir: Path.expand("../tmp/test-memory", __DIR__)
 
   # The sources' "Test" and album list talk to a Req.Test stub.
   config :picture_rail, PictureRail.Immich.Source,

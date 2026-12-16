@@ -109,7 +109,6 @@ defmodule PictureRail.ICloud.Source do
     |> Cache.supervised(
       api: Client,
       label: label(),
-      dir: PictureRail.Paths.icloud_cache_dir(),
       config: &icloud/1,
       # the client lists only the albums it was given
       select: fn albums, _config -> albums end

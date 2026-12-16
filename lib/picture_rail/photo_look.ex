@@ -13,8 +13,8 @@ defmodule PictureRail.PhotoLook do
 
   They come from small copies of the photo, drawn by Emerge's off-screen
   renderer. On the PF1007L a backdrop takes about a quarter of a second, and
-  a focus two seconds. So the focus is saved, and worked out once for each
-  photo, however often it comes round. When something fails, the photo is
+  a focus two seconds. So the focus is saved (in memory, on the frames), and
+  worked out once for each photo until a reboot, however often it comes round. When something fails, the photo is
   shown without it.
   """
   # not `use Emerge.UI`, whose `max` and `min` are for sizes
@@ -33,16 +33,16 @@ defmodule PictureRail.PhotoLook do
   @focus_size 256
   @focus_longest 1024
   @darken 0.5
-  # A saved focus takes about a kilobyte.
+  # A saved focus takes 4 KB of the frames' memory.
   @saved 2_000
 
   @type wanted :: {:focus, PhotoLayout.screen(), :zoom | :blur} | :backdrop
   @type t :: %{optional(:focus) => PhotoLayout.focus(), optional(:backdrop) => Path.t()}
   @typep pixel :: {non_neg_integer(), non_neg_integer(), non_neg_integer()}
 
-  @doc "Where backdrops go: in memory on the frames, whose `/tmp` is."
+  @doc "Where backdrops go."
   @spec dir() :: Path.t()
-  def dir, do: Path.join([System.tmp_dir!(), "picture_rail", "backdrops"])
+  def dir, do: Path.join(PictureRail.Paths.memory_dir(), "backdrops")
 
   @doc """
   Look at a photo, for the parts in `wanted`. Takes a while: see above.
@@ -170,7 +170,7 @@ defmodule PictureRail.PhotoLook do
   defp face(%{"left" => left, "top" => top, "width" => width, "height" => height}),
     do: %{left: left, top: top, width: width, height: height}
 
-  # A full disk only means it's worked out again.
+  # A full /tmp only means it's worked out again.
   defp save_focus(file, focus) do
     dir = Path.dirname(file)
     part = file <> ".part"

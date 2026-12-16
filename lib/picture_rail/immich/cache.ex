@@ -7,10 +7,15 @@ defmodule PictureRail.Immich.Cache do
   photo cache directory, one download at a time. `next/3` hands out the
   next downloaded photo without ever waiting on the network.
 
+  On the frames that directory is in memory (`PictureRail.Paths`), as their
+  storage wears out. So the window is also full once its files and those of
+  the photos on screen take `:max_bytes`, and it's gone after a reboot:
+  without network there are no photos then until it's back.
+
   A pass shows every photo once before any comes round again. The photos
   it has downloaded are remembered in `seen.log` next to the manifest (a
   line appended per photo, once its download is in the manifest), so a
-  restart, or the albums changing, carries on with the photos the pass
+  restart of this process, or the albums changing, carries on with the photos the pass
   hasn't shown yet instead of starting over; the log is cleared when a
   new pass starts. A download cut short by a restart leaves its photo in
   the pass; one that fails (a timeout) counts as tried for the rest of
@@ -37,10 +42,11 @@ defmodule PictureRail.Immich.Cache do
   The albums are checked for changes every ten minutes, and whenever the
   frame is turned: turning it is a way to ask for new photos now.
 
-  A manifest next to the photos lists the window, so after a reboot
-  without network the slideshow still has photos. Files are checked on
-  start (present, non-empty, a JPEG or PNG header); anything else in the
-  directory is removed.
+  A manifest next to the photos lists the window, so it survives a restart
+  of this process. Files are checked on start (present, non-empty, a JPEG or
+  PNG header); anything else in the directory is removed. The sources share
+  the directory, and the manifest says whose photos they are (`:label`):
+  another's are removed, but for those on screen.
 
   Every Immich request (connecting, listing albums and photos, downloads)
   runs in a task, so the process only ever does in-memory work and `next/3`
@@ -52,8 +58,8 @@ defmodule PictureRail.Immich.Cache do
 
   It is the process of the Immich photo source (`PictureRail.Immich.Source`)
   and of the iCloud one (`PictureRail.ICloud.Source`), which passes its own
-  `:api`, `:config`, `:select`, `:dir` and `:label`; "Immich" here stands
-  for whichever server it is. `supervised/2` is the child spec both use.
+  `:api`, `:config`, `:select` and `:label`; "Immich" here stands for
+  whichever server it is. `supervised/2` is the child spec both use.
   Status (reported to the `:photos` controller): `:unconfigured`,
   `:connecting`, `:online`, `:offline`, `:invalid_key`,
   `{:missing_permission, message}` or `:no_albums`.
@@ -66,7 +72,12 @@ defmodule PictureRail.Immich.Cache do
   alias PictureRail.PhotoFit
   alias PictureRail.Settings
 
-  @type entry :: %{asset: Asset.t(), path: Path.t(), clip: Path.t() | nil}
+  @type entry :: %{
+          asset: Asset.t(),
+          path: Path.t(),
+          clip: Path.t() | nil,
+          bytes: non_neg_integer()
+        }
   @type status ::
           :unconfigured
           | :connecting
@@ -83,6 +94,9 @@ defmodule PictureRail.Immich.Cache do
     # before the next download after a failed one; doubles while they all fail
     download_retry_ms: 1_000,
     album_poll_ms: 600_000,
+    # the most the files take, give or take a photo: the frames' /tmp holds
+    # about 95 MB, and a photo is usually under 1 MB
+    max_bytes: 40 * 1024 * 1024,
     task_sup: PictureRail.TaskSup,
     app: PictureRail.App,
     # names the server in the log
@@ -678,7 +692,7 @@ defmodule PictureRail.Immich.Cache do
   defp maybe_download(state) do
     state = drop_unwanted(state)
 
-    if :queue.len(state.ready) >= state.window do
+    if full?(state) do
       state
     else
       case next_to_download(state) do
@@ -686,6 +700,16 @@ defmodule PictureRail.Immich.Cache do
         {asset, state} -> start_download(state, asset)
       end
     end
+  end
+
+  defp full?(state) do
+    ready = :queue.to_list(state.ready)
+    files = Enum.uniq_by(ready ++ state.kept, & &1.path)
+
+    # with none ready the next one is fetched however large those on screen
+    # are, or the slideshow would stop
+    length(ready) >= state.window or
+      (ready != [] and Enum.sum_by(files, & &1.bytes) >= state.opts.max_bytes)
   end
 
   # The next photo of the current pass that isn't on disk; the pass is
@@ -767,14 +791,14 @@ defmodule PictureRail.Immich.Cache do
   defp fetch(api, conn, asset, path, clip) do
     with :ok <- fetch_file(fn tmp -> api.download_preview(conn, asset.id, tmp) end, path),
          :ok <- fetch_clip(api, conn, asset, clip) do
-      {:ok, %{asset: asset, path: path, clip: clip}}
+      {:ok, entry(asset, path, clip)}
     end
   end
 
   defp fetch_clip(_api, _conn, _asset, nil), do: :ok
 
   defp fetch_clip(api, conn, asset, clip) do
-    case fetch_file(fn tmp -> api.download_clip(conn, asset.live_photo_video_id, tmp) end, clip) do
+    case fetch_file(&call(api, conn, :download_clip, [asset.live_photo_video_id, &1]), clip) do
       :ok ->
         :ok
 
@@ -788,14 +812,11 @@ defmodule PictureRail.Immich.Cache do
   defp fetch_file(download, path) do
     tmp = path <> ".part"
 
-    case download.(tmp) do
-      :ok ->
-        File.rename(tmp, path)
-
-      error ->
-        File.rm(tmp)
-        error
-    end
+    with :ok <- download.(tmp), do: File.rename(tmp, path)
+  after
+    # whatever happened, also an exception (a full /tmp): what's left of a
+    # failed download takes up memory
+    File.rm(path <> ".part")
   end
 
   # A download started under replaced settings: its photo may be from an
@@ -809,8 +830,6 @@ defmodule PictureRail.Immich.Cache do
   defp download_done(result, asset, _gen, state), do: download_done(result, asset, state)
 
   defp download_done({:ok, entry}, _asset, state) do
-    entry = if entry.clip && File.exists?(entry.clip), do: entry, else: %{entry | clip: nil}
-
     %{state | ready: :queue.in(entry, state.ready), retry_ms: state.opts.download_retry_ms}
     |> write_manifest()
     |> see(entry.asset)
@@ -893,6 +912,21 @@ defmodule PictureRail.Immich.Cache do
     end
   end
 
+  # The clip is left out when it couldn't be downloaded.
+  defp entry(asset, path, clip) do
+    clip = if clip && File.regular?(clip), do: clip
+    %{asset: asset, path: path, clip: clip, bytes: size(path) + size(clip)}
+  end
+
+  defp size(nil), do: 0
+
+  defp size(path) do
+    case File.stat(path) do
+      {:ok, %{size: size}} -> size
+      {:error, _} -> 0
+    end
+  end
+
   defp delete_entry(entry) do
     File.rm(entry.path)
     if entry.clip, do: File.rm(entry.clip)
@@ -904,6 +938,7 @@ defmodule PictureRail.Immich.Cache do
     json =
       Jason.encode!(%{
         version: 1,
+        source: state.opts.label,
         entries: Enum.map(entries, &entry_to_json/1),
         kept: Enum.map(state.kept, &entry_to_json/1)
       })
@@ -920,7 +955,7 @@ defmodule PictureRail.Immich.Cache do
 
   # Rebuild the window from the manifest, keeping only intact files, and
   # remove everything else in the directory. If it was only this process that
-  # restarted, a kept photo can still be on screen.
+  # restarted, or the source changed, a kept photo can still be on screen.
   defp restore_manifest(state) do
     manifest =
       with {:ok, json} <- File.read(manifest_path(state)),
@@ -929,6 +964,11 @@ defmodule PictureRail.Immich.Cache do
       else
         _ -> %{}
       end
+
+    {manifest, seen} =
+      if manifest["source"] == state.opts.label,
+        do: {manifest, read_seen(state)},
+        else: {Map.delete(manifest, "entries"), MapSet.new()}
 
     [entries, kept] =
       for key <- ["entries", "kept"] do
@@ -948,8 +988,9 @@ defmodule PictureRail.Immich.Cache do
     if entries != [],
       do: Logger.info("#{state.opts.label} cache: #{length(entries)} photos on disk")
 
-    %{state | ready: :queue.from_list(entries), kept: kept, seen: read_seen(state)}
+    %{state | ready: :queue.from_list(entries), kept: kept}
     |> write_manifest()
+    |> write_seen(seen)
   end
 
   defp entry_files(entry),
@@ -968,9 +1009,7 @@ defmodule PictureRail.Immich.Cache do
     }
 
     clip = entry["clip"] && Path.join(state.dir, entry["clip"])
-    clip = if clip && File.regular?(clip), do: clip
-
-    %{asset: asset, path: Path.join(state.dir, file), clip: clip}
+    entry(asset, Path.join(state.dir, file), clip)
   end
 
   defp entry_from_json(_state, _entry), do: nil

@@ -106,12 +106,22 @@ defmodule PictureRail.Immich.CacheTest do
       end
 
       result = call(agent, :download, fn s -> Map.get(s.formats, id, :ok) end)
-      if result == :raise, do: raise("download blew up")
+
+      if result == :raise do
+        File.write!(path, "the first part")
+        raise("download blew up")
+      end
+
       if result == :ok, do: File.write!(path, <<0xFF, 0xD8, 0xFF, "photo ", id::binary>>)
       result
     end
 
     @impl true
+    def download_clip(_agent, "crashes", path) do
+      File.write!(path, "the first part")
+      raise "clip blew up"
+    end
+
     def download_clip(_agent, _id, path), do: File.write!(path, "clip")
   end
 
@@ -149,7 +159,7 @@ defmodule PictureRail.Immich.CacheTest do
         backoff_max_ms: 40,
         download_retry_ms: Keyword.get(opts, :download_retry_ms, 20),
         album_poll_ms: Keyword.get(opts, :album_poll_ms, 60_000)
-      ]
+      ] ++ Keyword.take(opts, [:max_bytes, :label])
 
     pid = start_supervised!({Cache, opts}, id: opts[:name])
     {pid, opts[:name]}
@@ -331,6 +341,65 @@ defmodule PictureRail.Immich.CacheTest do
 
     for _ <- 1..6, do: {:ok, _} = Cache.next(cache)
     assert Fake.calls(agent, :download) == 2
+  end
+
+  test "the files take no more than max_bytes, those on screen too", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    # each of the fake photos is 11 bytes: the third one fills it
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30)
+    assert shown_once_each(cache, 8, fn -> assert jpgs(dir) <= 3 end)
+  end
+
+  test "photos larger than max_bytes are still shown", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..4, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, max_bytes: 1)
+    assert shown_once_each(cache, 4, fn -> :ok end)
+  end
+
+  # Whether it shows all of them before any comes round again, with each one
+  # still on screen when the next is asked for. `check` runs between them.
+  defp shown_once_each(cache, count, check) do
+    {ids, _path} =
+      Enum.map_reduce(1..count, nil, fn _, showing ->
+        assert poll(fn ->
+                 stats = Cache.stats(cache)
+                 stats.ready > 0 and not stats.downloading?
+               end)
+
+        check.()
+        {:ok, %{asset: %{id: id}, path: path}} = Cache.next(cache, nil, List.wrap(showing))
+        {id, path}
+      end)
+
+    ids |> Enum.uniq() |> length() == count
+  end
+
+  test "a clip whose download crashes leaves the photo", %{tmp_dir: dir} do
+    agent = Fake.start([%{asset(1) | live_photo_video_id: "crashes"}])
+    {_pid, cache} = start_cache(agent, dir)
+    wait_ready(1)
+    assert {:ok, %{clip: nil, path: path}} = Cache.next(cache)
+    assert Path.wildcard(Path.join(dir, "*.{jpg,mp4,part}")) == [path]
+  end
+
+  test "another source's photos go, but for the one on screen", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..4, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, label: "Immich")
+    wait_ready(3)
+    {:ok, shown} = Cache.next(cache)
+    wait_ready(3)
+    stop_supervised!(cache)
+
+    # the other server doesn't answer, so there's nothing new to show
+    {_pid, cache} = start_cache(Fake.start([], fail: :offline), dir, label: "iCloud")
+    assert %{ready: 0} = Cache.stats(cache)
+    assert Path.wildcard(Path.join(dir, "*.jpg")) == [shown.path]
+    assert MapSet.size(seen(dir)) == 0
+
+    assert :none = Cache.next(cache, nil, [shown.path])
+    assert File.exists?(shown.path)
+    assert :none = Cache.next(cache)
+    refute File.exists?(shown.path)
   end
 
   test "the manifest brings the window back after a restart without network", %{tmp_dir: dir} do
@@ -604,6 +673,9 @@ defmodule PictureRail.Immich.CacheTest do
       end
 
     assert ids |> Enum.frequencies() |> Map.values() |> Enum.sort() == [3, 3, 3]
+
+    # nothing is left of the failed downloads
+    assert poll(fn -> Path.wildcard(Path.join(dir, "*.part")) == [] end)
 
     # and each pass tries it again: once it downloads, it's shown
     Fake.set(agent, &%{&1 | formats: %{}})

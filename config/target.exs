@@ -31,6 +31,11 @@ config :picture_rail, network_backend: PictureRail.Network.VintageNet, web_port:
 # Advance the system clock on devices without a real-time clock.
 config :nerves, :erlinit, update_clock: true
 
+# NervesTime keeps the time in a file it touches every few minutes. In /tmp,
+# as the frames' storage wears out: after a reboot the clock starts at the
+# firmware's date, until NTP has set it.
+config :nerves_time, time_file: "/tmp/.nerves_time"
+
 # Default to not starting so that the console logger isn't started. See
 # runtime.exs for logger configuration.
 config :logger, :default_handler, false

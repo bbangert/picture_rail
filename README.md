@@ -3,8 +3,9 @@
 A Home Assistant dashboard and photo frame for Nerves touch displays.
 
 - Full-screen photos from your [Immich](https://immich.app) albums, with
-  GPU crossfades. A rolling cache of the next photos keeps the slideshow
-  going when the network is down.
+  GPU crossfades. A rolling cache of the next photos (in memory, to
+  spare the frame's storage) keeps the slideshow going when the network is
+  down.
 - Or photos from iCloud shared albums, given just the album's link.
 - Or photos sent straight from a phone: scan the frame's QR code, choose
   photos, and they're on the frame. No server needed.
@@ -298,7 +299,7 @@ the photo:
 
 Both are under the MIT license (`priv/yunet`, `priv/gaic`). On the PF1007L
 they take about two seconds, while the photo before is on screen, and once
-for each photo: the result is saved in `cache/focus`. The C programs that
+for each photo until the frame reboots: the result is kept in memory. The C programs that
 run them (`c_src/`) are built along with the app, so the host needs `make`
 and a C compiler.
 
