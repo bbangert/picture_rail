@@ -20,7 +20,6 @@
   function say(text, failed) {
     status.textContent = text;
     status.className = failed ? "message error" : "message ok";
-    status.hidden = false;
   }
 
   // The browser turns the photo the way its EXIF orientation says when it

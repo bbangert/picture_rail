@@ -498,6 +498,8 @@ defmodule PictureRail.Web.RouterTest do
       assert page.resp_body =~ ~s{data-max-edge="1920"}
       assert page.resp_body =~ ~s{accept="image/*" multiple}
       assert page.resp_body =~ "0 photos on the frame"
+      # there from the start, so what's written to it is read out
+      assert page.resp_body =~ ~s{<p id="progress" class="message" role="status"></p>}
       assert page.resp_body =~ ~s{<script src="/assets/upload.js"></script>}
       assert csp(page) =~ "script-src 'self'"
       assert csp(page) =~ "default-src 'none'"

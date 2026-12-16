@@ -187,6 +187,7 @@ defmodule PictureRail.Web.Page do
     .pills { display: flex; flex-direction: column; gap: 12px; }
     .pills .pill { background: var(--sky); text-align: left; }
     .message { padding: 12px 16px; border-radius: 12px; background: #1a1a24; }
+    .message:empty { margin: 0; padding: 0; }
     .message.ok { color: var(--sky); } .message.error { color: var(--red); }
     .code { width: 9em; font-size: 28px; letter-spacing: 6px; text-align: center; }
     input[type=file] { width: 100%; padding: 12px 14px; font: inherit; color: #fff; background: #1a1a24; border: 2px solid var(--orange); border-radius: 12px; }
@@ -289,7 +290,7 @@ defmodule PictureRail.Web.Page do
     <div class="field"><label for="files">Photos</label>
     <input type="file" id="files" name="photo" accept="image/*" multiple>
     <p class="help">Each photo is resized to fit the frame before it's sent. The frame keeps up to <%= h(a.max_photos) %>.</p></div>
-    <p id="progress" class="message" hidden></p>
+    <p id="progress" class="message" role="status"></p>
     <noscript><p class="note">Adding photos needs JavaScript turned on for this page.</p></noscript>
     <div class="buttons"><button type="submit">Send</button><a class="pill back" href="/">Back</a></div>
     </form>

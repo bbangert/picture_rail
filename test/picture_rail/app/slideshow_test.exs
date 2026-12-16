@@ -239,6 +239,16 @@ defmodule PictureRail.App.SlideshowTest do
     assert state.current.backdrop == "/b/p2"
   end
 
+  test "with smart crop turned off, the photo on screen loses its focus" do
+    deps = put_in(@deps.settings.settings.slideshow[:zoom], true)
+    only = Map.put(asked({:ok, entry(1)}), :look, fn _, _ -> %{focus: :found} end)
+    state = tick(init(), deps, only)
+    assert Slideshow.expose(state, deps, nil).current.focus == :found
+
+    off = put_in(deps.settings.settings.slideshow[:smart_crop], false)
+    refute Map.has_key?(Slideshow.expose(state, off, nil).current, :focus)
+  end
+
   test "the only photo is shown again to look at it for a changed setting" do
     only =
       Map.put(asked({:ok, entry(1)}), :look, fn _, parts -> Map.new(parts, &{&1, :found}) end)

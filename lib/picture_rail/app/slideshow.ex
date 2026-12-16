@@ -317,14 +317,18 @@ defmodule PictureRail.App.Slideshow do
     timings = timings(deps)
 
     %{
-      current: state.current,
-      previous: state.previous,
-      next: ready_photo(state.next),
+      current: laid_out(state.current, timings),
+      previous: laid_out(state.previous, timings),
+      next: state.next |> ready_photo() |> laid_out(timings),
       index: state.index,
       fade_ms: timings.fade_ms,
       mode: mode(timings)
     }
   end
+
+  # With smart_crop turned off, a focus found before doesn't count.
+  defp laid_out(%{focus: _} = photo, %{smart_crop: false}), do: Map.delete(photo, :focus)
+  defp laid_out(photo, _timings), do: photo
 
   defp ready_photo(%{looking: nil, photo: photo}), do: photo
   defp ready_photo(_next), do: nil
