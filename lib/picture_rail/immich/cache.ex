@@ -80,6 +80,8 @@ defmodule PictureRail.Immich.Cache do
     api: PictureRail.Immich.Client,
     backoff_initial_ms: 5_000,
     backoff_max_ms: 300_000,
+    # before the next download after a failed one; doubles while they all fail
+    download_retry_ms: 1_000,
     album_poll_ms: 600_000,
     task_sup: PictureRail.TaskSup,
     app: PictureRail.App,
@@ -191,6 +193,10 @@ defmodule PictureRail.Immich.Cache do
       # handed out and maybe in use, `current` too: their files stay
       kept: [],
       download: nil,
+      # a download failed: no other until the timer has gone off and the
+      # server answered; and how long that takes the next time
+      paused?: false,
+      retry_ms: opts[:download_retry_ms],
       # the Immich request in flight: {task ref, kind, generation}
       op: nil,
       # bumped when the server or albums change; tags requests and downloads
@@ -266,8 +272,7 @@ defmodule PictureRail.Immich.Cache do
     )
 
     state = %{state | download: nil}
-    state = if gen == state.gen, do: tried(state, asset), else: state
-    {:noreply, maybe_download(state)}
+    {:noreply, if(gen == state.gen, do: retry_later(state, asset), else: maybe_download(state))}
   end
 
   # The frame was turned: check the albums now.
@@ -358,7 +363,9 @@ defmodule PictureRail.Immich.Cache do
           window: window,
           include_live?: include_live?,
           album_versions: %{},
-          backoff_ms: state.opts.backoff_initial_ms
+          backoff_ms: state.opts.backoff_initial_ms,
+          paused?: false,
+          retry_ms: state.opts.download_retry_ms
         })
         |> set_status(:connecting)
         |> connect()
@@ -408,14 +415,18 @@ defmodule PictureRail.Immich.Cache do
   defp op_done(_kind, {:error, reason}, state), do: failed(state, reason)
 
   defp op_done(:connect, {:ok, {version, albums}}, state) do
-    %{state | version: version, backoff_ms: state.opts.backoff_initial_ms}
+    %{state | version: version, backoff_ms: state.opts.backoff_initial_ms, paused?: false}
     |> refresh_index(albums)
     |> maybe_download()
     |> schedule(:poll_albums, state.opts.album_poll_ms)
   end
 
-  defp op_done(:poll, {:ok, albums}, state),
-    do: state |> refresh_index(albums) |> schedule(:poll_albums, state.opts.album_poll_ms)
+  defp op_done(:poll, {:ok, albums}, state) do
+    %{state | paused?: false}
+    |> refresh_index(albums)
+    |> maybe_download()
+    |> schedule(:poll_albums, state.opts.album_poll_ms)
+  end
 
   defp op_done({:list, album_ids, versions}, {:ok, assets}, state) do
     Logger.info(
@@ -426,10 +437,17 @@ defmodule PictureRail.Immich.Cache do
     |> forget_removed()
     |> drop_removed()
     |> set_status(:online)
+    |> ensure_timer()
     |> maybe_download()
     # the photo count changed
     |> report()
   end
+
+  # The timer can go off during the listing, when it can't start a request.
+  defp ensure_timer(%{timer: nil} = state),
+    do: schedule(%{state | paused?: false}, :poll_albums, state.opts.album_poll_ms)
+
+  defp ensure_timer(state), do: state
 
   # Re-list the photos only when a selected album's change fields moved.
   defp refresh_index(state, albums) do
@@ -650,6 +668,7 @@ defmodule PictureRail.Immich.Cache do
   end
 
   defp maybe_download(%{download: download} = state) when download != nil, do: state
+  defp maybe_download(%{paused?: true} = state), do: state
   defp maybe_download(%{status: status} = state) when status != :online, do: state
 
   defp maybe_download(state) do
@@ -788,7 +807,7 @@ defmodule PictureRail.Immich.Cache do
   defp download_done({:ok, entry}, _asset, state) do
     entry = if entry.clip && File.exists?(entry.clip), do: entry, else: %{entry | clip: nil}
 
-    %{state | ready: :queue.in(entry, state.ready)}
+    %{state | ready: :queue.in(entry, state.ready), retry_ms: state.opts.download_retry_ms}
     |> write_manifest()
     |> see(entry.asset)
     |> maybe_download()
@@ -813,10 +832,18 @@ defmodule PictureRail.Immich.Cache do
       "#{state.opts.label} cache: download of #{asset.id} failed, checking the server"
     )
 
-    state |> tried(asset) |> schedule(:connect, 1_000)
+    retry_later(state, asset)
   end
 
   defp download_done({:error, reason}, asset, state), do: state |> tried(asset) |> failed(reason)
+
+  defp retry_later(state, asset) do
+    delay = state.retry_ms
+
+    %{state | paused?: true, retry_ms: min(delay * 2, state.opts.backoff_max_ms)}
+    |> tried(asset)
+    |> schedule(:connect, delay)
+  end
 
   # A failed download: left for the next pass (this one can still finish).
   defp tried(state, asset), do: %{state | failed: MapSet.put(state.failed, key(asset))}

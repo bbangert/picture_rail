@@ -93,7 +93,10 @@ defmodule PictureRail.Immich.CacheTest do
     @impl true
     def list_albums(agent), do: call(agent, :list_albums, &{:ok, [&1.album]})
     @impl true
-    def list_album_images(agent, ["a1"], _v), do: call(agent, :list_images, &{:ok, &1.assets})
+    def list_album_images(agent, ["a1"], _v) do
+      if gate = Agent.get(agent, &Map.get(&1, :list_gate)), do: wait(gate)
+      call(agent, :list_images, &{:ok, &1.assets})
+    end
 
     @impl true
     def download_preview(agent, id, path) do
@@ -144,6 +147,7 @@ defmodule PictureRail.Immich.CacheTest do
         app: nil,
         backoff_initial_ms: 20,
         backoff_max_ms: 40,
+        download_retry_ms: Keyword.get(opts, :download_retry_ms, 20),
         album_poll_ms: Keyword.get(opts, :album_poll_ms, 60_000)
       ]
 
@@ -612,6 +616,63 @@ defmodule PictureRail.Immich.CacheTest do
       end
 
     assert "p2" in ids
+  end
+
+  # Every download fails as `failure`, and the test hears of each try.
+  defp all_fail(failure) do
+    agent = Fake.start(Enum.map(1..4, &asset/1), formats: Map.new(1..4, &{"p#{&1}", failure}))
+    test = self()
+    Fake.set(agent, &Map.put(&1, :notify, test))
+    agent
+  end
+
+  for failure <- [{:error, :offline}, :raise] do
+    @failure failure
+
+    @tag :capture_log
+    test "after a failed download (#{inspect(failure)}) the next waits", %{tmp_dir: dir} do
+      agent = all_fail(@failure)
+      {pid, cache} = start_cache(agent, dir, download_retry_ms: 60_000)
+      assert_receive {:fake_call, :download}, 1_000
+
+      # the slideshow asking for a photo doesn't cut that short
+      assert Cache.next(cache) == :none
+      refute_receive {:fake_call, :download}, 100
+
+      # a look at the albums does: the server answers
+      Fake.set(agent, &%{&1 | formats: %{}})
+      send(pid, :poll_albums)
+      wait_ready(3)
+    end
+
+    @tag :capture_log
+    test "while downloads fail (#{inspect(failure)}) the waits double", %{tmp_dir: dir} do
+      agent = all_fail(@failure)
+      {pid, _cache} = start_cache(agent, dir, download_retry_ms: 5)
+
+      # up to backoff_max_ms, and it doesn't give up
+      for _ <- 1..6, do: assert_receive({:fake_call, :download}, 1_000)
+      assert :sys.get_state(pid).retry_ms == 40
+
+      Fake.set(agent, &%{&1 | formats: %{}})
+      wait_ready(3)
+      assert :sys.get_state(pid).retry_ms == 5
+    end
+  end
+
+  test "a poll that comes due while the photos are listed isn't the last", %{tmp_dir: dir} do
+    agent = Fake.start([asset(1)])
+    gate = Fake.gate()
+    Fake.set(agent, &Map.put(&1, :list_gate, gate))
+    {pid, _cache} = start_cache(agent, dir, album_poll_ms: 50)
+    assert_receive :gate_waiting, 1_000
+    assert poll(fn -> :sys.get_state(pid).timer == nil end)
+
+    test = self()
+    Fake.set(agent, &Map.put(&1, :notify, test))
+    Fake.release(gate)
+    assert_receive {:fake_call, :list_images}, 1_000
+    assert_receive {:fake_call, :list_albums}, 1_000
   end
 
   test "an exception from the Immich side counts as offline, not a crash", %{tmp_dir: dir} do
