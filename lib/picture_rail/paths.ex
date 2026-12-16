@@ -21,7 +21,10 @@ defmodule PictureRail.Paths do
 
   @doc "For what can be fetched or worked out again: the frames' `/tmp` is in memory."
   @spec memory_dir() :: Path.t()
-  def memory_dir, do: Path.join(System.tmp_dir!(), "picture_rail")
+  def memory_dir do
+    Application.get_env(:picture_rail, :memory_dir) ||
+      Path.join(System.tmp_dir!(), "picture_rail")
+  end
 
   @doc "Where earlier versions kept downloaded photos and focuses, on the storage."
   @spec old_cache_dir() :: Path.t()

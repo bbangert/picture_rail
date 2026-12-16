@@ -809,14 +809,11 @@ defmodule PictureRail.Immich.Cache do
   defp fetch_file(download, path) do
     tmp = path <> ".part"
 
-    case download.(tmp) do
-      :ok ->
-        File.rename(tmp, path)
-
-      error ->
-        File.rm(tmp)
-        error
-    end
+    with :ok <- download.(tmp), do: File.rename(tmp, path)
+  after
+    # whatever happened, also an exception (a full /tmp): what's left of a
+    # failed download takes up memory
+    File.rm(path <> ".part")
   end
 
   # A download started under replaced settings: its photo may be from an

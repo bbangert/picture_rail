@@ -106,7 +106,12 @@ defmodule PictureRail.Immich.CacheTest do
       end
 
       result = call(agent, :download, fn s -> Map.get(s.formats, id, :ok) end)
-      if result == :raise, do: raise("download blew up")
+
+      if result == :raise do
+        File.write!(path, "the first part")
+        raise("download blew up")
+      end
+
       if result == :ok, do: File.write!(path, <<0xFF, 0xD8, 0xFF, "photo ", id::binary>>)
       result
     end
@@ -362,7 +367,7 @@ defmodule PictureRail.Immich.CacheTest do
     {_pid, cache} = start_cache(Fake.start([], fail: :offline), dir, label: "iCloud")
     assert %{ready: 0} = Cache.stats(cache)
     assert Path.wildcard(Path.join(dir, "*.jpg")) == [shown.path]
-    assert seen(dir) == MapSet.new()
+    assert MapSet.size(seen(dir)) == 0
 
     assert :none = Cache.next(cache, nil, [shown.path])
     assert File.exists?(shown.path)
@@ -641,6 +646,9 @@ defmodule PictureRail.Immich.CacheTest do
       end
 
     assert ids |> Enum.frequencies() |> Map.values() |> Enum.sort() == [3, 3, 3]
+
+    # nothing is left of the failed downloads
+    assert poll(fn -> Path.wildcard(Path.join(dir, "*.part")) == [] end)
 
     # and each pass tries it again: once it downloads, it's shown
     Fake.set(agent, &%{&1 | formats: %{}})
