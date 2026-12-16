@@ -96,6 +96,21 @@ defmodule PictureRail.Settings.Sections do
         type: :toggle,
         default: false,
         help: "No black bars: photos fill the screen and their edges are cut off"
+      },
+      %Field{
+        key: "blur",
+        label: "Blurred edges",
+        type: :toggle,
+        default: false,
+        help:
+          "No black bars: photos are enlarged a little, and a blurred copy fills the rest. Zoom to fill goes before it"
+      },
+      %Field{
+        key: "smart_crop",
+        label: "Smart crop",
+        type: :toggle,
+        default: true,
+        help: "When edges are cut off, keep the part with the most to see, not the middle"
       }
     ]
   end
@@ -163,7 +178,7 @@ defmodule PictureRail.Settings.Sections do
   def defaults(name), do: Map.new(fields(name), &{atom_key(&1.key), &1.default})
 
   @atom_keys Map.new(
-               ~w(brightness auto_brightness interval_ms fade_ms fitting_only zoom window include_live_photos timeout_ms long_press_ms pause_ms)a,
+               ~w(brightness auto_brightness interval_ms fade_ms fitting_only zoom blur smart_crop window include_live_photos timeout_ms long_press_ms pause_ms)a,
                &{Atom.to_string(&1), &1}
              )
 

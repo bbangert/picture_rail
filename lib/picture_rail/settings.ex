@@ -97,7 +97,9 @@ defmodule PictureRail.Settings do
             interval_ms: pos_integer(),
             fade_ms: non_neg_integer(),
             fitting_only: boolean(),
-            zoom: boolean()
+            zoom: boolean(),
+            blur: boolean(),
+            smart_crop: boolean()
           },
           cache: %{window: pos_integer(), include_live_photos: boolean()},
           panel: %{timeout_ms: pos_integer(), long_press_ms: pos_integer()},

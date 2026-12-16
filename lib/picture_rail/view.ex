@@ -39,6 +39,7 @@ defmodule PictureRail.View do
   require Logger
 
   alias PictureRail.App
+  alias PictureRail.PhotoLayout
   alias PictureRail.View.{Config, Panel, SetupPage, Status}
 
   # how far a held finger may drift and still count as a long press
@@ -129,7 +130,7 @@ defmodule PictureRail.View do
     # would paint them for nothing. They fade back in on close.
     panel_up? = panel_up?(state, panel)
     overlay = overlay(state, orientation, panel, panel_up?)
-    previous = if panel_up?, do: [], else: previous_photo(slideshow)
+    previous = if panel_up?, do: [], else: previous_photo(state, orientation, slideshow)
 
     el(
       [
@@ -142,7 +143,7 @@ defmodule PictureRail.View do
       ] ++ rotation_attrs(state.size, orientation) ++ previous ++ overlay,
       if(panel_up?,
         do: el([width(fill()), height(fill()), Background.color(color(:black))], none()),
-        else: photo_layer(state, panel, slideshow)
+        else: photo_layer(state, orientation, panel, slideshow)
       )
     )
   end
@@ -159,16 +160,49 @@ defmodule PictureRail.View do
 
   defp overlay(_state, _orientation, _panel, false), do: []
 
-  defp previous_photo(%{previous: %{path: path}} = slideshow),
-    do: [photo_image(path, slideshow)]
+  defp previous_photo(state, orientation, %{previous: %{path: _} = photo, mode: mode}),
+    do: photo_attrs(photo, screen(state, orientation), mode)
 
-  defp previous_photo(_slideshow), do: []
+  defp previous_photo(_state, _orientation, _slideshow), do: []
 
-  # Whole, or filling the screen with what sticks out cut off evenly.
-  defp photo_image(path, slideshow) do
-    fit = if slideshow[:zoom?], do: :cover, else: :contain
-    Background.image({:path, path}, fit: fit)
+  # The UI's size; `nil` until a desktop window has one.
+  defp screen(%{size: nil}, _orientation), do: nil
+  defp screen(%{size: size}, orientation), do: ui_size(size, orientation)
+
+  @doc false
+  # A photo as the attributes of an element that fills the screen: whole, or
+  # laid out by `PhotoLayout` (what sticks out is off the screen) in front of
+  # its backdrop, if it has one.
+  @spec photo_attrs(map(), {pos_integer(), pos_integer()} | nil, PhotoLayout.mode()) :: [term()]
+  def photo_attrs(photo, screen, mode) do
+    case PhotoLayout.layout(photo, screen, mode) do
+      nil ->
+        fit = if mode == :zoom, do: :cover, else: :contain
+        [Background.image({:path, photo.path}, fit: fit)]
+
+      at ->
+        backdrop(photo, mode) ++
+          [
+            Nearby.behind_content(
+              el(
+                [
+                  width(px(at.width)),
+                  height(px(at.height)),
+                  align_left(),
+                  align_top(),
+                  Transform.move_x(at.x),
+                  Transform.move_y(at.y),
+                  Background.image({:path, photo.path}, fit: :cover)
+                ],
+                none()
+              )
+            )
+          ]
+    end
   end
+
+  defp backdrop(%{backdrop: path}, :blur), do: [Background.image({:path, path}, fit: :cover)]
+  defp backdrop(_photo, _mode), do: []
 
   defp rotation_attrs({w, h}, %{rotation: degrees}) when degrees in [90, 270],
     do: [width(px(h)), height(px(w)), center_x(), center_y(), rotate(degrees)]
@@ -187,11 +221,11 @@ defmodule PictureRail.View do
   # Each photo fades in on its own black, keyed layer (so nothing of the
   # previous photo shows in the letterbox bars). A tap anywhere shows the
   # panel.
-  defp photo_layer(state, panel, slideshow) do
+  defp photo_layer(state, orientation, panel, slideshow) do
     tap = if panel && !state.spike?, do: [Event.on_press(event(panel, :show))], else: []
 
     case slideshow do
-      %{current: %{path: path}, index: index, fade_ms: fade_ms} ->
+      %{current: %{path: _} = photo, index: index, fade_ms: fade_ms, mode: mode} ->
         el(
           [
             key({:photo, index}),
@@ -205,7 +239,8 @@ defmodule PictureRail.View do
             )
           ],
           el(
-            [width(fill()), height(fill()), photo_image(path, slideshow)] ++ tap,
+            [width(fill()), height(fill())] ++
+              photo_attrs(photo, screen(state, orientation), mode) ++ tap,
             none()
           )
         )

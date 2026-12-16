@@ -71,6 +71,7 @@ defmodule PictureRail.App do
         dependencies: [:settings, :panel, :orientation],
         callbacks: %{
           next_photo: &PictureRail.PhotoSource.next/1,
+          look: &PictureRail.PhotoLook.look/2,
           screen_size: fn -> PictureRail.Hardware.impl().screen_size() end
         }
       ),

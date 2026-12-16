@@ -248,7 +248,9 @@ defmodule PictureRail.Web.RouterTest do
              "interval_ms" => 12_000,
              "fade_ms" => 750,
              "fitting_only" => false,
-             "zoom" => false
+             "zoom" => false,
+             "blur" => false,
+             "smart_crop" => true
            }
   end
 

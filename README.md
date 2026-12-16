@@ -25,7 +25,7 @@ GPU), [Solve](https://hex.pm/packages/solve) for state, and
 | Target | Device | Nerves system |
 |---|---|---|
 | `frame156` | Pastigio FRAME156 (Rockchip PX30, 1920x1080 touch) | [nerves_system_rk3326_frame156](https://github.com/bbangert/nerves_system_rk3326_frame156) |
-| `pf1007l` | AEEZO PF1007L (Allwinner A33, 800x1280 touch) | [nerves_system_pf1007l](https://github.com/bbangert/nerves_pf1007l_pictureframe/tree/claude/picture-rail/nerves_system_pf1007l) |
+| `pf1007l` | AEEZO PF1007L (Allwinner A33, 800x1280 touch) | [nerves_system_pf1007l](https://github.com/bbangert/nerves_pf1007l_pictureframe/tree/main/nerves_system_pf1007l) |
 | host | your laptop (a window, for development) | - |
 
 ### Adding another touch display
@@ -229,7 +229,8 @@ file is logged and the previous settings stay in use.
     "token": "..."
   },
   "screen": {"brightness": 80, "auto_brightness": true},
-  "slideshow": {"interval_ms": 6000, "fade_ms": 1500, "fitting_only": false, "zoom": false},
+  "slideshow": {"interval_ms": 6000, "fade_ms": 1500, "fitting_only": false, "zoom": false,
+                "blur": false, "smart_crop": true},
   "cache": {"window": 25, "include_live_photos": true},
   "panel": {"timeout_ms": 30000, "long_press_ms": 500},
   "live_photo": {"pause_ms": 3000}
@@ -270,10 +271,22 @@ panoramas; stand the frame upright and it's the other way round. If none
 of the photos fits, it shows them all.
 
 With `slideshow.zoom` ("Zoom to fill") there are no bars at all: each
-photo fills the screen, and what sticks out is cut off evenly on both
-sides. On its own that cuts a lot off a portrait photo on a landscape
+photo fills the screen, and what sticks out is cut off. On its own that cuts a lot off a portrait photo on a landscape
 screen (over half of it). With both settings on, a photo loses at most
 30%, and usual ones much less.
+
+`slideshow.blur` ("Blurred edges") is the way between: a photo is enlarged
+until it fills the screen or has lost a fifth, and what's left of the
+screen shows a dark, blurred copy of it. On a 16:10 screen the usual
+shapes (4:3, 3:2, 16:9) fill it; squares and photos of the other
+orientation get blurred edges. With `slideshow.zoom` on as well, photos
+fill the screen.
+
+With `slideshow.smart_crop` ("Smart crop", on unless you turn it off),
+what's cut off isn't simply the same on both sides: the frame keeps the
+part of the photo with the most to see. It goes by fine detail, skin
+colours and strong colours in a small copy, all on the frame. It doesn't
+recognise faces, so a busy background can still win.
 
 ### Adding a photo source
 

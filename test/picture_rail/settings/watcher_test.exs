@@ -240,7 +240,9 @@ defmodule PictureRail.Settings.WatcherTest do
                interval_ms: 9_000,
                fade_ms: 1_500,
                fitting_only: false,
-               zoom: false
+               zoom: false,
+               blur: false,
+               smart_crop: true
              }
     end
 

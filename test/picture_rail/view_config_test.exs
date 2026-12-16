@@ -2,6 +2,7 @@ defmodule PictureRail.View.ConfigTest do
   use ExUnit.Case, async: true
 
   alias PictureRail.HA.Picture
+  alias PictureRail.PhotoLook
   alias PictureRail.View.Config
 
   test "FRAME156 gets DRM output, OpenGL and touch input" do
@@ -25,7 +26,8 @@ defmodule PictureRail.View.ConfigTest do
              PictureRail.Paths.photo_cache_dir(),
              PictureRail.Paths.icloud_cache_dir(),
              PictureRail.Paths.uploads_dir(),
-             Picture.dir()
+             Picture.dir(),
+             PhotoLook.dir()
            ]
 
     # where each source's process keeps its photos

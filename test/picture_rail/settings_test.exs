@@ -37,7 +37,9 @@ defmodule PictureRail.SettingsTest do
              interval_ms: 10_000,
              fade_ms: 1_500,
              fitting_only: false,
-             zoom: false
+             zoom: false,
+             blur: false,
+             smart_crop: true
            }
 
     assert settings.cache == %{window: 40, include_live_photos: false}
@@ -93,7 +95,9 @@ defmodule PictureRail.SettingsTest do
              "interval_ms" => 10_000,
              "fade_ms" => 1_500,
              "fitting_only" => false,
-             "zoom" => false
+             "zoom" => false,
+             "blur" => false,
+             "smart_crop" => true
            }
 
     assert Settings.values(Settings.defaults(), "photo_source") == nil

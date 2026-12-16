@@ -58,11 +58,21 @@ defmodule PictureRail.BrightnessTest do
       log =
         capture_log(fn ->
           opts = put_in(ctx.opts, [:hardware, :path], Path.join(dir, "none"))
-          start_supervised!({Brightness, opts})
-          Process.sleep(50)
+          pid = start_supervised!({Brightness, opts})
+          await_failed(pid)
+          # time for more tries, which say nothing
+          Process.sleep(20)
         end)
 
       assert length(String.split(log, "can't set the backlight")) == 2
+    end
+
+    defp await_failed(pid, tries \\ 1_000) do
+      unless :sys.get_state(pid).written == :failed do
+        if tries == 0, do: flunk("it never tried the backlight")
+        Process.sleep(5)
+        await_failed(pid, tries - 1)
+      end
     end
 
     defp await(dir, value, tries \\ 1_000) do

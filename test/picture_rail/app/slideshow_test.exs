@@ -106,11 +106,59 @@ defmodule PictureRail.App.SlideshowTest do
     assert %{current: %{id: "p1"}, previous: nil, index: 1} = Slideshow.expose(state, @deps, nil)
   end
 
-  test "says whether photos fill the screen" do
-    state = init()
-    refute Slideshow.expose(state, @deps, nil).zoom?
-    zoom = put_in(@deps, [:settings, :settings, :slideshow, :zoom], true)
-    assert Slideshow.expose(state, zoom, nil).zoom?
+  describe "cutting photos off" do
+    defp with_slideshow(settings),
+      do: update_in(@deps.settings.settings.slideshow, &Map.merge(&1, settings))
+
+    # What a photo was looked at for, when it's shown with these settings.
+    defp looked_for(settings) do
+      test = self()
+
+      look = fn photo, wanted ->
+        send(test, {:look, photo.id, wanted})
+        Map.new(wanted, &{&1, :found})
+      end
+
+      deps = with_slideshow(settings)
+      state = Slideshow.tick(init(), deps, Map.put(photos([entry(1)]), :look, look))
+      %{current: photo, mode: mode} = Slideshow.expose(state, deps, nil)
+      {mode, photo |> Map.take([:focus, :backdrop]) |> Map.keys() |> Enum.sort()}
+    end
+
+    test "whole photos aren't looked at" do
+      assert looked_for(%{}) == {:whole, []}
+      assert looked_for(%{smart_crop: true}) == {:whole, []}
+      refute_received {:look, _, _}
+    end
+
+    test "zoomed ones are looked at for their focus, with smart_crop" do
+      assert looked_for(%{zoom: true, smart_crop: true}) == {:zoom, [:focus]}
+      assert_received {:look, "p1", [:focus]}
+      assert looked_for(%{zoom: true, smart_crop: false}) == {:zoom, []}
+      refute_received {:look, _, _}
+    end
+
+    test "blurred edges need a backdrop too; zoom goes before them" do
+      assert looked_for(%{blur: true, smart_crop: true}) == {:blur, [:backdrop, :focus]}
+      assert looked_for(%{blur: true, smart_crop: false}) == {:blur, [:backdrop]}
+      assert looked_for(%{blur: true, zoom: true, smart_crop: true}) == {:zoom, [:focus]}
+    end
+
+    test "a photo that's still on screen isn't looked at again" do
+      deps = with_slideshow(%{zoom: true, smart_crop: true})
+      test = self()
+
+      look = fn _photo, _wanted ->
+        send(test, :look)
+        %{}
+      end
+
+      callbacks = Map.put(photos([entry(1), entry(1)]), :look, look)
+
+      init() |> Slideshow.tick(deps, callbacks) |> Slideshow.tick(deps, callbacks)
+      assert_received :look
+      refute_received :look
+    end
   end
 
   # -- Only photos that fit --
