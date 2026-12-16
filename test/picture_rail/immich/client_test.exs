@@ -40,6 +40,79 @@ defmodule PictureRail.Immich.ClientTest do
     refute inspect(client) =~ "secret"
   end
 
+  describe "a redirect" do
+    # The key each request came with, by URL. `to` is where the server sends
+    # the first one on to.
+    defp redirected(stub, from, to) do
+      test = self()
+
+      stub(stub, fn conn ->
+        url = Plug.Conn.request_url(conn)
+        send(test, {:request, url, Plug.Conn.get_req_header(conn, "x-api-key")})
+
+        case to do
+          %{^url => next} ->
+            conn |> Plug.Conn.put_resp_header("location", next) |> Plug.Conn.send_resp(308, "")
+
+          _ ->
+            Req.Test.json(conn, %{"res" => "pong"})
+        end
+      end)
+
+      settings = %Settings.Immich{url: from, api_key: "secret-key"}
+      Client.ping(Client.new(settings, plug: {Req.Test, stub}))
+    end
+
+    @ping "/api/server/ping"
+
+    test "to another server goes without the key", %{stub: stub} do
+      for other <- [
+            "https://other.example.com/",
+            "http://photos.example.com/",
+            "https://photos.example.com:8443/"
+          ] do
+        from = "https://photos.example.com"
+        assert redirected(stub, from, %{(from <> @ping) => other}) == :ok
+        assert_received {:request, _, ["secret-key"]}
+        assert_received {:request, ^other, []}
+      end
+    end
+
+    test "on the same server, or from its http to its https, takes it along", %{stub: stub} do
+      from = "http://photos.example.com:2283"
+
+      for same <- [from <> "/elsewhere", "https://photos.example.com/ping"] do
+        assert redirected(stub, from, %{(from <> @ping) => same}) == :ok
+        assert_received {:request, _, ["secret-key"]}
+        assert_received {:request, ^same, ["secret-key"]}
+      end
+    end
+
+    test "away and back again doesn't give the key back", %{stub: stub} do
+      {from, away} = {"https://photos.example.com", "https://other.example.com/"}
+      back = from <> "/back"
+      assert redirected(stub, from, %{(from <> @ping) => away, away => back}) == :ok
+      assert_received {:request, ^back, []}
+    end
+  end
+
+  test "what isn't an id is left out: it would name a file", %{stub: stub, client: client} do
+    items = for id <- ["a-1", "../../etc/x", "a/b", "a.b", "", "a\n"], do: item(id)
+    stub(stub, &Req.Test.json(&1, %{"assets" => %{"items" => items}}))
+    assert {:ok, [%Asset{id: "a-1"}]} = Client.list_album_images(client, ["a"], {3, 2, 0})
+  end
+
+  test "a photo doesn't keep the answer it came in", %{stub: stub, client: client} do
+    checksum = String.duplicate("c", 80)
+    items = [item("a", %{"checksum" => checksum, "more" => String.duplicate("x", 10_000)})]
+    stub(stub, &Req.Test.json(&1, %{"assets" => %{"items" => items}}))
+
+    assert {:ok, [%Asset{checksum: ^checksum} = asset]} =
+             Client.list_album_images(client, ["a"], {3, 2, 0})
+
+    assert :binary.referenced_byte_size(asset.checksum) == 80
+  end
+
   test "a server that answers the ping with something else isn't Immich", %{
     stub: stub,
     client: client
