@@ -136,12 +136,10 @@ defmodule PictureRail.PhotoLookTest do
     [{type, data} | chunks(rest)]
   end
 
-  test "keeps the last few backdrops only", %{tmp_dir: dir} do
+  test "each backdrop is a file of its own", %{tmp_dir: dir} do
     opts = opts(dir)
-    paths = for _ <- 1..7, do: PhotoLook.look(photo(4, 3), [:backdrop], opts).backdrop
-    assert Enum.uniq(paths) == paths
-    assert length(File.ls!(opts[:dir])) == 5
-    assert File.exists?(List.last(paths))
+    paths = for _ <- 1..3, do: PhotoLook.look(photo(4, 3), [:backdrop], opts).backdrop
+    assert Enum.uniq(paths) == paths and Enum.all?(paths, &File.exists?/1)
   end
 
   test "a photo it can't look at has nothing to go by", %{tmp_dir: dir} do

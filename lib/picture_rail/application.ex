@@ -10,6 +10,7 @@ defmodule PictureRail.Application do
   def start(_type, _args) do
     # pictures downloaded for the panel last time aren't on screen any more
     Picture.clear()
+    File.rm_rf(PictureRail.PhotoLook.dir())
 
     children =
       PictureRail.Hardware.impl().children() ++

@@ -255,7 +255,7 @@ defmodule PictureRail.Web.Page do
     <form method="post" action="/settings/<%= h(Form.slug(a.section)) %>">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
     <%!-- what Enter in an input presses: the form's first button --%><button class="default" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
-    <%= if length(a.types) > 1 do %><div class="field"><label for="type">Source</label>
+    <%= if a.section == :photo_source and length(a.types) > 1 do %><div class="field"><label for="type">Source</label>
     <select id="type" name="type"><%= for {type, label} <- a.types do %><option value="<%= h(type) %>"<%= if type == a.type, do: " selected" %>><%= h(label) %></option><% end %></select>
     <p class="help">Changing it starts that source afresh when you save.</p></div>
     <% else %><input type="hidden" name="type" value="<%= h(a.type) %>"><% end %>
@@ -295,10 +295,10 @@ defmodule PictureRail.Web.Page do
     </form>
     <h1><%= h(count(length(a.photos))) %> on the frame</h1>
     <div class="grid">
-    <%= for photo <- a.photos do %><form class="tile" method="post" action="/photos/<%= h(photo.id) %>/delete">
+    <%= for {photo, n} <- Enum.with_index(a.photos, 1) do %><form class="tile" method="post" action="/photos/<%= h(photo.id) %>/delete">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
-    <img src="/photos/file/<%= h(photo.name) %>" width="<%= h(photo.width) %>" height="<%= h(photo.height) %>" loading="lazy" alt="">
-    <button class="second" type="submit">Remove</button>
+    <img src="/photos/file/<%= h(photo.name) %>" width="<%= h(photo.width) %>" height="<%= h(photo.height) %>" loading="lazy" alt="Photo <%= n %>">
+    <button class="second" type="submit" aria-label="Remove photo <%= n %>">Remove</button>
     </form>
     <% end %></div>
     <script src="/assets/upload.js"></script>

@@ -30,7 +30,7 @@ defmodule PictureRail.Uploads.SourceTest do
         _ <- 1..count,
         do:
           (
-            {:ok, photo} = Source.next(source, nil)
+            {:ok, photo} = Source.next(source, nil, [])
             photo.id
           )
       )
@@ -50,7 +50,7 @@ defmodule PictureRail.Uploads.SourceTest do
     source = start(ctx)
 
     assert_receive {:stats, %{status: :empty, photos: 0}}
-    assert Source.next(source, nil) == :none
+    assert Source.next(source, nil, []) == :none
     assert Source.stats(source).status == :empty
     assert Source.status_message(:empty) =~ "No photos yet"
     assert Source.status_message(:online) == nil
@@ -63,7 +63,7 @@ defmodule PictureRail.Uploads.SourceTest do
 
     assert_receive {:stats, %{status: :online, photos: 4, ready: 4, downloading?: false}}
 
-    assert {:ok, first} = Source.next(source, nil)
+    assert {:ok, first} = Source.next(source, nil, [])
     assert %{width: 1920, height: 1080, clip: nil} = first
     assert first.path == Enum.find(photos, &(&1.id == first.id)).path
 
@@ -85,7 +85,7 @@ defmodule PictureRail.Uploads.SourceTest do
     new = add(ctx, "new")
     GenServer.cast(source, :changed)
     assert_receive {:stats, %{photos: 4}}
-    assert {:ok, %{id: id}} = Source.next(source, nil)
+    assert {:ok, %{id: id}} = Source.next(source, nil, [])
     assert id == new.id
 
     for photo <- Uploads.list(ctx.dir), photo.id != new.id, do: Uploads.delete(ctx.dir, photo.id)
@@ -96,7 +96,7 @@ defmodule PictureRail.Uploads.SourceTest do
     Uploads.delete(ctx.dir, new.id)
     GenServer.cast(source, :changed)
     assert_receive {:stats, %{status: :empty, photos: 0}}
-    assert Source.next(source, nil) == :none
+    assert Source.next(source, nil, []) == :none
   end
 
   test "only photos that fit, when there are any", ctx do
@@ -107,7 +107,7 @@ defmodule PictureRail.Uploads.SourceTest do
 
     take = fn count, screen ->
       for _ <- 1..count do
-        {:ok, %{id: id}} = Source.next(source, screen)
+        {:ok, %{id: id}} = Source.next(source, screen, [])
         id
       end
     end
@@ -147,6 +147,6 @@ defmodule PictureRail.Uploads.SourceTest do
     add(ctx, "new")
     assert Source.changed(registry) == :ok
     assert_receive {:stats, %{status: :online, photos: 1}}
-    assert {:ok, _photo} = PhotoSource.next(nil, registry)
+    assert {:ok, _photo} = PhotoSource.next(nil, [], registry)
   end
 end

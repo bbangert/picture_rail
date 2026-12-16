@@ -70,8 +70,10 @@ defmodule PictureRail.App do
         module: PictureRail.App.Slideshow,
         dependencies: [:settings, :panel, :orientation],
         callbacks: %{
-          next_photo: &PictureRail.PhotoSource.next/1,
+          next_photo: &PictureRail.PhotoSource.next/2,
+          run: &run_task/1,
           look: &PictureRail.PhotoLook.look/2,
+          discard: &File.rm/1,
           screen_size: fn -> PictureRail.Hardware.impl().screen_size() end
         }
       ),

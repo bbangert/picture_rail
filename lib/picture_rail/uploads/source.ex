@@ -55,7 +55,7 @@ defmodule PictureRail.Uploads.Source do
   def child_spec(opts), do: %{id: __MODULE__, start: {__MODULE__, :start_link, [opts]}}
 
   @impl PictureRail.PhotoSource
-  def next(server, screen), do: GenServer.call(server, {:next, screen})
+  def next(server, screen, _showing), do: GenServer.call(server, {:next, screen})
 
   @impl PictureRail.PhotoSource
   def stats(server), do: GenServer.call(server, :stats)

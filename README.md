@@ -320,7 +320,7 @@ behind it, `PictureRail.Uploads.Source` the one with nothing to set up, and
   albums) and `check/1` tests a connection. Both may be slow: they run in a
   task.
 - `child_spec/1` starts its process, which fetches and caches photos;
-  `next/1` and `stats/1` answer the slideshow and the UI without waiting
+  `next/3` and `stats/1` answer the slideshow and the UI without waiting
   on the network.
 
 Then list it, with the sources you keep:

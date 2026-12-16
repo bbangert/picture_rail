@@ -417,6 +417,15 @@ defmodule PictureRail.Web.RouterTest do
     assert saved(ctx)["photo_source"] == %{"type" => "icloud", "links" => [two, three]}
   end
 
+  test "only the photo source's form has the source to choose", ctx do
+    conn = paired(ctx)
+    picker = ~s{<select id="type"}
+    assert request(ctx, :get, "/settings/photo_source", nil, conn).resp_body =~ picker
+
+    for slug <- ~w(home_assistant display),
+        do: refute(request(ctx, :get, "/settings/#{slug}", nil, conn).resp_body =~ picker)
+  end
+
   test "unknown pages", ctx do
     conn = paired(ctx)
     assert request(ctx, :get, "/settings/wifi", nil, conn).status == 404

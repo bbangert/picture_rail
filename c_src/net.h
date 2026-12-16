@@ -125,8 +125,11 @@ static unsigned char *read_file(const char *path, size_t bytes, const char *why)
 enum { MAX_SIDE = 1024 };
 
 // A picture of `w` x `h` pixels of four bytes: red, green, blue and one
-// that's ignored.
+// that's ignored. The file is deleted once it's read: whoever wrote it may
+// have been stopped since.
 static unsigned char *read_picture(const char *path, int w, int h) {
   if (w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE) die("bad image size");
-  return read_file(path, (size_t)w * h * 4, "can't read the image");
+  unsigned char *rgba = read_file(path, (size_t)w * h * 4, "can't read the image");
+  unlink(path);
+  return rgba;
 }

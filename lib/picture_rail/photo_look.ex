@@ -9,7 +9,7 @@ defmodule PictureRail.PhotoLook do
       frame can be turned.
     * `:backdrop` - a tiny, blurred and darkened copy as a PNG file, which
       fills the screen behind a photo that doesn't. The renderer smooths it
-      further as it stretches it.
+      further as it stretches it. Whoever asked for it deletes it.
 
   They come from small copies of the photo, drawn by Emerge's off-screen
   renderer. On the PF1007L a backdrop takes about a quarter of a second, and
@@ -32,7 +32,6 @@ defmodule PictureRail.PhotoLook do
   # the most the longer side can be.
   @focus_size 256
   @focus_longest 1024
-  @keep 5
   @darken 0.5
   # A saved focus takes about a kilobyte.
   @saved 2_000
@@ -237,28 +236,13 @@ defmodule PictureRail.PhotoLook do
     end)
   end
 
-  # A new file each time, as Emerge keeps decoded images by path. The
-  # photo fading out still needs its own, so a few stay.
+  # A new file each time, as Emerge keeps decoded images by path.
   defp write(rows, dir) do
     File.mkdir_p!(dir)
     name = "#{System.os_time(:millisecond)}-#{System.unique_integer([:positive])}.png"
     path = Path.join(dir, name)
     File.write!(path, png(rows))
-
-    dir
-    |> File.ls!()
-    |> Enum.sort_by(&created/1, :desc)
-    |> Enum.drop(@keep)
-    |> Enum.each(&File.rm(Path.join(dir, &1)))
-
     path
-  end
-
-  defp created(name) do
-    case Integer.parse(name) do
-      {ms, _rest} -> ms
-      :error -> 0
-    end
   end
 
   @doc false

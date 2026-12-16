@@ -186,21 +186,35 @@ defmodule PictureRail.Immich.CacheTest do
     wait_ready(3)
     assert jpgs(dir) == 4
 
-    # The slideshow asks for the next one, and another is fetched, while the
-    # first is still on screen; its file is kept for a few more.
-    {:ok, second} = Cache.next(cache)
-    assert second.asset != first.asset
-
-    for _ <- 3..4 do
+    # The slideshow asks for others, and more are fetched, while the first
+    # is still on screen.
+    for _ <- 1..4 do
+      {:ok, _} = Cache.next(cache, nil, [first.path])
       wait_ready(3)
-      {:ok, _} = Cache.next(cache)
       assert File.exists?(first.path)
+      # with the last one it had, those before are gone
+      assert jpgs(dir) <= 6
     end
 
-    wait_ready(3)
-    {:ok, _fifth} = Cache.next(cache)
+    {:ok, _} = Cache.next(cache)
     refute File.exists?(first.path)
-    assert File.exists?(second.path)
+  end
+
+  test "a photo on screen outlives a restart of the cache", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..12, &asset/1))
+    {_pid, cache} = start_cache(agent, dir)
+    wait_ready(3)
+    {:ok, shown} = Cache.next(cache)
+    {:ok, _ready} = Cache.next(cache, nil, [shown.path])
+    stop_supervised!(cache)
+
+    {_pid, cache} = start_cache(agent, dir)
+    assert poll(fn -> Cache.stats(cache).status == :online end)
+    assert File.exists?(shown.path)
+    {:ok, _} = Cache.next(cache, nil, [shown.path])
+    assert File.exists?(shown.path)
+    {:ok, _} = Cache.next(cache)
+    refute File.exists?(shown.path)
   end
 
   test "next and stats answer while Immich hangs", %{tmp_dir: dir} do
@@ -682,12 +696,14 @@ defmodule PictureRail.Immich.CacheTest do
     wait_ready(4)
 
     {:ok, shown} = Cache.next(cache, @landscape)
-    {:ok, ready} = Cache.next(cache, @landscape)
+    {:ok, ready} = Cache.next(cache, @landscape, [shown.path])
     assert [shown.asset.id, ready.asset.id] |> Enum.sort() == ~w(p1 p2)
 
     # the one made ready doesn't fit now, and isn't shown
-    Cache.next(cache, @portrait)
-    assert next_id(cache, @portrait) in ~w(p3 p4)
+    Cache.next(cache, @portrait, [shown.path])
+    await_ready(cache)
+    assert {:ok, %{asset: %{id: id}}} = Cache.next(cache, @portrait, [shown.path])
+    assert id in ~w(p3 p4)
     assert File.exists?(shown.path)
   end
 

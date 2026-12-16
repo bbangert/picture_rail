@@ -4,7 +4,7 @@ defmodule PictureRail.Immich.Cache do
 
   It indexes every photo in the selected albums, shuffles them once per
   pass, and keeps the next `cache.window` (default 25) downloaded in the
-  photo cache directory, one download at a time. `next/2` hands out the
+  photo cache directory, one download at a time. `next/3` hands out the
   next downloaded photo without ever waiting on the network.
 
   A pass shows every photo once before any comes round again. The photos
@@ -22,16 +22,15 @@ defmodule PictureRail.Immich.Cache do
   instead, so the slideshow keeps cycling what it has.
 
   The slideshow asks for a photo while the one before it is on screen, and
-  may ask again without having shown it, when the frame is turned. So the
-  last `@recent` photos handed out keep their files, whatever becomes of
-  them here: one of them is on screen, and the renderer can need its file
-  again.
+  may ask again without having shown it, when the frame is turned. So it says
+  which photos are on screen each time. Those keep their files, whatever
+  becomes of them here, as the renderer can need them again.
 
-  `next/2` can ask for photos that fit the screen only
+  `next/3` can ask for photos that fit the screen only
   (`PictureRail.PhotoFit`). The window then fills with those, as if the
   albums had no others; when none of their photos fits, it carries on with
   all of them. When the frame is turned, photos that no longer fit make way
-  for ones that do, and haven't been seen. Until those arrive `next/2`
+  for ones that do, and haven't been seen. Until those arrive `next/3`
   answers `:none`, and the photo on screen stays; offline with none on disk,
   the others are shown after all.
 
@@ -44,7 +43,7 @@ defmodule PictureRail.Immich.Cache do
   directory is removed.
 
   Every Immich request (connecting, listing albums and photos, downloads)
-  runs in a task, so the process only ever does in-memory work and `next/2`
+  runs in a task, so the process only ever does in-memory work and `next/3`
   and `stats/1` answer at once even while Immich hangs. One request and
   one download run at a time. Each carries the configuration generation it
   was started under: a result from before a settings change is dropped
@@ -88,10 +87,6 @@ defmodule PictureRail.Immich.Cache do
     label: "Immich"
   ]
 
-  # The photo made ready, the one on screen, and two that were made ready
-  # but not shown.
-  @recent 4
-
   # -- API --
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -130,11 +125,11 @@ defmodule PictureRail.Immich.Cache do
 
   defp tasks_name(name) when is_atom(name), do: Module.concat(name, Tasks)
 
-  @doc "`next/2` as a photo source answers it (`t:PictureRail.PhotoSource.photo/0`)."
-  @spec next_photo(GenServer.server(), PhotoFit.screen()) ::
+  @doc "`next/3` as a photo source answers it (`t:PictureRail.PhotoSource.photo/0`)."
+  @spec next_photo(GenServer.server(), PhotoFit.screen(), [Path.t()]) ::
           {:ok, PictureRail.PhotoSource.photo()} | :none
-  def next_photo(server, screen) do
-    case next(server, screen) do
+  def next_photo(server, screen, showing) do
+    case next(server, screen, showing) do
       {:ok, %{asset: asset, path: path, clip: clip}} ->
         {:ok, %{id: asset.id, path: path, width: asset.width, height: asset.height, clip: clip}}
 
@@ -147,10 +142,12 @@ defmodule PictureRail.Immich.Cache do
   The next photo to show: `{:ok, entry}`, or `:none` while nothing is
   downloaded yet. Never waits on the network (requests run in tasks).
   With a `screen`, one that fits it, as far as there are any; `:none` while
-  the first of those is on its way.
+  the first of those is on its way. The photos handed out before lose their
+  files, but for those in `showing` (their paths).
   """
-  @spec next(GenServer.server(), PhotoFit.screen()) :: {:ok, entry()} | :none
-  def next(server \\ __MODULE__, screen \\ nil), do: GenServer.call(server, {:next, screen})
+  @spec next(GenServer.server(), PhotoFit.screen(), [Path.t()]) :: {:ok, entry()} | :none
+  def next(server \\ __MODULE__, screen \\ nil, showing \\ []),
+    do: GenServer.call(server, {:next, screen, showing})
 
   @doc "Status and counts, for the UI and the IEx shell."
   @spec stats(GenServer.server()) :: map()
@@ -191,8 +188,8 @@ defmodule PictureRail.Immich.Cache do
       # photos have to fit this (nil: any will do)
       screen: nil,
       current: nil,
-      # the last ones handed out, `current` first: their files stay
-      recent: [],
+      # handed out and maybe in use, `current` too: their files stay
+      kept: [],
       download: nil,
       # the Immich request in flight: {task ref, kind, generation}
       op: nil,
@@ -217,17 +214,18 @@ defmodule PictureRail.Immich.Cache do
   end
 
   @impl GenServer
-  def handle_call({:next, screen}, _from, state) do
-    state = set_screen(state, screen)
+  def handle_call({:next, screen, showing}, _from, state) do
+    state = state |> release(showing) |> set_screen(screen)
 
     case next_ready(state) do
       {entry, rest} ->
-        state = retire(state.current, %{state | ready: rest, current: entry})
-        state = state |> handed_out(entry) |> write_manifest() |> maybe_download()
+        kept = [entry | Enum.reject(state.kept, &(&1.path == entry.path))]
+        state = retire(state.current, %{state | ready: rest, current: entry, kept: kept})
+        state = state |> write_manifest() |> maybe_download()
         {:reply, {:ok, entry}, state}
 
       nil ->
-        again(state)
+        {:reply, maybe_current(state), state}
     end
   end
 
@@ -604,14 +602,17 @@ defmodule PictureRail.Immich.Cache do
     if removed? or can_refill?(again), do: state, else: again
   end
 
-  defp handed_out(state, entry) do
-    {recent, done} = Enum.split([entry | state.recent], @recent)
-    delete_unused(%{state | recent: recent}, done)
+  # What's neither on screen nor handed out last isn't needed any more.
+  defp release(state, showing) do
+    {kept, done} =
+      Enum.split_with(state.kept, &(&1.path in showing or &1 == state.current))
+
+    delete_unused(%{state | kept: kept}, done)
   end
 
   # Delete the files of these entries, but for those still in use.
   defp delete_unused(state, entries) do
-    used = MapSet.new(state.recent ++ :queue.to_list(state.ready), & &1.path)
+    used = MapSet.new(state.kept ++ :queue.to_list(state.ready), & &1.path)
 
     # downloaded again: its file may be there before its entry
     used =
@@ -626,14 +627,11 @@ defmodule PictureRail.Immich.Cache do
 
   # With nothing else to hand out, the last one again; or none, if it doesn't
   # fit and one that does is on its way.
-  defp again(%{current: nil} = state), do: {:reply, :none, state}
+  defp maybe_current(%{current: nil}), do: :none
 
-  defp again(%{current: entry} = state) do
+  defp maybe_current(%{current: entry} = state) do
     wanted? = wanted(state)
-
-    if wanted?.(entry.asset) or not coming?(state, wanted?),
-      do: {:reply, {:ok, entry}, handed_out(state, entry)},
-      else: {:reply, :none, state}
+    if wanted?.(entry.asset) or not coming?(state, wanted?), do: {:ok, entry}, else: :none
   end
 
   # New photos can come in when online and some photo isn't on disk yet.
@@ -871,7 +869,14 @@ defmodule PictureRail.Immich.Cache do
 
   defp write_manifest(state) do
     entries = :queue.to_list(state.ready) ++ List.wrap(state.current)
-    json = Jason.encode!(%{version: 1, entries: Enum.map(entries, &entry_to_json/1)})
+
+    json =
+      Jason.encode!(%{
+        version: 1,
+        entries: Enum.map(entries, &entry_to_json/1),
+        kept: Enum.map(state.kept, &entry_to_json/1)
+      })
+
     tmp = manifest_path(state) <> ".part"
 
     with :ok <- File.write(tmp, json), do: File.rename(tmp, manifest_path(state))
@@ -883,17 +888,27 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # Rebuild the window from the manifest, keeping only intact files, and
-  # remove everything else in the directory.
+  # remove everything else in the directory. If it was only this process that
+  # restarted, a kept photo can still be on screen.
   defp restore_manifest(state) do
-    entries =
+    manifest =
       with {:ok, json} <- File.read(manifest_path(state)),
-           {:ok, %{"entries" => entries}} <- Jason.decode(json) do
-        entries |> Enum.map(&entry_from_json(state, &1)) |> Enum.filter(&intact?/1)
+           {:ok, %{"entries" => _} = manifest} <- Jason.decode(json) do
+        manifest
       else
-        _ -> []
+        _ -> %{}
       end
 
-    keep = MapSet.new(["manifest.json", "seen.log" | Enum.flat_map(entries, &entry_files/1)])
+    [entries, kept] =
+      for key <- ["entries", "kept"] do
+        manifest
+        |> Map.get(key, [])
+        |> Enum.map(&entry_from_json(state, &1))
+        |> Enum.filter(&intact?/1)
+      end
+
+    files = Enum.flat_map(entries ++ kept, &entry_files/1)
+    keep = MapSet.new(["manifest.json", "seen.log" | files])
 
     for file <- File.ls!(state.dir),
         not MapSet.member?(keep, file),
@@ -902,7 +917,8 @@ defmodule PictureRail.Immich.Cache do
     if entries != [],
       do: Logger.info("#{state.opts.label} cache: #{length(entries)} photos on disk")
 
-    %{state | ready: :queue.from_list(entries), seen: read_seen(state)} |> write_manifest()
+    %{state | ready: :queue.from_list(entries), kept: kept, seen: read_seen(state)}
+    |> write_manifest()
   end
 
   defp entry_files(entry),

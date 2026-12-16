@@ -30,7 +30,7 @@ defmodule PictureRail.PhotoSourceTest do
       }
 
     @impl PhotoSource
-    def next(server, _screen),
+    def next(server, _screen, _showing),
       do:
         {:ok, %{id: Agent.get(server, & &1["photo"]), path: "/p", width: 1, height: 1, clip: nil}}
 
@@ -48,7 +48,7 @@ defmodule PictureRail.PhotoSourceTest do
     defdelegate choices(key, config), to: FakeSource
     defdelegate check(config), to: FakeSource
     defdelegate child_spec(opts), to: FakeSource
-    defdelegate next(server, screen), to: FakeSource
+    defdelegate next(server, screen, showing), to: FakeSource
     defdelegate stats(server), to: FakeSource
 
     def type, do: "other"
@@ -80,14 +80,14 @@ defmodule PictureRail.PhotoSourceTest do
 
   test "nothing configured: no photo, unconfigured stats", %{registry: registry} do
     assert PhotoSource.active(registry) == nil
-    assert PhotoSource.next(nil, registry) == :none
+    assert PhotoSource.next(nil, [], registry) == :none
     assert PhotoSource.stats(registry) == PhotoSource.unconfigured_stats()
   end
 
   test "starts the configured source and dispatches to it", %{set: set, registry: registry} do
     set.(source(FakeSource, "a"))
     assert {pid, FakeSource} = PhotoSource.active(registry)
-    assert {:ok, %{id: "a"}} = PhotoSource.next(nil, registry)
+    assert {:ok, %{id: "a"}} = PhotoSource.next(nil, [], registry)
     assert %{status: :online} = PhotoSource.stats(registry)
 
     # the same type stays running (it follows its settings itself)
@@ -106,11 +106,11 @@ defmodule PictureRail.PhotoSourceTest do
     set.(source(OtherSource, "b"))
     assert_receive {:DOWN, ^ref, :process, ^pid, _}
     assert {_pid, OtherSource} = PhotoSource.active(registry)
-    assert {:ok, %{id: "b"}} = PhotoSource.next(nil, registry)
+    assert {:ok, %{id: "b"}} = PhotoSource.next(nil, [], registry)
 
     set.(Settings.defaults())
     assert PhotoSource.active(registry) == nil
-    assert PhotoSource.next(nil, registry) == :none
+    assert PhotoSource.next(nil, [], registry) == :none
   end
 
   test "a restarted manager takes over the running source", %{

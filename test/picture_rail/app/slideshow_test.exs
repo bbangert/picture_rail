@@ -14,13 +14,16 @@ defmodule PictureRail.App.SlideshowTest do
   # Callbacks that hand out the given photos in turn, then :none. They're
   # ready at once, unless a test sets `lead_ms`.
   defp photos(entries) do
+    test = self()
     {:ok, agent} = Agent.start_link(fn -> entries end)
 
     %{
       lead_ms: 0,
       exists?: fn _path -> true end,
+      run: &Task.Supervisor.async_nolink(PictureRail.TaskSup, &1),
+      discard: &send(test, {:discard, &1}),
       screen_size: fn -> {800, 1280} end,
-      next_photo: fn _screen ->
+      next_photo: fn _screen, _showing ->
         Agent.get_and_update(agent, fn
           [e | rest] -> {{:ok, e}, rest}
           [] -> {:none, []}
@@ -47,8 +50,8 @@ defmodule PictureRail.App.SlideshowTest do
     end
   end
 
-  defp looked(%{next: %{looking: ref}} = state, deps, callbacks) do
-    assert_receive {:looked, ^ref, _found} = message, 1_000
+  defp looked(%{next: %{looking: %Task{ref: ref}}} = state, deps, callbacks) do
+    assert_receive {^ref, _found} = message, 1_000
     Slideshow.handle_info(message, state, deps, callbacks)
   end
 
@@ -169,17 +172,90 @@ defmodule PictureRail.App.SlideshowTest do
       assert %{id: "p2", focus: :found} = Slideshow.expose(state, deps, nil).current
     end
 
-    test "is shown without it when that takes too long", context do
+    test "is made ready without it when that takes too long, or crashes", context do
       %{deps: deps, callbacks: callbacks, state: state} = context
-      ref = state.next.looking
-      state = Slideshow.tick(ready(state), deps, callbacks)
-      current = Slideshow.expose(state, deps, nil).current
-      assert current.id == "p2" and not Map.has_key?(current, :focus)
+      stuck = Map.put(callbacks, :look, fn _, _ -> Process.sleep(:infinity) end)
+      state = Slideshow.tick(%{state | next: nil}, deps, %{stuck | next_photo: one(3)})
+      pid = state.next.looking.pid
+      monitor = Process.monitor(pid)
 
-      # what comes later is for a photo that's gone
-      assert Slideshow.handle_info({:looked, ref, %{focus: :late}}, state, deps, callbacks) ==
-               state
+      state = Slideshow.tick(ready(state), deps, slow(stuck))
+      assert_receive {:DOWN, ^monitor, _, _, :killed}
+      # first it's exposed, for the renderer to load
+      assert %{current: %{id: "p1"}, next: %{id: "p3"} = next} =
+               Slideshow.expose(state, deps, nil)
+
+      refute Map.has_key?(next, :focus)
+      assert Slideshow.tick(ready(state), deps, callbacks).current.id == "p3"
+
+      crash = %{callbacks | next_photo: one(4), look: fn _, _ -> exit(:shutdown) end}
+      state = Slideshow.tick(%{state | next: nil}, deps, crash)
+      ref = state.next.looking.ref
+      assert_receive {:DOWN, ^ref, _, _, _} = down
+      state = Slideshow.handle_info(down, state, deps, slow(crash))
+      assert %{next: %{id: "p4"}} = Slideshow.expose(state, deps, nil)
     end
+
+    test "is dropped with its look when the photo source changes", context do
+      %{deps: deps, callbacks: callbacks, state: state} = context
+      stuck = %{callbacks | next_photo: one(3), look: fn _, _ -> Process.sleep(:infinity) end}
+      state = Slideshow.tick(%{state | next: nil}, deps, stuck)
+      monitor = Process.monitor(state.next.looking.pid)
+
+      other = put_in(deps.settings.settings[:photo_source], %{"type" => "uploads"})
+      state = Slideshow.tick(state, other, %{stuck | next_photo: fn _, _ -> :none end})
+      assert_receive {:DOWN, ^monitor, _, _, :killed}
+      assert %{current: %{id: "p1"}, next: nil} = Slideshow.expose(state, other, nil)
+    end
+
+    defp one(n), do: fn _screen, _showing -> {:ok, entry(n)} end
+  end
+
+  test "the source hears what's on screen, and backdrops go with their photos" do
+    deps = put_in(@deps.settings.settings.slideshow[:blur], true)
+    deps = put_in(deps.settings.settings.slideshow[:smart_crop], false)
+    look = fn photo, [:backdrop] -> %{backdrop: "/b/#{photo.id}"} end
+    callbacks = Map.put(asked({:ok, entry(1)}), :look, look)
+    state = tick(init(), deps, callbacks)
+    assert_received {:showing, []}
+
+    state = tick(state, deps, Map.put(asked({:ok, entry(2)}), :look, look))
+    assert_received {:showing, ["/cache/p1.jpg"]}
+    refute_received {:discard, _}
+
+    waiting = Map.merge(asked({:ok, entry(3)}), %{look: look, lead_ms: 60_000})
+    state = Slideshow.tick(state, deps, waiting)
+    assert_received {:showing, ["/cache/p2.jpg", "/cache/p1.jpg"]}
+    state = looked(state, deps, waiting)
+
+    state = Slideshow.handle_info({:clear_previous, 2}, state, deps, waiting)
+    assert_received {:discard, "/b/p1"}
+
+    # removed before it was shown
+    gone = %{asked(:none) | exists?: fn _ -> false end}
+    state = Slideshow.tick(state, deps, gone)
+    assert_received {:discard, "/b/p3"}
+    refute_received {:discard, _}
+    assert state.current.backdrop == "/b/p2"
+  end
+
+  test "the only photo is shown again to look at it for a changed setting" do
+    only =
+      Map.put(asked({:ok, entry(1)}), :look, fn _, parts -> Map.new(parts, &{&1, :found}) end)
+
+    state = tick(init(), @deps, only)
+    assert tick(state, @deps, only).index == 1
+
+    blur = put_in(@deps.settings.settings.slideshow[:blur], true)
+    blur = put_in(blur.settings.settings.slideshow[:smart_crop], false)
+    state = tick(state, blur, only)
+
+    assert %{index: 2, current: %{id: "p1", backdrop: :found}} =
+             Slideshow.expose(state, blur, nil)
+
+    assert tick(state, blur, only).index == 2
+    # nothing more to see
+    assert tick(state, @deps, only).index == 2
   end
 
   test "nothing advances while the panel is up" do
@@ -314,8 +390,11 @@ defmodule PictureRail.App.SlideshowTest do
     %{
       lead_ms: 0,
       exists?: fn _path -> true end,
-      next_photo: fn screen ->
+      run: &Task.Supervisor.async_nolink(PictureRail.TaskSup, &1),
+      discard: &send(test, {:discard, &1}),
+      next_photo: fn screen, showing ->
         send(test, {:asked, screen})
+        send(test, {:showing, showing})
         entry
       end,
       screen_size: fn -> size end

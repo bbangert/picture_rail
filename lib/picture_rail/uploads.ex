@@ -114,7 +114,8 @@ defmodule PictureRail.Uploads do
   # slideshow) never sees half a file.
   defp write(dir, name, bytes) do
     path = Path.join(dir, name)
-    tmp = path <> ".part"
+    # of its own: the same photo can arrive twice at once
+    tmp = "#{path}.#{System.unique_integer([:positive])}.part"
 
     with :ok <- File.mkdir_p(dir),
          :ok <- File.write(tmp, bytes, [:sync]),

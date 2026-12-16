@@ -17,7 +17,7 @@ defmodule PictureRail.PhotoSource do
   changes. The source's process re-reads its own settings (with
   credentials, from `PictureRail.Settings.current/0`) when they change, and
   reports its `stats/1` to the `:photos` controller. The slideshow asks
-  `next/1` here for the next photo, which never waits on the network.
+  `next/2` here for the next photo, which never waits on the network.
 
   Statuses common to every source are `:unconfigured`, `:connecting`,
   `:online` and `:offline`; anything else is the source's own, put into
@@ -91,10 +91,11 @@ defmodule PictureRail.PhotoSource do
   better stay.
 
   A photo is asked for while the one before it is on screen, and may not be
-  shown, when the frame is turned first. So the files of the last few have to
-  stay, but for one the user removes.
+  shown, when the frame is turned first. `showing` has the paths of those on
+  screen: their files have to stay.
   """
-  @callback next(GenServer.server(), PictureRail.PhotoFit.screen()) :: {:ok, photo()} | :none
+  @callback next(GenServer.server(), PictureRail.PhotoFit.screen(), showing :: [Path.t()]) ::
+              {:ok, photo()} | :none
 
   @doc "Status and counts. Must not wait on the network."
   @callback stats(GenServer.server()) :: stats()
@@ -142,13 +143,13 @@ defmodule PictureRail.PhotoSource do
   end
 
   @doc """
-  The next photo from the running source, for this `screen` (`c:next/2`);
+  The next photo from the running source, for this `screen` (`c:next/3`);
   `:none` when nothing is running.
   """
-  @spec next(PictureRail.PhotoFit.screen(), atom()) :: {:ok, photo()} | :none
-  def next(screen, registry \\ @registry) do
+  @spec next(PictureRail.PhotoFit.screen(), [Path.t()], atom()) :: {:ok, photo()} | :none
+  def next(screen, showing, registry \\ @registry) do
     case active(registry) do
-      {pid, module} -> module.next(pid, screen)
+      {pid, module} -> module.next(pid, screen, showing)
       nil -> :none
     end
   catch

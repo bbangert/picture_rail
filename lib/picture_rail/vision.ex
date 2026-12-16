@@ -65,6 +65,7 @@ defmodule PictureRail.Vision do
         {output, status} -> raise "#{program} failed (#{status}): #{String.trim(output)}"
       end
     after
+      # the program has, unless it failed first
       File.rm(file)
     end
   end
