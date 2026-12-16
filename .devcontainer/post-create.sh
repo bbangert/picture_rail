@@ -26,14 +26,19 @@ if [ ! -d "$FRAME156_SYSTEM_PATH/.git" ]; then
   git clone https://github.com/bbangert/nerves_system_rk3326_frame156 "$FRAME156_SYSTEM_PATH"
 fi
 
-# config/target.exs needs an SSH public key to authorize on the device.
-if compgen -G "$HOME/.ssh/id_*.pub" > /dev/null || compgen -G ".ssh/*.pub" > /dev/null; then
+# config/target.exs needs an SSH public key to authorize on the device, and
+# looks for these.
+if compgen -G "$HOME/.ssh/id_rsa.pub" > /dev/null \
+  || compgen -G "$HOME/.ssh/id_ecdsa.pub" > /dev/null \
+  || compgen -G "$HOME/.ssh/id_ed25519.pub" > /dev/null \
+  || compgen -G ".ssh/*.pub" > /dev/null; then
   MIX_TARGET=frame156 mix deps.get
 else
   cat <<'MSG'
 
 No SSH key for the device yet. Before building firmware, make one:
 
+  mkdir -p -m 700 .ssh
   ssh-keygen -t ed25519 -N '' -f .ssh/picture_rail_ed25519
   MIX_TARGET=frame156 mix deps.get
 MSG
