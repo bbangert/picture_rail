@@ -186,12 +186,19 @@ defmodule PictureRail.Immich.CacheTest do
     wait_ready(3)
     assert jpgs(dir) == 4
 
-    # Showing the next one deletes the first and fetches another.
+    # The slideshow asks for the next one, and another is fetched, while the
+    # first is still on screen; it's deleted the time after.
     {:ok, second} = Cache.next(cache)
     assert second.asset != first.asset
     wait_ready(3)
+    assert File.exists?(first.path)
+    assert jpgs(dir) == 5
+
+    {:ok, _third} = Cache.next(cache)
+    wait_ready(3)
     refute File.exists?(first.path)
-    assert jpgs(dir) == 4
+    assert File.exists?(second.path)
+    assert jpgs(dir) == 5
   end
 
   test "next and stats answer while Immich hangs", %{tmp_dir: dir} do

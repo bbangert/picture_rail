@@ -28,7 +28,7 @@ defmodule PictureRail.PhotoLook do
   require Logger
 
   @size 64
-  @keep 3
+  @keep 5
   @darken 0.5
 
   @type focus :: %{cols: [float()], rows: [float()]}

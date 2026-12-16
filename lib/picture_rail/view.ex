@@ -117,9 +117,45 @@ defmodule PictureRail.View do
         Font.family("Antonio"),
         Nearby.in_front(container(state, orientation, panel, slideshow))
       ],
-      none()
+      upcoming(state, orientation, panel, slideshow)
     )
   end
+
+  # The next photo, for the renderer to load and decode before its fade
+  # starts: drawn at the size it will have, but under black and behind the
+  # container. (The renderer decodes a photo when it first draws it.) Two
+  # things about Emerge 0.5.1 make it differ from the photo on screen:
+  #
+  #   * It's one element in another, not `Nearby` as in `photo_attrs/3`. What
+  #     was drawn of a `Nearby` element is kept, and isn't drawn again when
+  #     its image has loaded, unless something else about it changes.
+  #   * It isn't rotated. A photo is decoded for the width and height it
+  #     covers of the panel, so turned a quarter it comes out too small for
+  #     the layer it fades in on, which is drawn upright and then turned, and
+  #     it would be decoded again.
+  defp upcoming(state, orientation, panel, %{next: %{path: _} = photo, mode: mode}) do
+    if panel_up?(state, panel) do
+      none()
+    else
+      screen = screen(state, orientation)
+      el(size_attrs(screen) ++ backdrop(photo, mode), black(upcoming_photo(photo, screen, mode)))
+    end
+  end
+
+  defp upcoming(_state, _orientation, _panel, _slideshow), do: none()
+
+  defp upcoming_photo(photo, screen, mode) do
+    case PhotoLayout.layout(photo, screen, mode) do
+      nil -> el([width(fill()), height(fill()), whole(photo, mode)], black(none()))
+      at -> placed(photo, at, black(none()))
+    end
+  end
+
+  defp size_attrs({w, h}), do: [width(px(w)), height(px(h)), align_left(), align_top()]
+  defp size_attrs(nil), do: [width(fill()), height(fill())]
+
+  defp black(child),
+    do: el([width(fill()), height(fill()), Background.color(color(:black))], child)
 
   # The container stays mounted while photos change (only a turn of the
   # frame re-mounts it, fading in from black): it is rotated to the
@@ -176,29 +212,29 @@ defmodule PictureRail.View do
   @spec photo_attrs(map(), {pos_integer(), pos_integer()} | nil, PhotoLayout.mode()) :: [term()]
   def photo_attrs(photo, screen, mode) do
     case PhotoLayout.layout(photo, screen, mode) do
-      nil ->
-        fit = if mode == :zoom, do: :cover, else: :contain
-        [Background.image({:path, photo.path}, fit: fit)]
-
-      at ->
-        backdrop(photo, mode) ++
-          [
-            Nearby.behind_content(
-              el(
-                [
-                  width(px(at.width)),
-                  height(px(at.height)),
-                  align_left(),
-                  align_top(),
-                  Transform.move_x(at.x),
-                  Transform.move_y(at.y),
-                  Background.image({:path, photo.path}, fit: :cover)
-                ],
-                none()
-              )
-            )
-          ]
+      nil -> [whole(photo, mode)]
+      at -> backdrop(photo, mode) ++ [Nearby.behind_content(placed(photo, at, none()))]
     end
+  end
+
+  defp whole(photo, mode) do
+    fit = if mode == :zoom, do: :cover, else: :contain
+    Background.image({:path, photo.path}, fit: fit)
+  end
+
+  defp placed(photo, at, child) do
+    el(
+      [
+        width(px(at.width)),
+        height(px(at.height)),
+        align_left(),
+        align_top(),
+        Transform.move_x(at.x),
+        Transform.move_y(at.y),
+        Background.image({:path, photo.path}, fit: :cover)
+      ],
+      child
+    )
   end
 
   defp backdrop(%{backdrop: path}, :blur), do: [Background.image({:path, path}, fit: :cover)]

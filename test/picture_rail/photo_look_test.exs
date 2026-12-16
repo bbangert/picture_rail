@@ -116,9 +116,9 @@ defmodule PictureRail.PhotoLookTest do
 
   test "keeps the last few backdrops only", %{tmp_dir: dir} do
     opts = [dir: Path.join(dir, "out"), draw: fn _, w, h -> picture(w, h, 1..2, 1..2, @sky) end]
-    paths = for _ <- 1..5, do: PhotoLook.look(photo(4, 3), [:backdrop], opts).backdrop
+    paths = for _ <- 1..7, do: PhotoLook.look(photo(4, 3), [:backdrop], opts).backdrop
     assert Enum.uniq(paths) == paths
-    assert length(File.ls!(opts[:dir])) == 3
+    assert length(File.ls!(opts[:dir])) == 5
     assert File.exists?(List.last(paths))
   end
 

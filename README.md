@@ -271,9 +271,10 @@ panoramas; stand the frame upright and it's the other way round. If none
 of the photos fits, it shows them all.
 
 With `slideshow.zoom` ("Zoom to fill") there are no bars at all: each
-photo fills the screen, and what sticks out is cut off. On its own that cuts a lot off a portrait photo on a landscape
-screen (over half of it). With both settings on, a photo loses at most
-30%, and usual ones much less.
+photo fills the screen, and what sticks out is cut off. On its own that
+cuts a lot off a portrait photo on a landscape screen (over half of it).
+With both settings on, a photo loses at most 30%, and usual ones much
+less.
 
 `slideshow.blur` ("Blurred edges") is the way between: a photo is enlarged
 until it fills the screen or has lost a fifth, and what's left of the

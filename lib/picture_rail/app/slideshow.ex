@@ -1,25 +1,31 @@
 defmodule PictureRail.App.Slideshow do
   @moduledoc """
-  `:slideshow` controller: which photo is on screen and which one is
-  fading out.
+  `:slideshow` controller: which photo is on screen, which one is fading
+  out, and which one comes next.
 
-  Every `slideshow.interval_ms` it takes the next photo through the
-  `:next_photo` callback (`PictureRail.PhotoSource.next/1`, which never
-  waits). The previous photo stays exposed for the length of the fade
-  (`slideshow.fade_ms`) plus a margin, so the view can crossfade. While the
-  panel is up the slideshow doesn't advance; it carries on at the next tick
-  after the panel hides.
+  A photo is made ready while the one before it is still on screen, as soon
+  as that one has faded in: it's chosen through the `:next_photo` callback
+  (`PictureRail.PhotoSource.next/1`, which never waits), looked at, and
+  exposed as `next`, which the view has the renderer load and decode out of
+  sight. Only a photo that has been there for `@lead_ms` is
+  shown, so that its fade starts with everything in place; until then the
+  one on screen stays.
+
+  Every `slideshow.interval_ms` the next photo goes on screen. The previous
+  one stays exposed for the length of the fade (`slideshow.fade_ms`) plus a
+  margin, so the view can crossfade. While the panel is up the slideshow
+  doesn't advance; it carries on at the next tick after the panel hides.
 
   With `slideshow.fitting_only` it asks for photos that fit the screen the
   way it's turned now (`PictureRail.PhotoFit`). Turning the frame, or the
-  setting on, brings up the next photo straight away.
+  setting on, brings up the next photo as soon as it's ready.
 
   With `slideshow.zoom` or `slideshow.blur` photos can lose their edges or
   need a backdrop. Both are worked out from the photo's pixels through the
-  `:look` callback (`PictureRail.PhotoLook.look/2`) before it's shown, which
-  holds this process up for a fraction of a second, and nothing else.
+  `:look` callback (`PictureRail.PhotoLook.look/2`) when it's made ready,
+  which holds this process up for a fraction of a second, and nothing else.
 
-  Exposes `%{current: photo | nil, previous: photo | nil, index: n, fade_ms: ms, mode: mode}`
+  Exposes `%{current: photo | nil, previous: photo | nil, next: photo | nil, index: n, fade_ms: ms, mode: mode}`
   where a photo is `%{path:, id:, width:, height:, portrait?:}`, with
   `:focus` and `:backdrop` when they're wanted, and `index` counts photos
   shown (the view keys each photo's layer on it). `mode` is how they're laid
@@ -33,6 +39,9 @@ defmodule PictureRail.App.Slideshow do
   # that fits.
   @empty_retry_ms 2_000
   @fade_margin_ms 200
+  # How long the renderer gets to load and decode a photo before it's shown.
+  # On the PF1007L that takes it about half a second.
+  @lead_ms 1_500
 
   @impl Solve.Controller
   def init(_params, dependencies) do
@@ -41,10 +50,13 @@ defmodule PictureRail.App.Slideshow do
     %{
       current: nil,
       previous: nil,
+      # the photo made ready: %{photo:, wanted:, parts:, ready_at:}
+      next: nil,
       index: 0,
       timer: nil,
       clear: nil,
-      wanted: wanted(dependencies)
+      wanted: wanted(dependencies),
+      panel_up?: panel_visible?(dependencies)
     }
   end
 
@@ -52,8 +64,14 @@ defmodule PictureRail.App.Slideshow do
   def deps_changed(%{wanted: before} = state, deps, _params) do
     wanted = wanted(deps)
     if wanted not in [before, :any], do: send(self(), :tick)
-    %{state | wanted: wanted}
+    up? = panel_visible?(deps)
+    # nothing is drawn under the panel, so loading starts over without it
+    state = if state.panel_up? and not up?, do: restart_lead(state), else: state
+    %{state | wanted: wanted, panel_up?: up?}
   end
+
+  defp restart_lead(%{next: nil} = state), do: state
+  defp restart_lead(state), do: put_in(state.next.ready_at, now() + @lead_ms)
 
   # Which photos to ask for, by how the UI is laid out.
   defp wanted(%{orientation: %{portrait?: portrait?}} = deps) do
@@ -68,13 +86,14 @@ defmodule PictureRail.App.Slideshow do
 
   def handle_info(:tick, state, deps, callbacks), do: tick(state, deps, callbacks)
 
-  def handle_info({:clear_previous, index}, %{index: index} = state, _deps, _callbacks),
-    do: %{state | previous: nil}
+  # The fade is over: time to get the next photo ready.
+  def handle_info({:clear_previous, index}, %{index: index} = state, deps, callbacks),
+    do: prepare(%{state | previous: nil}, deps, callbacks)
 
   def handle_info(_message, state, _deps, _callbacks), do: state
 
   @doc false
-  # Show the next photo, unless the panel is up or there's none yet.
+  # Show the next photo if it's ready, unless the panel is up.
   @spec tick(map(), map(), map()) :: map()
   def tick(state, deps, callbacks) do
     %{interval_ms: interval, fade_ms: fade} = timings(deps)
@@ -82,19 +101,73 @@ defmodule PictureRail.App.Slideshow do
     if panel_visible?(deps) do
       schedule(state, interval)
     else
-      screen = deps |> wanted() |> screen(callbacks)
-      look = fn photo -> look(photo, timings(deps), callbacks) end
-      next = advance(state, callbacks.next_photo.(screen), look, fade)
-      schedule(next, if(waiting?(state, next, screen), do: @empty_retry_ms, else: interval))
+      state = prepare(state, deps, callbacks)
+
+      if state.next do
+        show_at(state, max(state.next.ready_at - now(), 0), fade, interval)
+      else
+        look_again(state, deps |> wanted() |> screen(callbacks), interval)
+      end
     end
   end
 
+  defp look_again(state, screen, interval),
+    do: schedule(state, if(waiting?(state, screen), do: @empty_retry_ms, else: interval))
+
+  defp show_at(state, 0, fade, interval), do: state |> show(fade) |> schedule(interval)
+  defp show_at(state, wait, _fade, _interval), do: schedule(state, wait)
+
+  defp show(%{next: %{photo: photo}} = state, fade) do
+    index = state.index + 1
+    Process.send_after(self(), {:clear_previous, index}, fade + @fade_margin_ms)
+    %{state | current: photo, previous: state.current, next: nil, index: index}
+  end
+
+  # Have a photo ready to follow the one on screen, if there's one to be
+  # had. One that's ready already stays, unless the frame was turned and it
+  # no longer fits; after a change of the settings it's looked at again.
+  defp prepare(state, deps, callbacks) do
+    wanted = wanted(deps)
+    parts = parts(timings(deps))
+    screen = screen(wanted, callbacks)
+
+    case state.next do
+      %{wanted: ^wanted, parts: ^parts} ->
+        state
+
+      %{photo: photo} = next ->
+        if next.wanted == wanted or PhotoFit.fits?(photo, screen),
+          do: put_next(state, Map.drop(photo, [:focus, :backdrop]), wanted, parts, callbacks),
+          else: choose(state, wanted, parts, screen, callbacks)
+
+      nil ->
+        choose(state, wanted, parts, screen, callbacks)
+    end
+  end
+
+  defp choose(state, wanted, parts, screen, callbacks) do
+    case callbacks.next_photo.(screen) do
+      {:ok, %{path: path} = entry} when state.current == nil or path != state.current.path ->
+        put_next(state, to_photo(entry), wanted, parts, callbacks)
+
+      # none, or only the one on screen
+      _ ->
+        %{state | next: nil}
+    end
+  end
+
+  defp put_next(state, photo, wanted, parts, callbacks) do
+    photo = if parts == [], do: photo, else: Map.merge(photo, callbacks.look.(photo, parts))
+    ready_at = now() + Map.get(callbacks, :lead_ms, @lead_ms)
+    %{state | next: %{photo: photo, wanted: wanted, parts: parts, ready_at: ready_at}}
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
+
   # Nothing to show yet, or the photo on screen stayed there for want of
   # one that fits.
-  defp waiting?(_state, %{current: nil}, _screen), do: true
-
-  defp waiting?(state, next, screen),
-    do: next.index == state.index and not PhotoFit.fits?(next.current, screen)
+  defp waiting?(%{current: nil}, _screen), do: true
+  defp waiting?(state, screen), do: not PhotoFit.fits?(state.current, screen)
 
   defp screen(:any, _callbacks), do: nil
 
@@ -104,28 +177,12 @@ defmodule PictureRail.App.Slideshow do
     if wanted == :portrait, do: {min(w, h), max(w, h)}, else: {max(w, h), min(w, h)}
   end
 
-  defp advance(state, {:ok, entry}, look, fade) do
-    if state.current && entry.path == state.current.path do
-      state
-    else
-      photo = Map.merge(to_photo(entry), look.(entry))
-      index = state.index + 1
-      Process.send_after(self(), {:clear_previous, index}, fade + @fade_margin_ms)
-      %{state | current: photo, previous: state.current, index: index}
-    end
-  end
-
-  defp advance(state, :none, _look, _fade), do: state
-
-  defp look(photo, timings, callbacks) do
+  # What has to be worked out from a photo's pixels.
+  defp parts(timings) do
     mode = mode(timings)
     focus = if mode != :whole and Map.get(timings, :smart_crop, true), do: [:focus], else: []
     backdrop = if mode == :blur, do: [:backdrop], else: []
-
-    case focus ++ backdrop do
-      [] -> %{}
-      wanted -> callbacks.look.(photo, wanted)
-    end
+    focus ++ backdrop
   end
 
   defp mode(%{zoom: true}), do: :zoom
@@ -166,6 +223,7 @@ defmodule PictureRail.App.Slideshow do
     %{
       current: state.current,
       previous: state.previous,
+      next: state.next && state.next.photo,
       index: state.index,
       fade_ms: timings.fade_ms,
       mode: mode(timings)

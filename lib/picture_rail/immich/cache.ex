@@ -17,7 +17,8 @@ defmodule PictureRail.Immich.Cache do
   this pass only, so the next pass tries it again.
 
   When new photos can be fetched, a photo that has been shown is deleted
-  and the window refills. When they can't (Immich unreachable, or the
+  and the window refills. Its file stays until the next `next/2`: the
+  slideshow asks for a photo while the one before it is still on screen. When they can't (Immich unreachable, or the
   albums fit in the window), shown photos go back to the end of the window
   instead, so the slideshow keeps cycling what it has.
 
@@ -179,6 +180,8 @@ defmodule PictureRail.Immich.Cache do
       # photos have to fit this (nil: any will do)
       screen: nil,
       current: nil,
+      # handed out before `current`, and deleted with the next `next/2`
+      leaving: nil,
       download: nil,
       # the Immich request in flight: {task ref, kind, generation}
       op: nil,
@@ -208,12 +211,13 @@ defmodule PictureRail.Immich.Cache do
 
     case next_ready(state) do
       {entry, rest} ->
-        state = retire(state.current, %{state | ready: rest, current: entry})
+        old = state.current
+        state = retire(old, delete_leaving(%{state | ready: rest, current: entry}))
         state = state |> write_manifest() |> maybe_download()
         {:reply, {:ok, entry}, state}
 
       nil ->
-        {:reply, maybe_current(state), state}
+        {:reply, maybe_current(state), delete_leaving(state)}
     end
   end
 
@@ -586,11 +590,19 @@ defmodule PictureRail.Immich.Cache do
         not Enum.any?(state.index, &(key(&1) == key(old.asset)))
 
     if removed? or can_refill?(%{state | ready: :queue.in(old, state.ready)}) do
-      delete_entry(old)
-      state
+      %{state | leaving: old}
     else
       %{state | ready: :queue.in(old, state.ready)}
     end
+  end
+
+  # Unless it has been downloaded again since.
+  defp delete_leaving(%{leaving: nil} = state), do: state
+
+  defp delete_leaving(%{leaving: entry} = state) do
+    in_use = [state.current | :queue.to_list(state.ready)]
+    if not Enum.any?(in_use, &(&1.path == entry.path)), do: delete_entry(entry)
+    %{state | leaving: nil}
   end
 
   defp maybe_current(%{current: nil}), do: :none
