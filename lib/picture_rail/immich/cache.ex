@@ -8,9 +8,9 @@ defmodule PictureRail.Immich.Cache do
   next downloaded photo without ever waiting on the network.
 
   On the frames that directory is in memory (`PictureRail.Paths`), as their
-  storage wears out. So the window is also full once its files take
-  `:max_bytes`, and it's gone after a reboot: without network there are no
-  photos then until it's back.
+  storage wears out. So the window is also full once its files and those of
+  the photos on screen take `:max_bytes`, and it's gone after a reboot:
+  without network there are no photos then until it's back.
 
   A pass shows every photo once before any comes round again. The photos
   it has downloaded are remembered in `seen.log` next to the manifest (a
@@ -94,8 +94,8 @@ defmodule PictureRail.Immich.Cache do
     # before the next download after a failed one; doubles while they all fail
     download_retry_ms: 1_000,
     album_poll_ms: 600_000,
-    # the most the window's files take, give or take a photo: the frames'
-    # /tmp holds about 95 MB, and a photo is usually under 1 MB
+    # the most the files take, give or take a photo: the frames' /tmp holds
+    # about 95 MB, and a photo is usually under 1 MB
     max_bytes: 40 * 1024 * 1024,
     task_sup: PictureRail.TaskSup,
     app: PictureRail.App,
@@ -704,9 +704,12 @@ defmodule PictureRail.Immich.Cache do
 
   defp full?(state) do
     ready = :queue.to_list(state.ready)
+    files = Enum.uniq_by(ready ++ state.kept, & &1.path)
 
+    # with none ready the next one is fetched however large those on screen
+    # are, or the slideshow would stop
     length(ready) >= state.window or
-      Enum.sum_by(ready, & &1.bytes) >= state.opts.max_bytes
+      (ready != [] and Enum.sum_by(files, & &1.bytes) >= state.opts.max_bytes)
   end
 
   # The next photo of the current pass that isn't on disk; the pass is
@@ -795,7 +798,7 @@ defmodule PictureRail.Immich.Cache do
   defp fetch_clip(_api, _conn, _asset, nil), do: :ok
 
   defp fetch_clip(api, conn, asset, clip) do
-    case fetch_file(fn tmp -> api.download_clip(conn, asset.live_photo_video_id, tmp) end, clip) do
+    case fetch_file(&call(api, conn, :download_clip, [asset.live_photo_video_id, &1]), clip) do
       :ok ->
         :ok
 

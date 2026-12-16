@@ -117,6 +117,11 @@ defmodule PictureRail.Immich.CacheTest do
     end
 
     @impl true
+    def download_clip(_agent, "crashes", path) do
+      File.write!(path, "the first part")
+      raise "clip blew up"
+    end
+
     def download_clip(_agent, _id, path), do: File.write!(path, "clip")
   end
 
@@ -338,21 +343,43 @@ defmodule PictureRail.Immich.CacheTest do
     assert Fake.calls(agent, :download) == 2
   end
 
-  test "the window is full once its files take max_bytes", %{tmp_dir: dir} do
+  test "the files take no more than max_bytes, those on screen too", %{tmp_dir: dir} do
     agent = Fake.start(Enum.map(1..8, &asset/1))
-    # each of the fake photos is 11 bytes
-    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 20)
-    wait_ready(2)
+    # each of the fake photos is 11 bytes: the third one fills it
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30)
+    assert shown_once_each(cache, 8, fn -> assert jpgs(dir) <= 3 end)
+  end
 
-    # it goes on from there, two at a time, and shows them all
-    shown =
-      for _ <- 1..8 do
-        {:ok, %{asset: %{id: id}}} = Cache.next(cache)
-        assert poll(fn -> match?(%{ready: 2, downloading?: false}, Cache.stats(cache)) end)
-        id
-      end
+  test "photos larger than max_bytes are still shown", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..4, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, max_bytes: 1)
+    assert shown_once_each(cache, 4, fn -> :ok end)
+  end
 
-    assert shown |> Enum.uniq() |> length() == 8
+  # Whether it shows all of them before any comes round again, with each one
+  # still on screen when the next is asked for. `check` runs between them.
+  defp shown_once_each(cache, count, check) do
+    {ids, _path} =
+      Enum.map_reduce(1..count, nil, fn _, showing ->
+        assert poll(fn ->
+                 stats = Cache.stats(cache)
+                 stats.ready > 0 and not stats.downloading?
+               end)
+
+        check.()
+        {:ok, %{asset: %{id: id}, path: path}} = Cache.next(cache, nil, List.wrap(showing))
+        {id, path}
+      end)
+
+    ids |> Enum.uniq() |> length() == count
+  end
+
+  test "a clip whose download crashes leaves the photo", %{tmp_dir: dir} do
+    agent = Fake.start([%{asset(1) | live_photo_video_id: "crashes"}])
+    {_pid, cache} = start_cache(agent, dir)
+    wait_ready(1)
+    assert {:ok, %{clip: nil, path: path}} = Cache.next(cache)
+    assert Path.wildcard(Path.join(dir, "*.{jpg,mp4,part}")) == [path]
   end
 
   test "another source's photos go, but for the one on screen", %{tmp_dir: dir} do
