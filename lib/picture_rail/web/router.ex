@@ -33,10 +33,10 @@ defmodule PictureRail.Web.Router do
   choose it: EEF-CVE-2026-105660 in Bandit 1.12.5): the host check reads
   the raw `host` header.
 
-  A photo post is refused before its body is read unless the browser is
-  paired, so only a paired one can make the frame take in a file. The
-  photos page alone gets a content security policy that lets its own
-  script run, show the chosen photos and post them.
+  `POST /photos` alone takes in a file, and it's refused before its body is
+  read unless the browser is paired, so only a paired one can make the
+  frame write a file. The photos page alone gets a content security policy
+  that lets its own script run, show the chosen photos and post them.
 
   Options (for tests): `pairing:` and `watcher:` servers, `uploads_dir:`
   and the photo source `registry:`.
@@ -49,10 +49,15 @@ defmodule PictureRail.Web.Router do
 
   @session_s 12 * 3600
   @csrf Plug.CSRFProtection.init(with: :exception)
+  @form Plug.Parsers.init(parsers: [:urlencoded], length: 100_000)
 
   # A photo the page has resized is a few hundred kilobytes; the rest is
   # room for a large screen and the form around it.
   @upload_bytes 10_000_000
+  @upload Plug.Parsers.init(
+            parsers: [:urlencoded, {:multipart, length: @upload_bytes}],
+            length: 100_000
+          )
   # The screen's longest edge when the hardware doesn't say (a laptop).
   @default_edge 1920
 
@@ -77,13 +82,7 @@ defmodule PictureRail.Web.Router do
   )
 
   plug(:fetch_session)
-  plug(:check_upload)
-
-  plug(Plug.Parsers,
-    parsers: [:urlencoded, {:multipart, length: @upload_bytes}],
-    length: 100_000
-  )
-
+  plug(:parse_body)
   plug(:check_csrf)
   plug(:put_headers)
   plug(:match)
@@ -134,7 +133,9 @@ defmodule PictureRail.Web.Router do
           edited(conn, section, draft, settings, "Added")
 
         "remove:" <> _ = remove ->
-          edited(conn, section, Form.remove(draft, section, remove), settings, "Removed")
+          params = Form.remove(conn.body_params, remove)
+          draft = Form.draft(section, params, Settings.public(settings))
+          edited(conn, section, draft, settings, "Removed")
 
         _save ->
           save(conn, section, draft, settings, watcher)
@@ -150,11 +151,11 @@ defmodule PictureRail.Web.Router do
     if paired?(conn), do: render_photos(conn, 200, nil), else: redirect(conn, "/")
   end
 
-  # paired: `check_upload/2` has refused the rest
   post "/photos" do
-    case conn.body_params["photo"] do
-      %Plug.Upload{path: path} -> add_photo(conn, path)
-      _ -> upload_failed(conn, "No photo was sent")
+    case {paired?(conn), conn.body_params["photo"]} do
+      {false, _} -> refuse_unpaired(conn)
+      {true, %Plug.Upload{path: path}} -> add_photo(conn, path)
+      {true, _} -> upload_failed(conn, "No photo was sent")
     end
   end
 
@@ -168,9 +169,13 @@ defmodule PictureRail.Web.Router do
   end
 
   post "/photos/:id/delete" do
-    Uploads.delete(uploads_dir(conn), id)
-    Uploads.Source.changed(registry(conn))
-    redirect(conn, "/photos")
+    if paired?(conn) do
+      Uploads.delete(uploads_dir(conn), id)
+      Uploads.Source.changed(registry(conn))
+      redirect(conn, "/photos")
+    else
+      refuse_unpaired(conn)
+    end
   end
 
   match _ do
@@ -408,16 +413,21 @@ defmodule PictureRail.Web.Router do
       match?({:ok, _}, :inet.parse_strict_address(String.to_charlist(name)))
   end
 
-  # Before the body is read: a browser that isn't paired can't make the
-  # frame take in a file (a multipart body is written to disk as it's
-  # parsed). The CSRF check still follows, once the form is read.
-  defp check_upload(%Plug.Conn{method: "POST", path_info: ["photos" | _]} = conn, _opts) do
+  # A multipart body is written to disk as it's parsed, so it's read for the
+  # photos page only, and not before the browser is known to be paired. (This
+  # compares the path as it was sent. Written another way it gets no file, and
+  # the route checks the pairing itself.) The CSRF check still follows, once
+  # the form is read.
+  defp parse_body(%Plug.Conn{method: "POST", path_info: ["photos"]} = conn, _opts) do
     if paired?(conn),
-      do: conn,
-      else: refuse(conn, "Pair first", "Pair this device, then try again.")
+      do: Plug.Parsers.call(conn, @upload),
+      else: refuse_unpaired(conn)
   end
 
-  defp check_upload(conn, _opts), do: conn
+  defp parse_body(conn, _opts), do: Plug.Parsers.call(conn, @form)
+
+  defp refuse_unpaired(conn),
+    do: refuse(conn, "Pair first", "Pair this device, then try again.")
 
   defp check_csrf(conn, _opts) do
     Plug.CSRFProtection.call(conn, @csrf)

@@ -398,6 +398,12 @@ defmodule PictureRail.Web.RouterTest do
     # nothing saved until Save
     assert length(Watcher.current(ctx.watcher).photo_source.config["links"]) == 2
 
+    # the button's number is the input's, also after one that was cleared
+    # or that several links were pasted into
+    assert [_, second] = Regex.run(~r/value="(remove:[^"]+:1)"/, page.resp_body)
+    assert shown.(post.(second, ["", two, three, ""])) == [three, ""]
+    assert shown.(post.(second, ["#{one} #{two}", three, ""])) == [one, two, ""]
+
     # a button for a link that isn't there
     assert shown.(post.("remove:photo_source/links:7", [one, two])) == [one, two, ""]
 
@@ -445,6 +451,32 @@ defmodule PictureRail.Web.RouterTest do
       assert request(ctx, :post, "/photos", params, page).status == 403
       assert request(ctx, :post, "/photos/0000000000000000/delete", params, page).status == 403
       assert Uploads.list(ctx.uploads_dir) == []
+    end
+
+    test "unpaired: however the path is written", ctx do
+      page = request(ctx, :get, "/")
+      photo = jpeg(10, 10)
+      params = %{"_csrf_token" => csrf(page), "photo" => upload(ctx, photo)}
+      assert request(ctx, :post, "/%70hotos", params, page).status == 403
+      assert Uploads.list(ctx.uploads_dir) == []
+
+      {:ok, %{id: id}} = Uploads.add(ctx.uploads_dir, upload(ctx, photo).path)
+      assert request(ctx, :post, "/%70hotos/#{id}/delete", params, page).status == 403
+      assert [%{id: ^id}] = Uploads.list(ctx.uploads_dir)
+    end
+
+    test "no other page takes in a file, paired or not", ctx do
+      body =
+        ~s(--x\r\ncontent-disposition: form-data; name="photo"; filename="a.jpg"\r\n) <>
+          "content-type: image/jpeg\r\n\r\nbytes\r\n--x--\r\n"
+
+      headers = [{"content-type", "multipart/form-data; boundary=x"}]
+
+      for path <- ["/pair", "/nope", "/%70hotos"] do
+        assert_raise Plug.Parsers.UnsupportedMediaTypeError, fn ->
+          request(ctx, :post, path, body, nil, headers)
+        end
+      end
     end
 
     test "the page: its form, its script, and a policy that lets only that script run", ctx do

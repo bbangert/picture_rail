@@ -12,7 +12,7 @@ defmodule PictureRail.Web.Form do
 
   A list of links is an input per link and an empty one for another. Its
   Add and Remove buttons post the form with an `action` (`"add"`,
-  `"remove:<shown id>:<index>"`) that changes the draft, not what's saved.
+  `"remove:<shown id>:<index>"`) that changes the form, not what's saved.
 
   A secret is never put back into a page: its input is always empty, and
   left empty it keeps the saved one.
@@ -61,21 +61,25 @@ defmodule PictureRail.Web.Form do
     end
   end
 
-  @doc "A draft without the link a Remove button is for (its `action`)."
-  @spec remove(Setup.draft(), Setup.section(), String.t()) :: Setup.draft()
-  def remove(draft, section, action) do
-    Enum.find_value(Setup.fields(section, draft), draft, fn {name, %Field{} = f} ->
-      id = {name, f.key}
-      links = draft[id] || []
+  @doc """
+  The posted form without the input a Remove button (its `action`) is
+  beside. It's taken out before a draft is made of the form: a draft has no
+  empty links, and takes apart those pasted into one input, so its numbers
+  can be others than the inputs'.
+  """
+  @spec remove(map(), String.t()) :: map()
+  def remove(params, "remove:" <> action) do
+    form = map_param(params, "f")
 
-      with :links <- f.type,
-           index when index != nil <-
-             Enum.find(0..length(links)//1, &(remove_action(id, &1) == action)) do
-        Map.put(draft, id, List.delete_at(links, index))
-      else
-        _ -> nil
-      end
-    end)
+    with [id, index] <- String.split(action, ":"),
+         [name, key] <- String.split(id, "/"),
+         {index, ""} when index >= 0 <- Integer.parse(index),
+         %{^key => links} = fields when is_list(links) <- map_param(form, name) do
+      fields = Map.put(fields, key, List.delete_at(links, index))
+      Map.put(params, "f", Map.put(form, name, fields))
+    else
+      _ -> params
+    end
   end
 
   @doc "The `action` of a link's Remove button."
