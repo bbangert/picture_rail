@@ -94,6 +94,10 @@ this project (the path is git-ignored):
   rootfs_overlay/lib/firmware/silead/gsl3676.fw
 ```
 
+The FRAME156 with an RK805 board uses another blob, saved as
+`gsl3676-rk805.fw`; the system README has the command. With both files in
+place, one firmware runs on either board.
+
 The backup has to be taken while the frame still runs Android: installing
 Nerves overwrites the stock kernel. The system README's
 [Touchscreen](https://github.com/bbangert/nerves_system_rk3326_frame156#touchscreen)
