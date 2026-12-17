@@ -54,9 +54,17 @@ defmodule PictureRail.Hardware.Frame156.DdrRate do
   end
 
   defp highest(rates) do
-    case rates |> String.split() |> Enum.map(&String.to_integer/1) do
-      [] -> {:error, :no_rates}
-      rates -> {:ok, Enum.max(rates)}
+    parsed = rates |> String.split() |> Enum.map(&Integer.parse/1)
+
+    cond do
+      parsed == [] ->
+        {:error, :no_rates}
+
+      Enum.all?(parsed, &match?({hz, ""} when hz > 0, &1)) ->
+        {:ok, parsed |> Enum.max() |> elem(0)}
+
+      true ->
+        {:error, {:bad_rates, String.trim(rates)}}
     end
   end
 end
