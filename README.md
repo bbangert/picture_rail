@@ -261,10 +261,22 @@ self-signed certificate on an `https://` URL.
 
 ### Brightness
 
-On frames whose backlight can be set (the PF1007L), `screen.brightness` is
-the brightness in percent in a well-lit room. With
-`screen.auto_brightness` on ("Dim with the room") the screen follows the
-light sensor, down to 5% in the dark.
+On frames whose backlight can be set (the PF1007L and the FRAME156),
+`screen.brightness` is the brightness in percent in a well-lit room. With
+`screen.auto_brightness` on ("Dim with the room") a frame with a light
+sensor (the PF1007L) follows it, down to 5% in the dark.
+
+### Display hours
+
+With `screen.schedule` on ("Off outside display hours"), the backlight is
+off except from `screen.on_at` to `screen.off_at` (`"07:00"` and
+`"22:00"` unless set; 24 hours, and a day may end after midnight). The
+times are those of `screen.time_zone`, an IANA name such as
+`"America/Los_Angeles"`, which has to be set: the frame's own clock runs
+in UTC. Daylight saving time is followed.
+
+A touch lights the screen for a minute after the last one, so the panel
+can be used at night. The slideshow carries on behind the dark screen.
 
 ### Avoiding black bars
 

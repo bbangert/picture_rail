@@ -9,7 +9,7 @@ defmodule PictureRail.App.Setup do
       choices to pick from loads them when its source is set up)
     * `:set` - `{id, value}`
     * `:toggle` - flip a `:toggle` field (`id`)
-    * `:step` - `{id, 1 | -1}`: an `:integer` or `:seconds` field by a step
+    * `:step` - `{id, 1 | -1}`: an `:integer`, `:seconds` or `:time` field by a step
     * `:toggle_choice` - `{id, value}`: pick or unpick a choice
     * `:set_type` - switch the photo source's type (a fresh draft for it)
     * `:load_choices` - (re)load a choices field's choices (`id`)
@@ -176,7 +176,7 @@ defmodule PictureRail.App.Setup do
 
   def step({id, direction}, state) when direction in [1, -1] do
     case Setup.field(state.section, state.draft, id) do
-      %Field{type: type} = field when type in [:integer, :seconds] ->
+      %Field{type: type} = field when type in [:integer, :seconds, :time] ->
         change(state, id, &Setup.step(field, &1, direction))
 
       _ ->
@@ -220,7 +220,7 @@ defmodule PictureRail.App.Setup do
 
   def edit(id, %{section: section} = state) when section != nil do
     case Setup.field(section, state.draft, id) do
-      %Field{type: type} when type in [:text, :url, :secret] ->
+      %Field{type: type} when type in [:text, :url, :secret, :time_zone] ->
         before = Map.fetch(state.draft, Setup.field_id(id))
 
         draft =

@@ -18,7 +18,7 @@ defmodule PictureRail.Application do
         [
           {Task.Supervisor, name: PictureRail.TaskSup},
           PictureRail.Settings.Watcher,
-          PictureRail.Brightness,
+          {PictureRail.Brightness, name: PictureRail.Brightness},
           {PictureRail.App, name: PictureRail.App},
           PictureRail.PhotoSource.Supervisor
         ] ++

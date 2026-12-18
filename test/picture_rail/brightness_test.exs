@@ -52,6 +52,38 @@ defmodule PictureRail.BrightnessTest do
       await(dir, "255")
     end
 
+    test "off outside the display hours, and a touch lights it for a while",
+         %{tmp_dir: dir} = ctx do
+      {:ok, clock} = Agent.start_link(fn -> ~U[2026-12-18 12:00:00Z] end)
+      hours = %{schedule: true, on_at: "07:00", off_at: "22:00", time_zone: "Etc/UTC"}
+      Agent.update(ctx.settings, fn _ -> Map.merge(@manual, hours) end)
+      opts = ctx.opts ++ [now: fn -> Agent.get(clock, & &1) end, wake_ms: 60]
+
+      pid = start_supervised!({Brightness, opts})
+      await(dir, "204")
+
+      Agent.update(clock, fn _ -> ~U[2026-12-18 22:00:00Z] end)
+      await(dir, "0")
+
+      # written before the call returns
+      Brightness.wake(pid)
+      :sys.get_state(pid)
+      assert File.read!(Path.join(dir, "brightness")) == "204"
+      await(dir, "0")
+
+      Agent.update(clock, fn _ -> ~U[2026-12-19 07:00:00Z] end)
+      await(dir, "204")
+
+      Agent.update(ctx.settings, fn _ -> @manual end)
+      Agent.update(clock, fn _ -> ~U[2026-12-19 23:00:00Z] end)
+      Process.sleep(20)
+      assert File.read!(Path.join(dir, "brightness")) == "204"
+    end
+
+    test "waking one that isn't running does nothing" do
+      assert Brightness.wake(:no_brightness_here) == :ok
+    end
+
     test "without a backlight it isn't started, or says so once", %{tmp_dir: dir} = ctx do
       assert Brightness.start_link(hardware: nil) == :ignore
 

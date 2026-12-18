@@ -12,14 +12,19 @@ defmodule PictureRail.Brightness do
   shadow passing over the frame shouldn't show. A change of the settings
   shows within a second.
 
+  Outside the display hours (`PictureRail.DisplayHours`) the backlight is
+  off. A touch (`wake/0`) lights the screen for a minute after the last
+  one, so the frame can still be used.
+
   Options, for tests: `:hardware` (as `backlight/0` returns it),
-  `:settings` (a function returning the `screen` settings) and `:tick_ms`.
+  `:settings` (a function returning the `screen` settings), `:now` (a
+  function returning the time, in UTC), `:wake_ms` and `:tick_ms`.
   """
   use GenServer
 
   require Logger
 
-  alias PictureRail.{Hardware, Settings}
+  alias PictureRail.{DisplayHours, Hardware, Settings}
   alias PictureRail.Hardware.IIO
 
   @tick_ms 500
@@ -29,9 +34,20 @@ defmodule PictureRail.Brightness do
   # percent per tick, and how far off it has to be to start moving
   @step 1.5
   @deadband 4.0
+  # how long a touch lights the screen outside the display hours
+  @wake_ms 60_000
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: opts[:name])
+
+  @doc """
+  Light the screen for a minute if it's off for the night. Does nothing
+  where no backlight is being set.
+  """
+  @spec wake(GenServer.server()) :: :ok
+  def wake(server \\ __MODULE__) do
+    if is_pid(server) or Process.whereis(server), do: GenServer.cast(server, :wake), else: :ok
+  end
 
   @impl GenServer
   def init(opts) do
@@ -44,6 +60,10 @@ defmodule PictureRail.Brightness do
           hardware: hardware,
           settings: Keyword.get(opts, :settings, fn -> Settings.Watcher.current().screen end),
           tick_ms: Keyword.get(opts, :tick_ms, @tick_ms),
+          now: Keyword.get(opts, :now, &DateTime.utc_now/0),
+          wake_ms: Keyword.get(opts, :wake_ms, @wake_ms),
+          awake_until: nil,
+          on?: true,
           used: nil,
           light: nil,
           percent: nil,
@@ -65,14 +85,27 @@ defmodule PictureRail.Brightness do
     light = average(state.light, read_light(state.hardware))
     target = target(settings, light)
 
+    on? = awake?(state) or DisplayHours.on?(settings, state.now.())
+
+    # straight to it after a change of the settings, and when coming on
     {percent, moving?} =
-      if settings == state.used and settings.auto_brightness,
+      if settings == state.used and settings.auto_brightness and state.on?,
         do: follow(state.percent, target, state.moving?),
         else: {target, false}
 
-    state = %{state | used: settings, light: light, percent: percent, moving?: moving?}
+    state = %{state | used: settings, light: light, percent: percent, moving?: moving?, on?: on?}
     {:noreply, write(state)}
   end
+
+  @impl GenServer
+  def handle_cast(:wake, state) do
+    state = %{state | awake_until: System.monotonic_time(:millisecond) + state.wake_ms}
+    # now, not at the next tick: the touch that woke it is on its way
+    if state.on?, do: {:noreply, state}, else: {:noreply, write(%{state | on?: true})}
+  end
+
+  defp awake?(%{awake_until: nil}), do: false
+  defp awake?(%{awake_until: time}), do: System.monotonic_time(:millisecond) < time
 
   @doc """
   The brightness (percent) for the settings and the light, from 0 (dark) to
@@ -114,7 +147,7 @@ defmodule PictureRail.Brightness do
 
   defp write(state) do
     with {:ok, max} <- IIO.number(Path.join(state.hardware.path, "max_brightness")),
-         value = max(round(max * state.percent / 100), 1),
+         value = if(state.on?, do: max(round(max * state.percent / 100), 1), else: 0),
          false <- value == state.written,
          :ok <- File.write(Path.join(state.hardware.path, "brightness"), "#{value}") do
       %{state | written: value}

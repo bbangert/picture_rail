@@ -24,6 +24,10 @@ defmodule PictureRail.Hardware.Frame156 do
     if Process.whereis(Accelerometer), do: Accelerometer.get(), else: :unknown
   end
 
+  # A PWM backlight, and no light sensor.
+  @impl PictureRail.Hardware
+  def backlight, do: %{path: "/sys/class/backlight/backlight"}
+
   @impl PictureRail.Hardware
   def emerge_config do
     [

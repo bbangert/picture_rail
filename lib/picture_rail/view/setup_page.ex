@@ -124,6 +124,9 @@ defmodule PictureRail.View.SetupPage do
     {:stepper, id, f.label, text, down?, up?, error}
   end
 
+  defp field_row(%Field{type: :time} = f, id, value, error, _setup, _draft, _public),
+    do: {:stepper, id, f.label, value || f.default, true, true, error}
+
   defp field_row(%Field{type: :secret} = f, id, value, error, _setup, draft, public) do
     set? = Setup.secret_set?(id, draft, public)
 

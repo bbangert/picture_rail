@@ -58,6 +58,22 @@ defmodule PictureRail.Settings.Sections do
         type: :toggle,
         default: true,
         help: "Follows the light sensor: the brightness above is for a well-lit room"
+      },
+      %Field{
+        key: "schedule",
+        label: "Off outside display hours",
+        type: :toggle,
+        default: false,
+        help: "The screen goes dark outside the hours below. A touch lights it for a minute"
+      },
+      %Field{key: "on_at", label: "On at", type: :time, default: "07:00", step: 15},
+      %Field{key: "off_at", label: "Off at", type: :time, default: "22:00", step: 15},
+      %Field{
+        key: "time_zone",
+        label: "Time zone",
+        type: :time_zone,
+        max: 64,
+        help: "For the display hours, e.g. America/Los_Angeles"
       }
     ]
   end
@@ -178,7 +194,7 @@ defmodule PictureRail.Settings.Sections do
   def defaults(name), do: Map.new(fields(name), &{atom_key(&1.key), &1.default})
 
   @atom_keys Map.new(
-               ~w(brightness auto_brightness interval_ms fade_ms fitting_only zoom blur smart_crop window include_live_photos timeout_ms long_press_ms pause_ms)a,
+               ~w(brightness auto_brightness schedule on_at off_at time_zone interval_ms fade_ms fitting_only zoom blur smart_crop window include_live_photos timeout_ms long_press_ms pause_ms)a,
                &{Atom.to_string(&1), &1}
              )
 

@@ -383,12 +383,14 @@ defmodule PictureRail.View do
   end
 
   def handle_input({:touch, {id, :down, pos}}, state) do
+    PictureRail.Brightness.wake()
     if panel_visible?(), do: send_event(:panel, :activity, nil)
     touch = %{at: now(), pos: pos, moved: 0.0}
     {:noreply, %{state | touches: Map.put(state.touches, id, touch)}}
   end
 
   def handle_input({:pointer_button, {_button, :press, _mods, _pos}}, state) do
+    PictureRail.Brightness.wake()
     if panel_visible?(), do: send_event(:panel, :activity, nil)
     {:noreply, state}
   end
