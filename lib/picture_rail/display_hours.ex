@@ -40,13 +40,10 @@ defmodule PictureRail.DisplayHours do
 
   @doc ~s{The minutes after midnight of an `"HH:MM"` time, or `:error`.}
   @spec minutes(term()) :: {:ok, 0..1439} | :error
-  def minutes(<<h::binary-size(2), ":", m::binary-size(2)>>) do
-    with {hours, ""} when hours in 0..23 <- Integer.parse(h),
-         {minutes, ""} when minutes in 0..59 <- Integer.parse(m) do
-      {:ok, hours * 60 + minutes}
-    else
-      _ -> :error
-    end
+  def minutes(<<h1, h2, ":", m1, m2>>)
+      when h1 in ?0..?2 and h2 in ?0..?9 and m1 in ?0..?5 and m2 in ?0..?9 do
+    hours = (h1 - ?0) * 10 + h2 - ?0
+    if hours < 24, do: {:ok, hours * 60 + (m1 - ?0) * 10 + m2 - ?0}, else: :error
   end
 
   def minutes(_time), do: :error

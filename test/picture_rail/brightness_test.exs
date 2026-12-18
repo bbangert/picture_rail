@@ -57,7 +57,7 @@ defmodule PictureRail.BrightnessTest do
       {:ok, clock} = Agent.start_link(fn -> ~U[2026-12-18 12:00:00Z] end)
       hours = %{schedule: true, on_at: "07:00", off_at: "22:00", time_zone: "Etc/UTC"}
       Agent.update(ctx.settings, fn _ -> Map.merge(@manual, hours) end)
-      opts = ctx.opts ++ [now: fn -> Agent.get(clock, & &1) end, wake_ms: 60]
+      opts = ctx.opts ++ [now: fn -> Agent.get(clock, & &1) end, wake_ms: 300]
 
       pid = start_supervised!({Brightness, opts})
       await(dir, "204")
@@ -77,6 +77,7 @@ defmodule PictureRail.BrightnessTest do
       Agent.update(ctx.settings, fn _ -> @manual end)
       Agent.update(clock, fn _ -> ~U[2026-12-19 23:00:00Z] end)
       Process.sleep(20)
+      assert Process.alive?(pid)
       assert File.read!(Path.join(dir, "brightness")) == "204"
     end
 

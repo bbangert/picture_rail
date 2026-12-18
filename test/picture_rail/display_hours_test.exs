@@ -9,7 +9,20 @@ defmodule PictureRail.DisplayHoursTest do
     assert DisplayHours.minutes("00:00") == {:ok, 0}
     assert DisplayHours.minutes("23:59") == {:ok, 1439}
 
-    for bad <- ["24:00", "7:00", "07:60", "0700", "ab:cd", "-1:00", "07:00 ", nil, 700],
+    for bad <- [
+          "24:00",
+          "7:00",
+          "07:60",
+          "0700",
+          "ab:cd",
+          "-1:00",
+          "+7:00",
+          "07:+5",
+          "29:00",
+          "07:00 ",
+          nil,
+          700
+        ],
         do: assert(DisplayHours.minutes(bad) == :error)
 
     assert DisplayHours.time(450) == "07:30"
