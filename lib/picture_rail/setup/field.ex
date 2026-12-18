@@ -115,6 +115,8 @@ defmodule PictureRail.Setup.Field do
     if errors == [], do: {:ok, values}, else: {:error, Enum.reverse(errors)}
   end
 
+  # Emptied on the frame's keyboard: unset.
+  defp check(%__MODULE__{type: :time_zone} = field, ""), do: check(field, nil)
   defp check(%__MODULE__{required?: true}, nil), do: {:error, "is required"}
   defp check(%__MODULE__{default: default}, nil), do: {:ok, default}
   defp check(%__MODULE__{type: type} = field, value), do: check_type(type, field, value)

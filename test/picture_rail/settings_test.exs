@@ -156,7 +156,14 @@ defmodule PictureRail.SettingsTest do
     assert {:ok, %{screen: %{time_zone: nil, brightness: 50}}} =
              Settings.parse(%{"screen" => %{"brightness" => 50, "time_zone" => nil}})
 
+    # emptied on the frame's keyboard
+    assert {:ok, %{screen: %{time_zone: nil}}} =
+             Settings.parse(%{"screen" => %{"time_zone" => ""}})
+
     hours = %{"schedule" => true, "on_at" => "06:30", "off_at" => "23:00"}
+
+    assert Settings.parse(%{"screen" => Map.put(hours, "time_zone", "")}) ==
+             {:error, ["screen.time_zone is needed for the display hours"]}
 
     assert {:ok, settings} =
              Settings.parse(%{"screen" => Map.put(hours, "time_zone", "Europe/Berlin")})
