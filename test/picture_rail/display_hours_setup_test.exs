@@ -51,7 +51,7 @@ defmodule PictureRail.DisplayHoursSetupTest do
     assert Setup.step(on_at, nil, 1) == "07:15"
   end
 
-  test "the frame shows the times as steppers and the time zone as text" do
+  test "the frame shows the times as steppers and the time zone as one to pick" do
     public = Settings.public(Settings.defaults())
     draft = Setup.draft(:display, public)
     setup = %{section: :display, draft: draft, errors: %{}, choices: %{}}
@@ -83,7 +83,10 @@ defmodule PictureRail.DisplayHoursSetupTest do
 
     state = Controller.pick(id, state)
     assert state.picking == {id, nil}
-    assert Controller.expose(state, deps, nil).busy?
+    # an open list doesn't keep the panel up, and closing the editor closes it
+    assert %{picking: {^id, nil}, busy?: false} = Controller.expose(state, deps, nil)
+    assert Controller.close(nil, state).picking == nil
+    assert Controller.discard(nil, state, deps).picking == nil
 
     state = Controller.pick_region("Europe", state)
     assert state.picking == {id, "Europe"}

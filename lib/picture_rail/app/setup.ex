@@ -525,7 +525,7 @@ defmodule PictureRail.App.Setup do
   def expose(state, deps, _params) do
     busy? =
       state.section != nil and
-        (state.editing != nil or state.picking != nil or state.pending != %{} or
+        (state.editing != nil or state.pending != %{} or
            wifi_busy?(state, deps) or
            state.draft != Setup.draft(state.section, public(deps)))
 

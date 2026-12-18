@@ -248,16 +248,19 @@ defmodule PictureRail.View.SetupPage do
 
   defp section_w(ctx), do: Kernel.min(@section_w, ctx.content_w)
 
-  defp section_blocks(ctx, %{picking: {id, region}} = setup, section) do
+  defp section_blocks(ctx, setup, section) do
     color = Theme.hex(@colors[section])
-    field = Setup.field(section, setup.draft, id)
-    label = if field, do: field.label, else: ""
-    picker_blocks(ctx, {label, region, Setup.get(setup.draft, id)}, color)
+
+    with %{picking: {id, region}} <- setup,
+         %Field{label: label} <- Setup.field(section, setup.draft, id) do
+      picker_blocks(ctx, {label, region, Setup.get(setup.draft, id)}, color)
+    else
+      _ -> field_section_blocks(ctx, setup, color)
+    end
   end
 
-  defp section_blocks(ctx, setup, section) do
+  defp field_section_blocks(ctx, setup, color) do
     public = ctx.settings.settings
-    color = Theme.hex(@colors[section])
 
     source_picker(ctx, setup, color) ++
       Enum.flat_map(field_rows(setup, public, ctx.photos), &field_blocks(ctx, &1, color)) ++
