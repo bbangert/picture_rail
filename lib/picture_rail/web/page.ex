@@ -114,7 +114,8 @@ defmodule PictureRail.Web.Page do
     options =
       for zone <- zones do
         selected = if zone == i.value, do: " selected", else: ""
-        ~s{<option value="#{h(zone)}"#{selected}>#{h(String.replace(zone, "_", " "))}</option>}
+
+        ~s{<option value="#{h(zone)}"#{selected}>#{h(PictureRail.DisplayHours.label(zone))}</option>}
       end
 
     ~s{<select id="#{dom_id(i.id)}" name="#{name(i.id)}"><option value="">Not set</option>#{options}</select>} <>

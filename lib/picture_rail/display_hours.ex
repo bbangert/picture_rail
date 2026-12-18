@@ -31,6 +31,27 @@ defmodule PictureRail.DisplayHours do
   @spec time_zones() :: [String.t()]
   def time_zones, do: @zones
 
+  @doc """
+  The time zones by the part of the world their names start with, for
+  picking one in two steps: `[{"America", ["America/Adak", ...]}, ...]`.
+  """
+  @spec regions() :: [{String.t(), [String.t()]}]
+  def regions do
+    @zones |> Enum.group_by(&region/1) |> Enum.sort()
+  end
+
+  @doc ~s{The part of the world in a zone's name: `"America"`.}
+  @spec region(String.t()) :: String.t()
+  def region(zone), do: zone |> String.split("/", parts: 2) |> hd()
+
+  @doc ~s{A zone's name as it's shown: `"America/Los Angeles"`.}
+  @spec label(String.t()) :: String.t()
+  def label(zone), do: String.replace(zone, "_", " ")
+
+  @doc ~s{A zone's name within its region: `"Los Angeles"`, `"Indiana/Knox"`.}
+  @spec place(String.t()) :: String.t()
+  def place(zone), do: zone |> String.split("/", parts: 2) |> List.last() |> label()
+
   @doc "Whether `name` is a time zone (older names for one count)."
   @spec time_zone?(term()) :: boolean()
   def time_zone?(name) when is_binary(name),
