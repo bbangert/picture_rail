@@ -65,6 +65,9 @@ defmodule PictureRail.MixProject do
       {:hassock, "~> 0.4.1"},
       {:req, "~> 0.7.5"},
       {:jason, "~> 1.4"},
+      # Time zones, for the display hours. Its data is compiled in: it
+      # downloads and writes nothing unless its updater is started.
+      {:tz, "~> 0.28.4"},
       {:elixir_make, "~> 0.10", runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},

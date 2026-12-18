@@ -149,6 +149,45 @@ defmodule PictureRail.SettingsTest do
              Settings.parse(%{"slideshow" => %{"interval_ms" => 1_000, "fade_ms" => 1_000}})
   end
 
+  test "display hours: off by default, and they need a time zone and two times" do
+    assert %{schedule: false, on_at: "07:00", off_at: "22:00", time_zone: nil} =
+             Settings.defaults().screen
+
+    assert {:ok, %{screen: %{time_zone: nil, brightness: 50}}} =
+             Settings.parse(%{"screen" => %{"brightness" => 50, "time_zone" => nil}})
+
+    # emptied on the frame's keyboard
+    assert {:ok, %{screen: %{time_zone: nil}}} =
+             Settings.parse(%{"screen" => %{"time_zone" => ""}})
+
+    hours = %{"schedule" => true, "on_at" => "06:30", "off_at" => "23:00"}
+
+    assert Settings.parse(%{"screen" => Map.put(hours, "time_zone", "")}) ==
+             {:error, ["screen.time_zone is needed for the display hours"]}
+
+    assert {:ok, settings} =
+             Settings.parse(%{"screen" => Map.put(hours, "time_zone", "Europe/Berlin")})
+
+    assert %{schedule: true, on_at: "06:30", off_at: "23:00", time_zone: "Europe/Berlin"} =
+             settings.screen
+
+    assert Settings.values(settings, "screen")["time_zone"] == "Europe/Berlin"
+
+    assert Settings.parse(%{"screen" => hours}) ==
+             {:error, ["screen.time_zone is needed for the display hours"]}
+
+    assert Settings.parse(%{
+             "screen" => %{hours | "off_at" => "06:30"} |> Map.put("time_zone", "Etc/UTC")
+           }) == {:error, ["screen.off_at must be another time than screen.on_at"]}
+
+    assert Settings.parse(%{"screen" => %{"on_at" => "7am", "time_zone" => "Home"}}) ==
+             {:error,
+              [
+                ~s{screen.on_at must be a time like "07:30"},
+                ~s{screen.time_zone must be a time zone like "America/Los_Angeles"}
+              ]}
+  end
+
   test "bad JSON and non-objects are reported" do
     assert {:error, ["not valid JSON: " <> _]} = Settings.decode("{")
     assert {:error, ["the settings file must contain a JSON object"]} = Settings.decode("[]")

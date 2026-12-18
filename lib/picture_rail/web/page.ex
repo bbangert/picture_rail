@@ -101,6 +101,26 @@ defmodule PictureRail.Web.Page do
       shown(i.id)
   end
 
+  defp input(%{field: %{type: :time}} = i) do
+    ~s{<input type="time" id="#{dom_id(i.id)}" name="#{name(i.id)}" value="#{h(i.value)}">} <>
+      shown(i.id)
+  end
+
+  # Every zone, and what's saved if that is an older name for one.
+  defp input(%{field: %{type: :time_zone}} = i) do
+    zones = PictureRail.DisplayHours.time_zones()
+    zones = if i.value in [nil, "" | zones], do: zones, else: [i.value | zones]
+
+    options =
+      for zone <- zones do
+        selected = if zone == i.value, do: " selected", else: ""
+        ~s{<option value="#{h(zone)}"#{selected}>#{h(String.replace(zone, "_", " "))}</option>}
+      end
+
+    ~s{<select id="#{dom_id(i.id)}" name="#{name(i.id)}"><option value="">Not set</option>#{options}</select>} <>
+      shown(i.id)
+  end
+
   # An input per link with its Remove button, and an empty one to add.
   defp input(%{field: %{type: :links} = f} = i) do
     links =
@@ -170,8 +190,8 @@ defmodule PictureRail.Web.Page do
     h1 { color: var(--peach); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
     .field { margin: 0 0 22px; }
     .field > label { display: block; color: var(--peach); text-transform: uppercase; margin-bottom: 6px; }
-    input[type=text], input[type=url], input[type=password], input[type=number] { width: 100%; padding: 12px 14px; font-size: 17px; color: #fff; background: #1a1a24; border: 2px solid var(--orange); border-radius: 12px; }
-    .number { display: flex; align-items: center; gap: 8px; } .number input { width: 9em; }
+    input[type=text], input[type=url], input[type=password], input[type=number], input[type=time] { width: 100%; padding: 12px 14px; font-size: 17px; color: #fff; background: #1a1a24; border: 2px solid var(--orange); border-radius: 12px; }
+    .number { display: flex; align-items: center; gap: 8px; } .number input { width: 9em; } input[type=time] { width: 9em; color-scheme: dark; }
     .help, .note { color: #bbb; font-size: 15px; margin: 6px 0 0; }
     .error { color: var(--red); margin: 6px 0 0; }
     .toggle, .choice { display: flex; align-items: center; gap: 10px; padding: 8px 0; }

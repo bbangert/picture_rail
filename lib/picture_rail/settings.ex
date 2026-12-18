@@ -92,7 +92,14 @@ defmodule PictureRail.Settings do
   @type t :: %__MODULE__{
           photo_source: PhotoSource.t() | nil,
           home_assistant: HomeAssistant.t() | nil,
-          screen: %{brightness: pos_integer(), auto_brightness: boolean()},
+          screen: %{
+            brightness: pos_integer(),
+            auto_brightness: boolean(),
+            schedule: boolean(),
+            on_at: String.t(),
+            off_at: String.t(),
+            time_zone: String.t() | nil
+          },
           slideshow: %{
             interval_ms: pos_integer(),
             fade_ms: non_neg_integer(),
@@ -167,10 +174,25 @@ defmodule PictureRail.Settings do
     end
   end
 
-  defp cross_checks(%{slideshow: %{interval_ms: interval, fade_ms: fade}}) when fade >= interval,
+  defp cross_checks(fields), do: fade_check(fields) ++ schedule_check(fields)
+
+  defp fade_check(%{slideshow: %{interval_ms: interval, fade_ms: fade}}) when fade >= interval,
     do: ["slideshow.fade_ms must be shorter than slideshow.interval_ms"]
 
-  defp cross_checks(_fields), do: []
+  defp fade_check(_fields), do: []
+
+  # Display hours need a time zone, and some hours on.
+  defp schedule_check(%{screen: %{schedule: true} = screen}) do
+    zone = if screen.time_zone == nil, do: ["screen.time_zone is needed for the display hours"]
+
+    same =
+      if screen.on_at == screen.off_at,
+        do: ["screen.off_at must be another time than screen.on_at"]
+
+    List.wrap(zone) ++ List.wrap(same)
+  end
+
+  defp schedule_check(_fields), do: []
 
   defp photo_source(map) do
     case {Map.get(map, "photo_source"), Map.get(map, "immich")} do
@@ -234,13 +256,18 @@ defmodule PictureRail.Settings do
   defp timings(map, name) do
     case Map.get(map, name, %{}) do
       %{} = section ->
-        with {:ok, values} <- Field.validate(Sections.fields(name), name, section) do
-          {:ok, Map.new(values, fn {key, value} -> {Sections.atom_key(key), value} end)}
-        end
+        with {:ok, values} <- Field.validate(Sections.fields(name), name, section),
+             do: {:ok, timing_values(name, values)}
 
       _other ->
         {:error, ["#{name} must be an object"]}
     end
+  end
+
+  # Over the defaults: a field without one is left out when it's unset.
+  defp timing_values(name, values) do
+    set = Map.new(values, fn {key, value} -> {Sections.atom_key(key), value} end)
+    Map.merge(Sections.defaults(name), set)
   end
 
   @doc """

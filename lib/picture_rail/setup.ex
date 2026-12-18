@@ -14,7 +14,8 @@ defmodule PictureRail.Setup do
     * `:home_assistant` - `"home_assistant"`
     * `:display` - "Slideshow & panel": `"slideshow"`, `"cache"`,
       `"panel"` and `"live_photo"`, after `"screen"` on devices with a
-      backlight (`PictureRail.Hardware.backlight/0`)
+      backlight (`PictureRail.Hardware.backlight/0`; "Dim with the room"
+      only with a light sensor too)
 
   A field is addressed by its id, `{file_section, key}`, and one link of a
   `:links` field by `{file_section, key, index}` (from 0). A draft maps
@@ -23,6 +24,7 @@ defmodule PictureRail.Setup do
   the saved values, so the stored one is kept.
   """
 
+  alias PictureRail.DisplayHours
   alias PictureRail.Hardware
   alias PictureRail.PhotoSource
   alias PictureRail.Settings.Sections
@@ -88,8 +90,17 @@ defmodule PictureRail.Setup do
   def fields(:home_assistant, _draft),
     do: for(%Field{ui?: true} = f <- Sections.fields("home_assistant"), do: {"home_assistant", f})
 
-  def fields(:display, _draft),
-    do: for(name <- display(), %Field{ui?: true} = f <- Sections.fields(name), do: {name, f})
+  def fields(:display, _draft) do
+    for name <- display(), %Field{ui?: true} = f <- Sections.fields(name), shown?(name, f) do
+      {name, f}
+    end
+  end
+
+  # Without a light sensor there's nothing to follow.
+  defp shown?("screen", %Field{key: "auto_brightness"}),
+    do: match?(%{light: %{}}, Hardware.backlight())
+
+  defp shown?(_name, _field), do: true
 
   @doc "The file sections a section saves."
   @spec file_sections(section()) :: [String.t()]
@@ -325,8 +336,26 @@ defmodule PictureRail.Setup do
 
   defp retype(%Field{label: label}), do: {:error, "#{label} #{Field.retype()}"}
 
-  @doc "Step an `:integer` or `:seconds` value by one `step` up (`1`) or down (`-1`)."
-  @spec step(Field.t(), integer() | nil, 1 | -1) :: integer()
+  @doc """
+  Step an `:integer` or `:seconds` value by one `step` up (`1`) or down
+  (`-1`), or a `:time` by `step` minutes, round the clock.
+  """
+  @spec step(Field.t(), integer() | String.t() | nil, 1 | -1) :: integer() | String.t()
+  def step(%Field{type: :time} = field, value, direction) do
+    minutes =
+      case DisplayHours.minutes(value || field.default) do
+        {:ok, minutes} -> minutes
+        :error -> 0
+      end
+
+    step = field.step || 1
+    # from a time between steps, to the next one
+    stepped =
+      if direction == 1, do: div(minutes, step) + 1, else: div(minutes + step - 1, step) - 1
+
+    DisplayHours.time(stepped * step)
+  end
+
   def step(%Field{} = field, value, direction) do
     step = field.step || 1
     value = (value || field.default || 0) + direction * step

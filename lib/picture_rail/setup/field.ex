@@ -18,6 +18,8 @@ defmodule PictureRail.Setup.Field do
     * `:integer` - an integer within `min`..`max`
     * `:seconds` - a duration, stored in milliseconds (`min`, `max` and
       `step` are in milliseconds too) and shown in seconds
+    * `:time` - a time of day, `"HH:MM"` (24 hours)
+    * `:time_zone` - an IANA time zone name (`"America/Los_Angeles"`)
     * `{:choices, :multi}` - a list of strings picked from choices the
       section provides (a photo source's `choices/2`)
     * `:links` - a list of links, each added, edited and removed on its own
@@ -41,6 +43,8 @@ defmodule PictureRail.Setup.Field do
   type (512 when unset); it isn't checked in the file.
   """
 
+  alias PictureRail.DisplayHours
+
   @enforce_keys [:key, :label, :type]
   defstruct [
     :key,
@@ -60,7 +64,16 @@ defmodule PictureRail.Setup.Field do
   ]
 
   @type type ::
-          :url | :text | :secret | :toggle | :integer | :seconds | {:choices, :multi} | :links
+          :url
+          | :text
+          | :secret
+          | :toggle
+          | :integer
+          | :seconds
+          | :time
+          | :time_zone
+          | {:choices, :multi}
+          | :links
 
   @type t :: %__MODULE__{
           key: String.t(),
@@ -102,6 +115,8 @@ defmodule PictureRail.Setup.Field do
     if errors == [], do: {:ok, values}, else: {:error, Enum.reverse(errors)}
   end
 
+  # Emptied on the frame's keyboard: unset.
+  defp check(%__MODULE__{type: :time_zone} = field, ""), do: check(field, nil)
   defp check(%__MODULE__{required?: true}, nil), do: {:error, "is required"}
   defp check(%__MODULE__{default: default}, nil), do: {:ok, default}
   defp check(%__MODULE__{type: type} = field, value), do: check_type(type, field, value)
@@ -130,6 +145,19 @@ defmodule PictureRail.Setup.Field do
       true ->
         {:ok, value}
     end
+  end
+
+  defp check_type(:time, _field, value) do
+    case DisplayHours.minutes(value) do
+      {:ok, _minutes} -> {:ok, value}
+      :error -> {:error, ~s{must be a time like "07:30"}}
+    end
+  end
+
+  defp check_type(:time_zone, _field, value) do
+    if DisplayHours.time_zone?(value),
+      do: {:ok, value},
+      else: {:error, ~s{must be a time zone like "America/Los_Angeles"}}
   end
 
   defp check_type({:choices, :multi}, _field, value) do
