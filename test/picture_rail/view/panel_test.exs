@@ -189,4 +189,15 @@ defmodule PictureRail.View.PanelTest do
     assert Panel.setup_view?({:setup, :display})
     refute Panel.setup_view?(:overview)
   end
+
+  test "a list being picked from pages on its own, on its section's view only" do
+    setup = %{section: :display, picking: {{"screen", "time_zone"}, nil}, pick_page: 3}
+    assert Panel.picking?(%{panel: %{view: {:setup, :display}}, setup: setup})
+    # left open, on the way back to the overview or another section
+    refute Panel.picking?(%{panel: %{view: :setup}, setup: setup})
+    refute Panel.picking?(%{panel: %{view: {:setup, :wifi}}, setup: setup})
+    refute Panel.picking?(%{panel: %{view: {:setup, :display}}, setup: %{setup | picking: nil}})
+    refute Panel.picking?(%{panel: %{view: {:setup, :display}}, setup: nil})
+    refute Panel.picking?(%{panel: %{view: :overview}})
+  end
 end

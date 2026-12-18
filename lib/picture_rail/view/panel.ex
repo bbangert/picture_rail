@@ -573,9 +573,13 @@ defmodule PictureRail.View.Panel do
       else: event(ctx.panel, :page, target)
   end
 
-  defp picking?(ctx) do
-    setup_view?(ctx.panel.view) and match?(%{picking: {_id, _region}}, Map.get(ctx, :setup))
-  end
+  @doc false
+  # Only on the view of the section being edited: the overview pages as ever.
+  @spec picking?(map()) :: boolean()
+  def picking?(%{panel: %{view: {:setup, section}}} = ctx),
+    do: match?(%{section: ^section, picking: {_id, _region}}, Map.get(ctx, :setup))
+
+  def picking?(_ctx), do: false
 
   @doc false
   # Pack blocks into pages of at most `avail` px. A heading stays with its
