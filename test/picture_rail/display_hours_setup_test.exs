@@ -2,8 +2,9 @@ defmodule PictureRail.DisplayHoursSetupTest do
   # sets the hardware module
   use ExUnit.Case, async: false
 
-  alias PictureRail.{Settings, Setup}
-  alias PictureRail.View.SetupPage
+  alias PictureRail.App.Setup, as: Controller
+  alias PictureRail.{DisplayHours, Settings, Setup}
+  alias PictureRail.View.{SetupPage, Theme}
   alias PictureRail.Web.{Form, Page}
 
   defmodule Backlit do
@@ -50,7 +51,7 @@ defmodule PictureRail.DisplayHoursSetupTest do
     assert Setup.step(on_at, nil, 1) == "07:15"
   end
 
-  test "the frame shows the times as steppers and the time zone as text" do
+  test "the frame shows the times as steppers and the time zone as one to pick" do
     public = Settings.public(Settings.defaults())
     draft = Setup.draft(:display, public)
     setup = %{section: :display, draft: draft, errors: %{}, choices: %{}}
@@ -62,8 +63,93 @@ defmodule PictureRail.DisplayHoursSetupTest do
     assert {:stepper, _, "On at", "07:00", true, true, nil} =
              List.keyfind(rows, {"screen", "on_at"}, 1)
 
-    assert {:text, _, "Time zone", nil, false, nil} =
-             List.keyfind(rows, {"screen", "time_zone"}, 1)
+    assert {:pick, _, "Time zone", nil, nil} = List.keyfind(rows, {"screen", "time_zone"}, 1)
+
+    set = put_in(setup, [:draft, {"screen", "time_zone"}], "America/Los_Angeles")
+
+    assert {:pick, _, "Time zone", "America/Los Angeles", nil} =
+             set |> SetupPage.field_rows(public, nil) |> List.keyfind({"screen", "time_zone"}, 1)
+  end
+
+  test "the frame picks a time zone from a list: the part of the world, then the zone" do
+    id = {"screen", "time_zone"}
+    deps = %{settings: %{settings: Settings.public(Settings.defaults())}}
+    state = Controller.open(:display, Controller.init(nil, deps), deps, %{})
+    assert state.picking == nil
+
+    # nothing but a time zone is picked, and it has no keyboard
+    assert Controller.pick({"screen", "on_at"}, state).picking == nil
+    assert Controller.edit(id, state).editing == nil
+
+    state = Controller.pick(id, state)
+    assert state.picking == {id, nil}
+    # an open list doesn't keep the panel up, and closing the editor closes it
+    assert %{picking: {^id, nil}, busy?: false} = Controller.expose(state, deps, nil)
+    assert Controller.close(nil, state).picking == nil
+    assert Controller.discard(nil, state, deps).picking == nil
+
+    # its pages are its own, from the first for each list
+    assert Controller.pick_page(2, Controller.init(nil, deps)).pick_page == 0
+    state = Controller.pick_page(2, state)
+    assert Controller.expose(state, deps, nil).pick_page == 2
+    state = Controller.pick_region("Europe", state)
+    assert {state.picking, state.pick_page} == {{id, "Europe"}, 0}
+    assert Controller.pick_page(-1, state).pick_page == 0
+    assert Controller.pick_region(nil, state).picking == {id, nil}
+    assert Controller.pick_cancel(nil, state).picking == nil
+
+    state = Controller.pick_set("Europe/Berlin", state)
+    assert state.picking == nil
+    assert state.draft[id] == "Europe/Berlin"
+
+    # opens on the part of the world of the zone that's set
+    state = Controller.pick(id, state)
+    assert state.picking == {id, "Europe"}
+    state = Controller.pick_set(nil, state)
+    assert state.draft[id] == nil
+
+    # not without the list open
+    assert Controller.pick_set("Europe/Berlin", state).draft[id] == nil
+  end
+
+  test "the list: a pill per part of the world, then per zone" do
+    ctx = %{cols: 4, content_w: 1200, setup: %{}}
+    regions = DisplayHours.regions()
+    assert {"America", zones} = List.keyfind(regions, "America", 0)
+    assert "America/Los_Angeles" in zones
+    assert DisplayHours.place("America/Indiana/Knox") == "Indiana/Knox"
+    assert DisplayHours.place("Etc/UTC") == "UTC"
+
+    pills = fn blocks -> for {:row, _h, pills, _heading} <- blocks, pill <- pills, do: pill end
+
+    [{:heading, _, "Time zone"} | _] =
+      top =
+      SetupPage.picker_blocks(ctx, {"Time zone", nil, nil}, Theme.hex(:orange))
+
+    # with Not set and Cancel
+    assert length(pills.(top)) == length(regions) + 2
+
+    [{:heading, _, "Time zone: America"} | _] =
+      america =
+      SetupPage.picker_blocks(
+        ctx,
+        {"Time zone", "America", "America/Denver"},
+        Theme.hex(:orange)
+      )
+
+    assert length(pills.(america)) == length(zones) + 2
+
+    # a part of the world there isn't: the parts again
+    assert length(
+             pills.(
+               SetupPage.picker_blocks(
+                 ctx,
+                 {"Time zone", "Mars", nil},
+                 Theme.hex(:orange)
+               )
+             )
+           ) ==
+             length(regions) + 2
   end
 
   test "the web page has a time input and a list of zones, and reads them back" do

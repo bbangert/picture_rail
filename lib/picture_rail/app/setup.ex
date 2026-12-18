@@ -21,6 +21,11 @@ defmodule PictureRail.App.Setup do
     * `:edit` - open the keyboard on a text field (`id`); a secret starts
       empty (the stored one is never shown) and is held as a
       `PictureRail.Setup.Secret`
+    * `:pick` - open the list a `:time_zone` field is picked from (`id`);
+      `:pick_region` - show a part of the world's zones (its name), or the
+      parts again (`nil`); `:pick_set` - take a zone, or none (`nil`);
+      `:pick_page` - turn the list to page `n`; `:pick_cancel` - close
+      the list
     * `:kb` - a keyboard key that's the app's (`PictureRail.View.Keyboard`):
       shift, layers, `:done` (keep the typed value), `:cancel` (put back
       the value from before), and every key of a masked secret
@@ -46,7 +51,7 @@ defmodule PictureRail.App.Setup do
   tasks (the `:stored` callback), never this state.
 
   Exposes `%{section:, draft:, errors:, message:, choices:, check:,
-  saving?:, joining?:, busy?:, editing:, keyboard:, reveal?:, edits:}`: `editing` the
+  saving?:, joining?:, busy?:, editing:, picking:, pick_page:, keyboard:, reveal?:, edits:}`: `editing` the
   id the keyboard is open on, `keyboard` its layer and shift, `edits`
   counts keyboard openings (the field is keyed on it, so it mounts
   focused); `errors` by field id, `message` `{:ok | :error,
@@ -71,6 +76,11 @@ defmodule PictureRail.App.Setup do
       :discard,
       :close,
       :edit,
+      :pick,
+      :pick_region,
+      :pick_set,
+      :pick_page,
+      :pick_cancel,
       :kb,
       :reveal,
       :wifi_pick,
@@ -81,6 +91,7 @@ defmodule PictureRail.App.Setup do
 
   require Logger
 
+  alias PictureRail.DisplayHours
   alias PictureRail.Setup
   alias PictureRail.Setup.{Field, Keyboard, Secret}
 
@@ -97,6 +108,8 @@ defmodule PictureRail.App.Setup do
       check: nil,
       pending: %{},
       editing: nil,
+      picking: nil,
+      pick_page: 0,
       before: nil,
       keyboard: Keyboard.new(),
       reveal?: false,
@@ -220,7 +233,7 @@ defmodule PictureRail.App.Setup do
 
   def edit(id, %{section: section} = state) when section != nil do
     case Setup.field(section, state.draft, id) do
-      %Field{type: type} when type in [:text, :url, :secret, :time_zone] ->
+      %Field{type: type} when type in [:text, :url, :secret] ->
         before = Map.fetch(state.draft, Setup.field_id(id))
 
         draft =
@@ -244,6 +257,36 @@ defmodule PictureRail.App.Setup do
   end
 
   def edit(_id, state), do: state
+
+  def pick(id, %{section: section} = state) when section != nil do
+    case Setup.field(section, state.draft, id) do
+      %Field{type: :time_zone} ->
+        region = with zone when is_binary(zone) <- state.draft[id], do: DisplayHours.region(zone)
+        %{state | picking: {id, region}, pick_page: 0}
+
+      _ ->
+        state
+    end
+  end
+
+  def pick(_id, state), do: state
+
+  def pick_region(region, %{picking: {id, _}} = state) when is_binary(region) or region == nil,
+    do: %{state | picking: {id, region}, pick_page: 0}
+
+  def pick_region(_region, state), do: state
+
+  def pick_page(n, %{picking: {_id, _region}} = state) when is_integer(n) and n >= 0,
+    do: %{state | pick_page: n}
+
+  def pick_page(_n, state), do: state
+
+  def pick_set(zone, %{picking: {id, _}} = state) when is_binary(zone) or zone == nil,
+    do: %{change(state, id, fn _old -> zone end) | picking: nil}
+
+  def pick_set(_zone, state), do: state
+
+  def pick_cancel(_payload, state), do: %{state | picking: nil}
 
   def kb(_key, %{editing: nil} = state), do: state
 
@@ -490,7 +533,8 @@ defmodule PictureRail.App.Setup do
   def expose(state, deps, _params) do
     busy? =
       state.section != nil and
-        (state.editing != nil or state.pending != %{} or wifi_busy?(state, deps) or
+        (state.editing != nil or state.pending != %{} or
+           wifi_busy?(state, deps) or
            state.draft != Setup.draft(state.section, public(deps)))
 
     %{
@@ -504,6 +548,8 @@ defmodule PictureRail.App.Setup do
       joining?: :join in Map.values(state.pending),
       busy?: busy?,
       editing: state.editing,
+      picking: state.picking,
+      pick_page: state.pick_page,
       keyboard: state.keyboard,
       reveal?: state.reveal?,
       edits: state.edits

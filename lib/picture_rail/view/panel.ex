@@ -311,7 +311,7 @@ defmodule PictureRail.View.Panel do
         fill: Theme.color(if(ok?, do: Theme.hex(:bluey), else: Theme.dim(Theme.hex(:bluey)))),
         height: 52,
         width: px(130),
-        attrs: if(ok?, do: [Event.on_press(event(ctx.panel, :page, target))], else: [])
+        attrs: if(ok?, do: [Event.on_press(turn_page(ctx, target))], else: [])
       )
     end
 
@@ -552,14 +552,34 @@ defmodule PictureRail.View.Panel do
 
     pages = ctx |> blocks(ctx.panel.view, ctx.ha.slice) |> paginate(avail_h)
     count = length(pages)
-    page = ctx.panel |> Map.get(:page, 0) |> Kernel.max(0) |> Kernel.min(count - 1)
+    page = ctx |> current_page() |> Kernel.max(0) |> Kernel.min(count - 1)
 
     swipes =
-      swipes(:on_swipe_up, page + 1 < count, event(ctx.panel, :page, page + 1)) ++
-        swipes(:on_swipe_down, page > 0, event(ctx.panel, :page, page - 1))
+      swipes(:on_swipe_up, page + 1 < count, turn_page(ctx, page + 1)) ++
+        swipes(:on_swipe_down, page > 0, turn_page(ctx, page - 1))
 
     {render_page(Enum.at(pages, page, [])), swipes, %{page: page, count: count}}
   end
+
+  # A list a Setup field is picked from has pages of its own (the `:setup`
+  # controller's), so the section is where it was once the list closes.
+  defp current_page(ctx) do
+    if picking?(ctx), do: Map.get(ctx.setup, :pick_page, 0), else: Map.get(ctx.panel, :page, 0)
+  end
+
+  defp turn_page(ctx, target) do
+    if picking?(ctx),
+      do: event(ctx.setup, :pick_page, target),
+      else: event(ctx.panel, :page, target)
+  end
+
+  @doc false
+  # Only on the view of the section being edited: the overview pages as ever.
+  @spec picking?(map()) :: boolean()
+  def picking?(%{panel: %{view: {:setup, section}}} = ctx),
+    do: match?(%{section: ^section, picking: {_id, _region}}, Map.get(ctx, :setup))
+
+  def picking?(_ctx), do: false
 
   @doc false
   # Pack blocks into pages of at most `avail` px. A heading stays with its

@@ -13,7 +13,7 @@ defmodule PictureRail.View.SetupPage do
   use Emerge.UI
   use Solve.Lookup, :helpers
 
-  alias PictureRail.{PhotoSource, Setup}
+  alias PictureRail.{DisplayHours, PhotoSource, Setup}
   alias PictureRail.Setup.{Field, Secret}
   alias PictureRail.View.{Keyboard, LCARS, QR, Theme}
 
@@ -98,6 +98,8 @@ defmodule PictureRail.View.SetupPage do
     * `{:stepper, id, label, text, down?, up?, error}`
     * `{:text, id, label, text, set?, error}` - `text` is the value, a
       masked secret, or `nil` when there's nothing
+    * `{:pick, id, label, text, error}` - a value picked from a list
+      (`picker_blocks/3`), `text` `nil` when there's none
     * `{:choices, id, label, choices, selected, error}` - `choices` as the
       controller has them (`:idle`, `:loading`, `{:ok, list}`, `{:error, text}`)
     * `{:links, id, label, item, links, error}` - `links` as `{item_id,
@@ -126,6 +128,9 @@ defmodule PictureRail.View.SetupPage do
 
   defp field_row(%Field{type: :time} = f, id, value, error, _setup, _draft, _public),
     do: {:stepper, id, f.label, value || f.default, true, true, error}
+
+  defp field_row(%Field{type: :time_zone} = f, id, value, error, _setup, _draft, _public),
+    do: {:pick, id, f.label, if(is_binary(value), do: DisplayHours.label(value)), error}
 
   defp field_row(%Field{type: :secret} = f, id, value, error, _setup, draft, public) do
     set? = Setup.secret_set?(id, draft, public)
@@ -244,12 +249,85 @@ defmodule PictureRail.View.SetupPage do
   defp section_w(ctx), do: Kernel.min(@section_w, ctx.content_w)
 
   defp section_blocks(ctx, setup, section) do
-    public = ctx.settings.settings
     color = Theme.hex(@colors[section])
+
+    with %{picking: {id, region}} <- setup,
+         %Field{label: label} <- Setup.field(section, setup.draft, id) do
+      picker_blocks(ctx, {label, region, Setup.get(setup.draft, id)}, color)
+    else
+      _ -> field_section_blocks(ctx, setup, color)
+    end
+  end
+
+  defp field_section_blocks(ctx, setup, color) do
+    public = ctx.settings.settings
 
     source_picker(ctx, setup, color) ++
       Enum.flat_map(field_rows(setup, public, ctx.photos), &field_blocks(ctx, &1, color)) ++
       footer(ctx, setup)
+  end
+
+  @doc """
+  The list a time zone is picked from, in place of the section's fields:
+  the parts of the world, then (`region`) the zones of one. `current` is
+  the zone set now.
+  """
+  @spec picker_blocks(map(), {String.t(), String.t() | nil, String.t() | nil}, integer()) ::
+          [tuple()]
+  def picker_blocks(ctx, {label, region, current}, color) do
+    per_row = Kernel.max(ctx.cols - 1, 1)
+    w = column_w(ctx, per_row)
+    {title, choices, back} = picker_choices(ctx.setup, label, region, current)
+    heading = {:heading, color, title}
+
+    pills =
+      for {text, current?, press} <- choices do
+        LCARS.pill(
+          label: LCARS.fit(String.upcase(text), 30),
+          fill: choice_fill(color, current?),
+          height: @choice_h,
+          width: px(w),
+          attrs: [Event.on_press(press)]
+        )
+      end
+
+    controls =
+      for {text, press} <- [back, {"CANCEL", event(ctx.setup, :pick_cancel)}] do
+        LCARS.pill(
+          label: text,
+          color: Theme.hex(:mauve),
+          height: @choice_h,
+          width: px(@control_w),
+          attrs: [Event.on_press(press)]
+        )
+      end
+
+    rows = pills |> Enum.chunk_every(per_row) |> Enum.map(&{:row, @choice_h, &1, heading})
+    [heading, {:row, @choice_h, controls, heading}] ++ rows
+  end
+
+  # The list's title, its choices (`{text, current?, press}`) and the pill
+  # beside Cancel.
+  defp picker_choices(setup, label, region, current) do
+    regions = DisplayHours.regions()
+
+    case List.keyfind(regions, region, 0) do
+      {region, zones} ->
+        choices =
+          for zone <- zones,
+              do: {DisplayHours.place(zone), zone == current, event(setup, :pick_set, zone)}
+
+        {"#{label}: #{region}", choices, {"REGIONS", event(setup, :pick_region, nil)}}
+
+      nil ->
+        here = current && DisplayHours.region(current)
+
+        choices =
+          for {name, _zones} <- regions,
+              do: {name, name == here, event(setup, :pick_region, name)}
+
+        {label, choices, {"NOT SET", event(setup, :pick_set, nil)}}
+    end
   end
 
   # -- Settings on your phone --
@@ -559,6 +637,30 @@ defmodule PictureRail.View.SetupPage do
       )
 
     [field_row_block(label, [value, edit], error)]
+  end
+
+  defp field_blocks(ctx, {:pick, id, label, shown, error}, color) do
+    value =
+      el(
+        [
+          center_y(),
+          Font.family("Noto Sans"),
+          Font.size(Theme.size(:label)),
+          Font.color(Theme.color(if(shown, do: :white, else: :grey)))
+        ],
+        text(LCARS.fit(shown || "not set", 40))
+      )
+
+    choose =
+      LCARS.pill(
+        label: "CHOOSE",
+        color: color,
+        height: 64,
+        width: px(@control_w),
+        attrs: [Event.on_press(event(ctx.setup, :pick, id))]
+      )
+
+    [field_row_block(label, [value, choose], error)]
   end
 
   defp field_blocks(ctx, {:choices, id, label, choices, selected, error}, color) do
