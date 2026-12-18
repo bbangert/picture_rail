@@ -88,8 +88,13 @@ defmodule PictureRail.DisplayHoursSetupTest do
     assert Controller.close(nil, state).picking == nil
     assert Controller.discard(nil, state, deps).picking == nil
 
+    # its pages are its own, from the first for each list
+    assert Controller.pick_page(2, Controller.init(nil, deps)).pick_page == 0
+    state = Controller.pick_page(2, state)
+    assert Controller.expose(state, deps, nil).pick_page == 2
     state = Controller.pick_region("Europe", state)
-    assert state.picking == {id, "Europe"}
+    assert {state.picking, state.pick_page} == {{id, "Europe"}, 0}
+    assert Controller.pick_page(-1, state).pick_page == 0
     assert Controller.pick_region(nil, state).picking == {id, nil}
     assert Controller.pick_cancel(nil, state).picking == nil
 
