@@ -71,6 +71,32 @@ defmodule PictureRail.FirmwareGuardTest do
     assert_stopped(pid)
   end
 
+  test "without a viewport, a failed validation is retried, past the deadline too" do
+    test = self()
+
+    validate =
+      polls(fn n ->
+        send(test, {:tried, n})
+        if n < 4, do: {:error, :busy}, else: :ok
+      end)
+
+    capture_log(fn ->
+      {:ok, pid} =
+        start_guard(
+          view?: false,
+          viewport: fn -> nil end,
+          validate: validate,
+          steady_ms: 20,
+          deadline_ms: 30
+        )
+
+      assert_receive {:tried, 4}, 1_000
+      assert_stopped(pid)
+    end)
+
+    refute_received :rebooted
+  end
+
   test "it validates once the same viewport has been up for steady_ms" do
     viewport = fresh_pid()
     started = now()
@@ -97,9 +123,9 @@ defmodule PictureRail.FirmwareGuardTest do
           stable
       end)
 
-    {:ok, _} = start_guard(viewport: viewport)
+    {:ok, _} = start_guard(viewport: viewport, deadline_ms: 10_000)
 
-    assert_receive {:validated, at}, 1_500
+    assert_receive {:validated, at}, 9_000
     assert at - last_replacement(nil) >= 200
   end
 
@@ -176,5 +202,36 @@ defmodule PictureRail.FirmwareGuardTest do
     assert_stopped(pid)
     refute_received :rebooted
     refute_received {:validated, _}
+  end
+
+  test "missing local hardware prevents trial acceptance" do
+    stable = self()
+
+    {:ok, _} =
+      start_guard(
+        viewport: fn -> stable end,
+        health: fn -> false end,
+        deadline_ms: 150,
+        steady_ms: 30
+      )
+
+    assert_receive :rebooted, 1500
+    refute_received {:validated, _}
+  end
+
+  test "persistent validation errors cannot extend the trial" do
+    stable = self()
+
+    capture_log(fn ->
+      {:ok, _} =
+        start_guard(
+          viewport: fn -> stable end,
+          validate: fn -> {:error, :disk} end,
+          deadline_ms: 200,
+          steady_ms: 40
+        )
+
+      assert_receive :rebooted, 1500
+    end)
   end
 end

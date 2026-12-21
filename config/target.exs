@@ -4,7 +4,29 @@ import Config
 # library documentation for more control in ordering how OTP
 # applications are started and handling failures.
 
-config :shoehorn, init: [:nerves_runtime, :nerves_pack]
+profile = System.get_env("RAIL_PROFILE", "developer")
+developer? = profile == "developer"
+
+config :shoehorn,
+  init: if(developer?, do: [:nerves_runtime, :nerves_pack], else: [:nerves_runtime])
+
+unless developer? do
+  system =
+    System.fetch_env!(
+      if Mix.target() == :frame156, do: "FRAME156_SYSTEM_PATH", else: "PF1007L_SYSTEM_PATH"
+    )
+
+  unless File.read!(Path.join(system, "rail-profile")) == profile do
+    Mix.raise("Prepare a separate system using scripts/ota-build first")
+  end
+
+  config :nerves_runtime, init_module: nil
+  config :picture_rail, require_storage: true, ota: true
+
+  config :nerves, :firmware,
+    rootfs_overlay: List.wrap(System.get_env("RAIL_VERIFIED_OVERLAY")),
+    fwup_conf: Path.join(system, "fwup.conf")
+end
 
 # New firmware is validated by PictureRail.FirmwareGuard once the viewport
 # has run steadily, not by nerves_runtime's startup guard (which validates
@@ -40,27 +62,29 @@ config :nerves_time, time_file: "/tmp/.nerves_time"
 # runtime.exs for logger configuration.
 config :logger, :default_handler, false
 
-# Configure the device for SSH IEx prompt access and firmware updates
-#
-# * See https://nerves-ssh.hexdocs.pm/readme.html for general SSH configuration
-# * See https://ssh-subsystem-fwup.hexdocs.pm/readme.html for firmware updates
+if developer? do
+  # Configure the device for SSH IEx prompt access and firmware updates
+  #
+  # * See https://nerves-ssh.hexdocs.pm/readme.html for general SSH configuration
+  # * See https://ssh-subsystem-fwup.hexdocs.pm/readme.html for firmware updates
 
-# Authorized keys: your own (~/.ssh/id_*.pub) plus any *.pub in this
-# project's .ssh/ directory (git-ignored), e.g. a key made just for the
-# device with `ssh-keygen -t ed25519 -N '' -f .ssh/picture_rail_ed25519`.
-keys =
-  Path.wildcard(Path.join(System.user_home!(), ".ssh/id_{rsa,ecdsa,ed25519}.pub")) ++
-    Path.wildcard(Path.expand("../.ssh/*.pub", __DIR__))
+  # Authorized keys: your own (~/.ssh/id_*.pub) plus any *.pub in this
+  # project's .ssh/ directory (git-ignored), e.g. a key made just for the
+  # device with `ssh-keygen -t ed25519 -N '' -f .ssh/picture_rail_ed25519`.
+  keys =
+    Path.wildcard(Path.join(System.user_home!(), ".ssh/id_{rsa,ecdsa,ed25519}.pub")) ++
+      Path.wildcard(Path.expand("../.ssh/*.pub", __DIR__))
 
-if keys == [],
-  do:
-    Mix.raise("""
-    No SSH public keys found in ~/.ssh or this project's .ssh/. An ssh
-    authorized key is needed to log into the device and update its firmware.
-    """)
+  if keys == [],
+    do:
+      Mix.raise("""
+      No SSH public keys found in ~/.ssh or this project's .ssh/. An ssh
+      authorized key is needed to log into the device and update its firmware.
+      """)
 
-config :nerves_ssh,
-  authorized_keys: Enum.map(keys, &File.read!/1)
+  config :nerves_ssh,
+    authorized_keys: Enum.map(keys, &File.read!/1)
+end
 
 # Configure the network using vintage_net
 #
@@ -92,28 +116,32 @@ config :mdns_lite,
   ttl: 120,
 
   # Advertise the following services over mDNS.
-  services: [
-    %{
-      protocol: "ssh",
-      transport: "tcp",
-      port: 22
-    },
-    %{
-      protocol: "sftp-ssh",
-      transport: "tcp",
-      port: 22
-    },
-    %{
-      protocol: "http",
-      transport: "tcp",
-      port: 80
-    },
-    %{
-      protocol: "epmd",
-      transport: "tcp",
-      port: 4369
-    }
-  ]
+  services:
+    if(developer?,
+      do: [
+        %{
+          protocol: "ssh",
+          transport: "tcp",
+          port: 22
+        },
+        %{
+          protocol: "sftp-ssh",
+          transport: "tcp",
+          port: 22
+        },
+        %{
+          protocol: "http",
+          transport: "tcp",
+          port: 80
+        },
+        %{
+          protocol: "epmd",
+          transport: "tcp",
+          port: 4369
+        }
+      ],
+      else: [%{protocol: "http", transport: "tcp", port: 80}]
+    )
 
 # Import target specific config (the hardware module and anything else
 # that differs per device). This must remain at the bottom of this file so

@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+# Inputs are filtered sources and two local Buildroot output directories.
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+echo "$work"
+mkdir "$work/rk915" "$work/aic8800"
+tar xf "$1/rk915.tar" -C "$work/rk915"
+tar xf "$1/aic8800.tar" -C "$work/aic8800"
+for patch in "${FRAME156_SYSTEM_PATH:?}"/package/rk915/*.patch; do
+    patch -d "$work/rk915" -p1 <"$patch"
+done
+for patch in "${PF1007L_SYSTEM_PATH:?}"/package/aic8800/*.patch "$here/aic8800-profile.patch"; do
+    patch -d "$work/aic8800" -p1 <"$patch"
+done
+make -j4 -C "$2/build/linux-7.1.2" ARCH=arm64 CROSS_COMPILE="$2/host/bin/aarch64-nerves-linux-gnu-" M="$work/rk915" CONFIG_RK915=m modules
+make -j4 -C "$3/build/linux-custom" ARCH=arm CROSS_COMPILE="$3/host/bin/armv7-nerves-linux-gnueabihf-" M="$work/aic8800/src/SDIO/driver_fw/driver/aic8800" modules
+find "$work" -name '*.ko' -exec sha256sum {} +

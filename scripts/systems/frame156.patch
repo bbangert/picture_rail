@@ -1,0 +1,513 @@
+diff --git a/README.md b/README.md
+index 59d5421..f727633 100644
+--- a/README.md
++++ b/README.md
+@@ -290,8 +290,7 @@ The new serial number takes effect at the next boot.
+ 
+ The first install writes the eMMC over USB while the frame is in Rockchip
+ loader mode. The stock bootloader (idbloader, U-Boot, trust) and the factory
+-`resource` partition are never written, so the frame can always be restored
+-to Android.
++`resource` partition are preserved. Restoring Android depends on the backup and working loader.
+ 
+ You need:
+ 
+@@ -311,34 +310,41 @@ You need:
+ except userdata over ADB and verifies each one (see
+ [docs/bring-up.md](docs/bring-up.md)).
+ 
+-Then get into loader mode, either with `adb reboot loader` from Android
+-(enable Frameo **Settings → About → Beta → ADB Access**), or by holding the
+-power button while plugging in power with the USB cable connected, and run:
++## Picture Rail private installation
+ 
+-```bash
+-scripts/install-rockusb.sh _build/frame156_dev/nerves/images/my_app.fw
+-rkdeveloptool rd
+-```
++Hardware qualification is pending. Before stable distribution require
++candidate results, licensing clearance, demonstrated recovery and
++explicit owner authorization. Follow the [Picture Rail private build guide](https://github.com/bbangert/picture_rail#private-installation-and-automatic-updates)
++for the pinned system and verified owner files. Use `--export` to retain a
++private copy or `--skip-export` to decline. Losing those files can prevent
++reinstallation. The export covers hardware files only.
+ 
+-Over the USB-C cable the frame is a network device (VintageNetDirect), so
+-`ssh nerves.local` works once it has booted.
++Check the backup layout. The touch extractor reads
++`parts/p5-kernel.img.gz`. Chunked `chunks/*.img.zst` backups need their own
++partition map and reconstruction first. Preserve the p4 resource DTB and
++radio files too. Verify the board as RK805 or RK809 before building.
+ 
+-## Firmware updates
+-
+-After the first install, update over SSH as with any Nerves device:
++Only after separate erasure approval, enter loader mode with
++`adb reboot loader` or hold power while connecting power with USB attached.
++Use the matching private image and verified stock DTB with the patched installer.
+ 
+ ```bash
+-mix upload nerves.local
++scripts/install-rockusb.sh private.fw rk-kernel.dtb --erase
++rkdeveloptool rd
+ ```
+ 
+-Updates are A/B. New firmware is tried once; `nerves_runtime`'s
+-`StartupGuard` marks it good after your app starts. If it panics, hangs
+-(the watchdog resets it) or loses power before that, the frame boots the
+-previous firmware again. Enable the guard in your project's config:
++Setup prepares shared storage and restarts. Verify touch and Wi-Fi after
++restart. Private builds do not import developer SSH keys.
+ 
+-```elixir
+-config :nerves_runtime, startup_guard_enabled: true
+-```
++## Firmware updates
++
++Picture Rail checks stable GitHub releases automatically about daily.
++Only the inactive rootfs changes. For skipped versions check the release's
++target, version and baseline against the installed kernel and
++modules. Check time synchronization and writable storage. Keep the
++installer offline. Kernel or module changes, damaged shared storage or
++broken slot metadata require a private RockUSB reinstall. Stock loader
++access and recovery after power loss still need physical qualification.
+ 
+ To get back into loader mode from a running system:
+ 
+@@ -418,3 +424,10 @@ without LLVM and Clang for the target.
+ 
+ The system is licensed under GPL-2.0 (see `mix.exs`), like the kernel
+ patches and Buildroot it builds on.
++
++## Reproducing the Picture Rail system
++
++Use OTP 29.1.2 and Elixir 1.20.4. In this directory run
++`mix deps.get --check-locked` and `mix compile`. Keep the system lockfile
++and the application lockfile in sync for Buildroot 1.35.2 and GCC 15.3.1.
++After changing fwup.conf.eex run `mix generate_fwup_conf` here before rebuilding.
+diff --git a/fwup-ops.conf b/fwup-ops.conf
+index 1103679..25ffe26 100644
+--- a/fwup-ops.conf
++++ b/fwup-ops.conf
+@@ -2,8 +2,6 @@
+ #
+ # Tasks include:
+ #
+-# * `factory-reset` - Clear out the writable filesystem and any other writable
+-#                   areas so that they can be re-initialized on the next boot.
+ # * `prevent-revert` - Prevent `revert` from working until the next firmware
+ # * `revert` - Revert to the previous firmware if it's still available
+ # * `validate` - Mark this firmware as a good update.
+@@ -22,7 +20,7 @@
+ #    the device. This is done automatically as part of the Nerves system
+ #    build process. The file is stored in `/usr/share/fwup/ops.fw`.
+ # 2. On the device, run `fwup -t <task> -d /dev/rootdisk0 --enable-trim /usr/share/fwup/ops.fw`.
+-# 3. Reboot after running `revert` or `factory-reset`.
++# 3. Reboot after running `revert`.
+ #
+ # It is critical that this is kept in sync with the main fwup.conf.
+ 
+@@ -37,18 +35,6 @@ uboot-environment uboot-env {
+     block-count = ${UBOOT_ENV_COUNT}
+ }
+ 
+-##
+-# factory-reset
+-##
+-task factory-reset {
+-    on-init {
+-        info("Erasing all writable data")
+-        # This requires --enable-trim
+-        trim(${APP_PART_OFFSET}, ${APP_PART_COUNT})
+-        raw_memset(${APP_PART_OFFSET}, 256, 0xff)
+-    }
+-}
+-
+ ##
+ # prevent-revert
+ #
+@@ -69,7 +55,6 @@ task prevent-revert.a {
+         uboot_unsetenv(uboot-env, "a.nerves_fw_architecture")
+         # Clear out the old image using TRIM. This requires --enable-trim
+         trim(${ROOTFS_A_PART_OFFSET}, ${ROOTFS_A_PART_COUNT})
+-        raw_memset(${BOOT_A_PART_OFFSET}, 256, 0x00)
+     }
+ }
+ task prevent-revert.b {
+@@ -84,7 +69,6 @@ task prevent-revert.b {
+         uboot_unsetenv(uboot-env, "b.nerves_fw_architecture")
+         # Clear out the old image using TRIM. This requires --enable-trim
+         trim(${ROOTFS_B_PART_OFFSET}, ${ROOTFS_B_PART_COUNT})
+-        raw_memset(${BOOT_B_PART_OFFSET}, 256, 0x00)
+     }
+ }
+ task prevent-revert.fail {
+diff --git a/fwup.conf.eex b/fwup.conf.eex
+index 275d491..5d16e3d 100644
+--- a/fwup.conf.eex
++++ b/fwup.conf.eex
+@@ -18,6 +18,72 @@ require-fwup-version="1.12.0"
+ 
+ include("${NERVES_SDK_IMAGES:-.}/fwup_include/fwup-common.conf")
+ include("${NERVES_SDK_IMAGES:-.}/fwup_include/fwup-gpt.conf")
++<% setup = Path.join(__DIR__, "rootfs_overlay/rail-setup") %>
++<%= if File.exists?(Path.join(__DIR__, "rail-profile")) do %>
++<%
++board = File.read!(Path.join(setup, "board")) |> String.trim()
++token = File.read!(Path.join(setup, "token")) |> String.trim()
++true = board in ["rk805", "rk809"] and Regex.match?(~r/^[0-9a-f]{64}$/, token)
++%>
++file-resource uboot-env.bin {
++    host-path = "${NERVES_SDK_IMAGES}/uboot-env.bin"
++    assert-size-lte = ${UBOOT_ENV_COUNT}
++}
++<%= for slot <- ["a", "b"] do %>
++file-resource boot-<%= slot %>.img {
++    host-path = "${NERVES_SDK_IMAGES}/boot-<%= slot %>.img"
++    assert-size-lte = ${BOOT_<%= String.upcase(slot) %>_PART_COUNT}
++}
++<% end %>
++file-resource rootfs.img {
++    host-path = ${ROOTFS}
++    assert-size-lte = ${ROOTFS_A_PART_COUNT}
++}
++uboot-environment uboot-env {
++    block-offset = ${UBOOT_ENV_OFFSET}
++    block-count = ${UBOOT_ENV_COUNT}
++}
++task private.<%= board %> {
++    require-unmounted-destination = true
++    on-init {
++        raw_memset(${MISC_PART_OFFSET}, 36, 0x00)
++    }
++    on-resource uboot-env.bin {
++        # Boot to the A partition first
++        raw_write(${UBOOT_ENV_OFFSET})
++
++        uboot_setenv(uboot-env, "rail_setup", "<%= token %>")
++        uboot_setenv(uboot-env, "picture_rail_baseline", "${RAIL_BASELINE}")
++
++        uboot_setenv(uboot-env, "nerves_fw_devpath", ${NERVES_FW_DEVPATH})
++        uboot_setenv(uboot-env, "frame156_board", "<%= board %>")
++        uboot_setenv(uboot-env, "nerves_fw_boot_slot", "a")
++        uboot_setenv(uboot-env, "nerves_fw_active", "a")
++        uboot_setenv(uboot-env, "nerves_fw_validated", "1")
++        uboot_setenv(uboot-env, "a.nerves_fw_application_part0_devpath", ${NERVES_FW_APPLICATION_PART0_DEVPATH})
++        uboot_setenv(uboot-env, "a.nerves_fw_application_part0_fstype", ${NERVES_FW_APPLICATION_PART0_FSTYPE})
++        uboot_setenv(uboot-env, "a.nerves_fw_application_part0_target", ${NERVES_FW_APPLICATION_PART0_TARGET})
++        uboot_setenv(uboot-env, "a.nerves_fw_product", ${NERVES_FW_PRODUCT})
++        uboot_setenv(uboot-env, "a.nerves_fw_description", ${NERVES_FW_DESCRIPTION})
++        uboot_setenv(uboot-env, "a.nerves_fw_version", ${NERVES_FW_VERSION})
++        uboot_setenv(uboot-env, "a.nerves_fw_platform", ${NERVES_FW_PLATFORM})
++        uboot_setenv(uboot-env, "a.nerves_fw_architecture", ${NERVES_FW_ARCHITECTURE})
++        uboot_setenv(uboot-env, "a.nerves_fw_author", ${NERVES_FW_AUTHOR})
++        uboot_setenv(uboot-env, "a.nerves_fw_vcs_identifier", ${NERVES_FW_VCS_IDENTIFIER})
++        uboot_setenv(uboot-env, "a.nerves_fw_misc", ${NERVES_FW_MISC})
++        uboot_setenv(uboot-env, "a.nerves_fw_uuid", "\${FWUP_META_UUID}")
++    }
++
++    on-resource boot-a.img { raw_write(${BOOT_A_PART_OFFSET}) }
++    on-resource boot-b.img { raw_write(${BOOT_B_PART_OFFSET}) }
++    on-resource rootfs.img { raw_write(${ROOTFS_A_PART_OFFSET}) }
++    on-finish {
++        raw_memset(${ROOTFS_B_PART_OFFSET}, 256, 0xff)
++        raw_memset(${APP_PART_OFFSET}, 256, 0xff)
++        gpt_write(gpt-boot-a)
++    }
++}
++<% else %>
+ # Made by post-createfs.sh
+ include("${NERVES_SDK_IMAGES:-.}/fwup_include/boot-layout.conf")
+ define-eval(BOOT_A_SECOND_OFFSET, "${BOOT_A_PART_OFFSET} + ${BOOT_SECOND_OFFSET}")
+@@ -252,3 +318,5 @@ task provision.wrongplatform {
+         error("Expecting platform=${NERVES_FW_PLATFORM} and architecture=${NERVES_FW_ARCHITECTURE}")
+     }
+ }
++
++<% end %>
+diff --git a/mix.exs b/mix.exs
+index 0a3093d..28b2d7f 100644
+--- a/mix.exs
++++ b/mix.exs
+@@ -65,7 +65,7 @@ defmodule NervesSystemRk3326Frame156.MixProject do
+     [
+       {:nerves, "~> 1.11 or ~> 2.0 or ~> 2.0.0-dev", runtime: false},
+       {:nerves_system_br, "1.35.2", runtime: false},
+-      {:nerves_toolchain_aarch64_nerves_linux_gnu, "~> 15.3.0", runtime: false},
++      {:nerves_toolchain_aarch64_nerves_linux_gnu, "15.3.1", runtime: false},
+       {:nerves_system_linter, "~> 0.4", only: [:dev, :test], runtime: false}
+     ]
+   end
+@@ -83,31 +83,37 @@ defmodule NervesSystemRk3326Frame156.MixProject do
+   end
+ 
+   defp package_files do
+-    [
+-      "board",
+-      "dts",
+-      "fwup_include",
+-      "linux",
+-      "package",
+-      "patches",
+-      # Not all of rootfs_overlay: a local build may have the touch
+-      # firmware in lib/firmware/silead, which can't be redistributed.
+-      "rootfs_overlay/etc",
+-      "rootfs_overlay/usr",
+-      "scripts/rk-images.py",
+-      "scripts/rk-resource.py",
+-      "uboot",
+-      "Config.in",
+-      "external.mk",
+-      "fwup-ops.conf",
+-      "fwup.conf.eex",
+-      "mix.exs",
+-      "nerves_defconfig",
+-      "post-build.sh",
+-      "post-createfs.sh",
+-      "README.md",
+-      "VERSION"
+-    ]
++    profile =
++      if File.exists?(Path.join(__DIR__, "rail-profile")),
++        do: ["rail-profile", "fwup.conf"],
++        else: []
++
++    profile ++
++      [
++        "board",
++        "dts",
++        "fwup_include",
++        "linux",
++        "package",
++        "patches",
++        # Not all of rootfs_overlay: a local build may have the touch
++        # firmware in lib/firmware/silead, which can't be redistributed.
++        "rootfs_overlay/etc",
++        "rootfs_overlay/usr",
++        "scripts/rk-images.py",
++        "scripts/rk-resource.py",
++        "uboot",
++        "Config.in",
++        "external.mk",
++        "fwup-ops.conf",
++        "fwup.conf.eex",
++        "mix.exs",
++        "nerves_defconfig",
++        "post-build.sh",
++        "post-createfs.sh",
++        "README.md",
++        "VERSION"
++      ]
+   end
+ 
+   defp build_runner_opts() do
+diff --git a/package/rk915/rk915.mk b/package/rk915/rk915.mk
+index 3817ab4..b9fb33f 100644
+--- a/package/rk915/rk915.mk
++++ b/package/rk915/rk915.mk
+@@ -12,6 +12,7 @@ RK915_LICENSE_FILES = LICENSE
+ RK915_MODULE_MAKE_OPTS = CONFIG_RK915=m
+ 
+ # The firmware is the same as the stock FRAME156 /vendor/etc/firmware files
++ifeq ($(wildcard $(NERVES_DEFCONFIG_DIR)/rail-profile),)
+ define RK915_INSTALL_FIRMWARE
+ 	$(INSTALL) -D -m 0644 $(@D)/firmware/rockchip/rk915_fw.bin \
+ 		$(TARGET_DIR)/lib/firmware/rockchip/rk915_fw.bin
+@@ -20,5 +21,7 @@ define RK915_INSTALL_FIRMWARE
+ endef
+ RK915_POST_INSTALL_TARGET_HOOKS += RK915_INSTALL_FIRMWARE
+ 
++endif
++
+ $(eval $(kernel-module))
+ $(eval $(generic-package))
+diff --git a/post-createfs.sh b/post-createfs.sh
+index 4520239..46b686c 100755
+--- a/post-createfs.sh
++++ b/post-createfs.sh
+@@ -4,6 +4,10 @@ set -e
+ 
+ FWUP_CONFIG=$NERVES_DEFCONFIG_DIR/fwup.conf
+ 
++if [ "$(cat "$NERVES_DEFCONFIG_DIR/rail-profile" 2>/dev/null || true)" = release ]; then
++    exec "$BR2_EXTERNAL_NERVES_PATH/board/nerves-common/post-createfs.sh" "$TARGET_DIR" "$FWUP_CONFIG"
++fi
++
+ if ! command -v mix > /dev/null 2>&1; then
+     echo "ERROR: Elixir/Mix is required to generate fwup.conf but was not found on your PATH."
+     echo "Please install Elixir: https://elixir-lang.org/install.html"
+@@ -37,8 +41,12 @@ pack_resource() { # output dtb
+     truncate -s %256K "$1"
+     rm -rf "$BINARIES_DIR/boot-resource"
+ }
++if [ -f "$NERVES_DEFCONFIG_DIR/rail-profile" ]; then
++    pack_resource "$BINARIES_DIR/boot-resource.img" "$NERVES_DEFCONFIG_DIR/board/rk-kernel.dtb"
++else
+ pack_resource "$BINARIES_DIR/boot-resource.img" "$NERVES_DEFCONFIG_DIR/board/rk-kernel.dtb"
+ pack_resource "$BINARIES_DIR/boot-resource-rk805.img" "$NERVES_DEFCONFIG_DIR/board/rk-kernel-rk805.dtb"
++fi
+ CMDLINE_COMMON="rootfstype=squashfs rootwait ro console=ttyFIQ0 console=tty1 console=ttyGS0,115200 consoleblank=0"
+ for slot in a b; do
+     case $slot in
+@@ -48,6 +56,7 @@ for slot in a b; do
+     python3 -I "$NERVES_DEFCONFIG_DIR/scripts/rk-images.py" bootimg \
+         "$BINARIES_DIR/Image" "root=PARTUUID=$partuuid $CMDLINE_COMMON" \
+         "$BINARIES_DIR/boot-$slot.img" "" "$BINARIES_DIR/boot-resource.img"
++    if [ -f "$NERVES_DEFCONFIG_DIR/rail-profile" ]; then continue; fi
+     python3 -I "$NERVES_DEFCONFIG_DIR/scripts/rk-images.py" bootimg \
+         "$BINARIES_DIR/Image" "root=PARTUUID=$partuuid $CMDLINE_COMMON" \
+         "$BINARIES_DIR/boot-$slot-rk805.img" "" "$BINARIES_DIR/boot-resource-rk805.img"
+@@ -57,6 +66,9 @@ for slot in a b; do
+     rm "$BINARIES_DIR/boot-$slot-rk805.img"
+ done
+ 
++if [ -f "$NERVES_DEFCONFIG_DIR/rail-profile" ]; then
++    exec "$BR2_EXTERNAL_NERVES_PATH/board/nerves-common/post-createfs.sh" "$TARGET_DIR" "$FWUP_CONFIG"
++fi
+ # Where the second stage is in the boot images, for fwup.conf
+ echo "define(BOOT_SECOND_OFFSET, $second)" > "$BINARIES_DIR/fwup_include/boot-layout.conf"
+ 
+diff --git a/scripts/install-rockusb.sh b/scripts/install-rockusb.sh
+index ed6197d..4ae6b7f 100755
+--- a/scripts/install-rockusb.sh
++++ b/scripts/install-rockusb.sh
+@@ -2,9 +2,9 @@
+ # Install a Nerves .fw on a FRAME156 that's in Rockchip loader mode, using
+ # rkdeveloptool (no root needed with the udev rule from the README).
+ #
+-#   scripts/install-rockusb.sh path/to/firmware.fw
++#   scripts/install-rockusb.sh private.fw rk-kernel.dtb --erase
+ #
+-# fwup writes the "complete" task for the board (RK809 or RK805) into a sparse image the size of the eMMC,
++# fwup writes the private task for the board (RK809 or RK805) into a sparse image the size of the eMMC,
+ # and only the regions fwup touches are sent to the frame. Everything below
+ # sector 73728 except the GPT and the (empty) bootloader message at the
+ # start of misc (idbloader, uboot, trust, resource) is never written. The
+@@ -18,7 +18,14 @@ set -euo pipefail
+ 
+ REPO=$(cd "$(dirname "$0")/.." && pwd)
+ FW=${1:?usage: $0 firmware.fw}
+-WORK=$REPO/.build/install
++DTB=${2:?verified local rk-kernel.dtb required}
++[[ ${3:-} == --erase ]] || { echo "Requires explicit --erase" >&2; exit 1; }
++umask 077
++WORK=$(mktemp -d)
++trap 'rm -rf "$WORK"' EXIT
++cp "$FW" "$WORK/private.fw"
++FW="$WORK/private.fw"
++fwup -V -i "$FW"
+ 
+ # Must match fwup_include/fwup-common.conf
+ MISC_START=32768
+@@ -50,43 +57,22 @@ read_sectors() { # start count file
+ 
+ # The eMMC's size varies between frames. The partition table that's there,
+ # stock or ours, says where its backup is: in the last sector.
+-read_sectors 0 2 "$WORK/old-gpt.bin"
+-DISK_SECTORS=$(python3 -I - "$WORK/old-gpt.bin" <<'PY'
+-import struct, sys
+-gpt = open(sys.argv[1], "rb").read()
+-if gpt[512:520] != b"EFI PART":
+-    sys.exit("No partition table found on the frame")
+-print(struct.unpack_from("<Q", gpt, 512 + 32)[0] + 1)
+-PY
+-)
+-if [ "$DISK_SECTORS" -lt 60000000 ] || [ "$DISK_SECTORS" -gt 63000000 ]; then
+-  echo "Unexpected eMMC size: $DISK_SECTORS sectors" >&2
+-  exit 1
+-fi
++read_sectors 0 34 "$WORK/old-gpt.bin"
++DISK_SECTORS=$(python3 -I "$REPO/scripts/check-install.py" "$WORK/old-gpt.bin")
+ BACKUP_GPT_START=$((DISK_SECTORS - 33))
+ 
+ # Two boards are sold as the FRAME156. The stock device tree in the resource
+ # partition has the PMIC that tells them apart.
+ read_sectors $RESOURCE_START 2048 "$WORK/resource.bin"
+-BOARD=$(python3 -I - "$WORK/resource.bin" <<'PY'
+-import sys
+-data = open(sys.argv[1], "rb").read()
+-found = [b for b in ("rk805", "rk809") if b"rockchip,%s\0" % b.encode() in data]
+-if len(found) != 1:
+-    sys.exit("Can't tell which board this is from its resource partition")
+-print(found[0])
+-PY
+-)
+-case $BOARD in
+-  rk805) TASK=complete.rk805 ;;
+-  rk809) TASK=complete ;;
+-esac
++BOARD=$(python3 -I "$REPO/scripts/check-install.py" "$WORK/resource.bin" "$DTB")
++TASK="private.$BOARD"
++[[ $(fwup -l -i "$FW") == "$TASK" ]] || { echo "Wrong installer for $BOARD" >&2; exit 1; }
+ echo "Board: $BOARD, eMMC: $DISK_SECTORS sectors"
+ 
+ IMG=$WORK/emmc.img
+ rm -f "$IMG"
+ truncate -s $((DISK_SECTORS * 512)) "$IMG"
+-fwup -a -q -d "$IMG" -i "$FW" -t "$TASK" --unsafe
++fwup -a -q --verify-writes -d "$IMG" -i "$FW" -t "$TASK" --unsafe
+ 
+ # The rootfs is the largest file in the .fw; round up to whole sectors
+ ROOTFS_BYTES=$(unzip -l "$FW" data/rootfs.img | awk '/data\/rootfs.img/ {print $1}')
+diff --git a/scripts/check-install.py b/scripts/check-install.py
+new file mode 100644
+index 0000000..829782c
+--- /dev/null
++++ b/scripts/check-install.py
+@@ -0,0 +1,56 @@
++"""Validate bounded readbacks from the primary GPT and Rockchip resource."""
++from pathlib import Path
++import struct
++import sys
++import zlib
++
++
++def geometry(data):
++    header = bytearray(data[512:1024])
++    magic, rev, size, crc = struct.unpack_from("<8sIII", header)
++    if magic != b"EFI PART" or rev != 65536 or not 92 <= size <= 512:
++        raise ValueError("invalid GPT")
++    header[16:20] = bytes(4)
++    if zlib.crc32(header[:size]) != crc:
++        raise ValueError("invalid GPT header CRC")
++    current, backup = struct.unpack_from("<QQ", header, 24)
++    start, count, stride, checksum = struct.unpack_from("<QIII", header, 72)
++    if current != 1 or start != 2 or stride != 128 or not 4 <= count <= 128:
++        raise ValueError("unexpected GPT geometry")
++    entries = data[1024:1024+count*stride]
++    if len(entries) != count*stride or zlib.crc32(entries) != checksum:
++        raise ValueError("invalid partition table CRC")
++    for i, (first, last) in enumerate([(16384,24575),(24576,32767),(32768,40959),(40960,73727)]):
++        if struct.unpack_from("<QQ", entries, i*stride+32) != (first, last):
++            raise ValueError("unexpected boot partition geometry")
++    if not 60000000 <= backup + 1 <= 63000000:
++        raise ValueError("unexpected eMMC capacity")
++    return backup + 1
++
++
++def board(data, expected):
++    magic, offset, stride, count = struct.unpack_from("<4s5xBBxI", data)
++    if magic != b"RSCE" or offset != 1 or stride != 1 or not 1 <= count <= 128:
++        raise ValueError("invalid resource header")
++    matches = []
++    for i in range(count):
++        entry = data[(1+i)*512:(2+i)*512]
++        if entry[:4] != b"ENTR":
++            raise ValueError("invalid resource index")
++        if entry[4:260].split(b"\0")[0] != b"rk-kernel.dtb":
++            continue
++        block, size = struct.unpack_from("<II", entry, 260)
++        if block <= count or block*512 + size > len(data):
++            raise ValueError("out of bounds DTB")
++        matches.append(data[block*512:block*512+size])
++    if matches != [expected] or expected[:4] != b"\xd0\x0d\xfe\xed":
++        raise ValueError("resource does not match owner DTB")
++    found = [b for b in ("rk805", "rk809") if b"rockchip,%s\0" % b.encode() in expected]
++    if len(found) != 1:
++        raise ValueError("ambiguous PMIC")
++    return found[0]
++
++
++if __name__ == "__main__":
++    raw = Path(sys.argv[1]).read_bytes()
++    print(geometry(raw) if len(sys.argv) == 2 else board(raw, Path(sys.argv[2]).read_bytes()))

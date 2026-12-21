@@ -1,0 +1,53 @@
+name: OTA candidate
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: frame156
+            repo: bbangert/nerves_system_rk3326_frame156
+            revision: 111c11278f5fe5bae47e32daaa03df7ad2565cb8
+          - target: pf1007l
+            repo: bbangert/nerves_pf1007l_pictureframe
+            revision: f81d7b9084322bb237575831be4983e2eeafb865
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.revision }}
+          path: tmp/system
+          persist-credentials: false
+      - uses: erlef/setup-beam@0f75c29430f34bb5af4cce5e3b7f6a8860fca236
+        with:
+          otp-version: '29.1.2'
+          elixir-version: '1.20.4-otp-29'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential automake libtool libconfuse-dev libarchive-dev libmnl-dev squashfs-tools bc device-tree-compiler cpio rsync libncurses-dev
+          curl -fsSL https://github.com/fwup-home/fwup/archive/refs/tags/v1.17.0.tar.gz -o tmp/fwup.tar.gz
+          echo '513ec1546728371d7fd972e44375cd81f6ce0d308e0833552c78da309035b749  tmp/fwup.tar.gz' | sha256sum -c
+          tar -C tmp -xf tmp/fwup.tar.gz
+          (cd tmp/fwup-1.17.0 && autoreconf -fi && ./configure && make && sudo make install)
+          mix archive.install hex nerves_bootstrap 1.17.4 --force
+      - name: Inspect release inputs and build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          export FRAME156_SYSTEM_PATH="$PWD/tmp/system"
+          export PF1007L_SYSTEM_PATH="$PWD/tmp/system/nerves_system_pf1007l"
+          python3 -m unittest discover -s scripts
+          if [ "$TARGET" = frame156 ] && [ ! -f release/baseline.json ]; then
+            scripts/ota-build "$TARGET" release --candidate
+          else
+            scripts/ota-build "$TARGET" release --baseline release
+          fi

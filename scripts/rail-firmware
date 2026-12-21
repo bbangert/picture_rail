@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+base=/root/rail
+board=$(cat /run/rail-board)
+verify() {
+    [ ! -L "$1" ] && [ -d "$1" ] || exit 1
+    identity=$(cat "$1/identity")
+    case "$board/$identity" in
+        rk805/frame156/rk805/gsl3676/rk915|rk809/frame156/rk809/gsl3676/rk915) radio=rockchip ;;
+        pf1007l/pf1007l/pf1007l/15x10/aic8800dc-h-u02) radio=aic8800_fw ;;
+        *) exit 1 ;;
+    esac
+    (cd "$1" && sha256sum -c "/etc/rail/$identity.sha256")
+}
+if [ -e /run/rail-seed ]; then
+    mkdir -m 700 "$base"
+    echo '{"status":"initial"}' >"$base/attempt.json"
+    mkdir "$base/staging"
+    cp -R /rail-setup/lib /rail-setup/identity "$base/staging/"
+    verify "$base/staging"
+    sync
+    mv "$base/staging" "$base/v1"
+    sync
+    reboot -f
+    exit 1
+fi
+[ ! -L "$base" ] || exit 1
+verify "$base/v1"
+# Only expose the two hardware directories. regulatory.db stays in the system.
+for dir in silead "$radio"; do
+    source=$base/v1/lib/firmware/$dir
+    [ "$(readlink -f "$source")" = "$source" ] || exit 1
+    target=/lib/firmware/$dir
+    mount -o bind "$source" "$target"
+    mount -o remount,bind,ro "$source" "$target"
+done
+if [ "$board" = pf1007l ]; then
+    echo panel-15x10 >/root/touch-panel
+fi
+touch /run/rail-ready

@@ -1,0 +1,50 @@
+#!/bin/bash
+# Build a synthetic PF1007L release file and run the release checks on it.
+set -euo pipefail
+umask 077
+root=$PWD
+source scripts/ota-env.sh
+d=$(scripts/ota-build pf1007l release --prepare-only)
+[[ "$d" == /tmp/rail-* && -d "$d/nerves_system_pf1007l" ]]
+trap 'rm -rf "$d"' EXIT
+cd "$d"
+mkdir -p squash/{usr/sbin,etc/rail,lib/firmware,srv/erlang/lib/nerves_github_updater-0.3.2/ebin,srv/erlang/lib/picture_rail-0.2.0/ebin}
+echo config >squash/etc/erlinit.config
+cp -R nerves_system_pf1007l/rootfs_overlay/etc/rail/pf1007l squash/etc/rail/
+cp "$root"/scripts/rail-{storage,firmware} squash/usr/sbin/
+touch squash/lib/firmware/regulatory.db squash/srv/erlang/lib/nerves_github_updater-0.3.2/ebin/nerves_github_updater.app
+touch squash/srv/erlang/lib/picture_rail-0.2.0/ebin/Elixir.PictureRail.OTA.Installer.beam
+mksquashfs squash rootfs -noappend -processors 1 >/dev/null
+mkdir release
+ROOTFS="$d/rootfs" NERVES_SDK_IMAGES="$d/nerves_system_pf1007l" NERVES_FW_VERSION=0.2.0 NERVES_FW_PRODUCT=picture_rail fwup -c -f nerves_system_pf1007l/fwup.conf -o release/pf1007l-0.2.0.fw
+echo notice >release/NOTICE.txt
+mkdir -p src/kernel && echo code >src/kernel/main.c
+tar -cJf release/pf1007l-0.2.0-source.tar.xz src
+PYTHONPATH="$root/scripts" python3 - <<'PY'
+import hashlib, json
+from pathlib import Path
+import draft_release
+folder = Path("release")
+hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+approval = dict(version="0.2.0", licenses=True, hardware=True, recovery=True,
+                owner_approved=True, hashes=hashes)
+assert draft_release.verify(folder, approval) == ("v0.2.0", sorted(hashes))
+def rejected(change):
+    try:
+        draft_release.verify(folder, change)
+    except ValueError:
+        return
+    raise AssertionError("accepted an unapproved release")
+rejected(dict(approval, version="0.3.0"))
+rejected(dict(approval, licenses=False))
+rejected(dict(approval, hashes=dict(hashes, **{"NOTICE.txt": "0" * 64})))
+(folder / "extra").write_text("x")
+rejected(approval)
+(folder / "extra").unlink()
+import subprocess
+Path("src/rail-setup").mkdir()
+Path("src/rail-setup/token").write_text("secret")
+subprocess.run(["tar", "-cJf", folder / "pf1007l-0.2.0-source.tar.xz", "src"], check=True)
+hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+rejected(dict(approval, hashes=hashes))
+PY

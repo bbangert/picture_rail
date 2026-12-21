@@ -46,6 +46,14 @@ defmodule PictureRail.MixProject do
   end
 
   # Run "mix help deps" to learn about dependencies.
+  defp developer_targets do
+    case System.get_env("RAIL_PROFILE", "developer") do
+      "developer" -> @all_targets
+      profile when profile in ["private", "release"] -> []
+      _ -> Mix.raise("Unknown RAIL_PROFILE")
+    end
+  end
+
   defp deps do
     [
       # Dependencies for all targets
@@ -58,6 +66,7 @@ defmodule PictureRail.MixProject do
       # Allow Nerves.Runtime on host to support development, testing and CI.
       # See config/host.exs for usage.
       {:nerves_runtime, "~> 0.13.12"},
+      {:nerves_github_updater, "0.3.2"},
 
       # UI, state, Home Assistant and Immich
       {:emerge, "~> 0.5.0"},
@@ -83,7 +92,13 @@ defmodule PictureRail.MixProject do
       {:eqrcode, "~> 0.2.1"},
 
       # Dependencies for all targets except :host
-      {:nerves_pack, "~> 0.7.2", targets: @all_targets},
+      {:nerves_pack, "~> 0.7.2", targets: developer_targets()},
+      {:nerves_time, "~> 0.4", targets: @all_targets},
+      {:vintage_net, "~> 0.13", targets: @all_targets},
+      {:vintage_net_direct, "~> 0.10", targets: @all_targets},
+      {:vintage_net_ethernet, "~> 0.11", targets: @all_targets},
+      {:vintage_net_wifi, "~> 0.12", targets: @all_targets},
+      {:mdns_lite, "~> 0.9", targets: @all_targets},
 
       # FRAME156 accelerometer (also builds on the host, so the hardware
       # modules compile and test there)

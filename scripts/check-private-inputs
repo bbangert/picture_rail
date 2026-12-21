@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Local check for complete known owner payloads in staged sources and OTA files."""
+import argparse
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import zipfile
+
+from hardware import verify
+from release_inventory import inspect
+
+
+def scan(tree, blobs):
+    for path in tree.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if any(blob in data for blob in blobs):
+            raise ValueError(f"owner payload in {path.relative_to(tree)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=["frame156", "pf1007l"])
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--owner", nargs=2, metavar=("IDENTITY", "DIRECTORY"),
+                        action="append", required=True)
+    args = parser.parse_args()
+    blobs = {data for identity, directory in args.owner
+             for data in verify(directory, identity).values()}
+    inspect(args.candidate, args.target)
+    build = runpy.run_path(str(Path(__file__).with_name("ota-build")))
+    system = Path(os.environ[args.target.upper() + "_SYSTEM_PATH"]).resolve(strict=True)
+    with tempfile.TemporaryDirectory() as work:
+        tmp = Path(work)
+        build["prepare"](system, tmp / system.name, args.target, "release")
+        build["application_snapshot"](tmp)
+        scan(tmp, blobs)
+        with zipfile.ZipFile(args.candidate) as archive:
+            image = archive.extract("data/rootfs.img", tmp)
+            metadata = archive.read("meta.conf")
+            if any(blob in metadata for blob in blobs):
+                raise ValueError("owner payload in metadata")
+        subprocess.run(["unsquashfs", "-no-xattrs", "-d", tmp / "fs", image],
+                       check=True, stdout=subprocess.DEVNULL)
+        scan(tmp / "fs", blobs)
+        print(f"{args.target} checked for {len(blobs)} distinct owner payloads")
+
+
+if __name__ == "__main__":
+    main()

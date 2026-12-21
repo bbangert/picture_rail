@@ -1,0 +1,105 @@
+#!/bin/sh
+# Executed before any hardware probes. Never infer permission to format from a mount failure.
+set -eu
+fail() {
+    echo "Picture Rail storage: $*. Reinstall with the private installer." >/dev/console
+    exit 1
+}
+geometry() {
+    [ "$(cat "/sys/class/block/$1/start")" = "$2" ] &&
+        [ "$(cat "/sys/class/block/$1/size")" = "$3" ] || fail "unexpected $1"
+}
+mounted() {
+    grep -q "^[^ ]* [^ ]* $(cat "/sys/class/block/$1/dev") / $2 $3" /proc/self/mountinfo
+}
+env_value() {
+    fw_printenv -n "$1"
+}
+
+board=$(cat /proc/device-tree/compatible)
+case "$board" in
+    pastigio,frame156-rk805*) board=rk805 ;;
+    pastigio,frame156*) board=rk809 ;;
+    pf1007l,a33-frame*) board=pf1007l ;;
+    *) fail "unknown board" ;;
+esac
+if [ "$board" = pf1007l ]; then
+    disk=$(readlink -f /dev/rootdisk0)
+    case "$disk" in
+        /dev/mmcblk0) medium=SD ;;
+        /dev/mmcblk2) medium=MMC ;;
+        *) fail "unexpected PF medium" ;;
+    esac
+    disk=${disk#/dev/}
+    a=${disk}p2 b=${disk}p3 app=${disk}p4 fs=f2fs start=700416
+    geometry "$a" 86016 307200
+    geometry "$b" 393216 307200
+else
+    disk=mmcblk0 medium=MMC a=mmcblk0p7 b=mmcblk0p8 app=mmcblk0p9 fs=ext4 start=2437120
+    geometry mmcblk0p5 77824 131072
+    geometry mmcblk0p6 208896 131072
+    geometry "$a" 339968 1048576
+    geometry "$b" 1388544 1048576
+fi
+[ "$(cat "/sys/block/$disk/device/type")" = "$medium" ] || fail "wrong medium"
+[ "$(cat "/sys/class/block/$app/start")" = "$start" ] || fail "wrong app offset"
+size=$(cat "/sys/class/block/$app/size")
+total=$(cat "/sys/block/$disk/size")
+[ "$size" -ge 1048576 ] && [ "$((start+size))" -le "$total" ] || fail "wrong app size"
+if mounted "$a" / ro; then slot=a
+elif mounted "$b" / ro; then slot=b
+else fail "unrecognized running slot"
+fi
+
+marker=$(env_value rail_setup)
+if [ "$marker" != consumed ]; then
+    [ -f /rail-setup/token ] && [ "$marker" = "$(cat /rail-setup/token)" ] &&
+        [ "${#marker}" -eq 64 ] || fail "no setup authorization"
+    [ "$slot" = a ] && [ "$(env_value nerves_fw_active)" = a ] &&
+        [ "$(env_value nerves_fw_validated)" = 1 ] || fail "unexpected install slot"
+    [ "$board" = "$(cat /rail-setup/board)" ] || fail "wrong installer"
+    [ "$board" != pf1007l ] || [ "$medium" = SD ] || fail "SD installer required"
+    if grep -q " /root " /proc/self/mountinfo ||
+        grep -q " $(cat "/sys/class/block/$app/dev") " /proc/self/mountinfo; then
+        fail "setup partition already mounted"
+    fi
+    (cd /rail-setup && sha256sum -c SHA256SUMS)
+    if [ "$board" != pf1007l ]; then
+        [ "$(env_value picture_rail_baseline)" = "$(cat /etc/rail/baseline.id)" ] ||
+            fail "baseline mismatch"
+        {
+            for part in mmcblk0p5 mmcblk0p6; do
+                read -r count hash || fail "missing boot measurement"
+                [ "$count" -gt 0 ] && [ "$count" -le 131072 ] || fail "invalid image size"
+                actual=$(dd if="/dev/$part" bs=512 count="$count" | sha256sum)
+                [ "${actual%% *}" = "$hash" ] || fail "boot image mismatch"
+            done
+        } < /etc/rail/boot.sha256
+    fi
+    # The private complete recipe invalidates exactly 256 sectors with 0xff.
+    digest=$(dd if="/dev/$app" bs=512 count=256 | sha256sum)
+    [ "${digest%% *}" = "b5a41c3758763bbec72769fab4a2533bf2db0b6312d93d25a695f9e4b9e02260" ] || fail "missing erased prefix"
+    fw_setenv rail_setup consumed
+    sync
+    [ "$(env_value rail_setup)" = consumed ] || fail "marker readback"
+    case "$fs" in
+        ext4) mkfs.ext4 -F "/dev/$app" ;;
+        f2fs) mkfs.f2fs -f "/dev/$app" ;;
+    esac
+    mount -t "$fs" -o nodev "/dev/$app" /root
+    mounted "$app" /root rw || fail "mount after format"
+    touch /run/rail-seed
+fi
+mounted "$app" /root rw || fail "missing writable storage"
+grep -q " /root rw,.* - $fs " /proc/self/mountinfo || fail "wrong filesystem"
+if [ "$board" = pf1007l ]; then
+    [ "$(env_value nerves_fw_active)" = "$slot" ] || fail "active slot mismatch"
+    if [ "$(env_value nerves_fw_validated)" = 1 ] && [ "$(env_value upgrade_available)" = 1 ]; then
+        [ "$(env_value nerves_fw_booted)" = 1 ] || fail "inconsistent trial flags"
+        fw_setenv upgrade_available 0
+        sync
+        [ "$(env_value upgrade_available)" = 0 ] || fail "fallback reconciliation"
+    fi
+fi
+printf '%s\n' "$board" >/run/rail-board
+printf '%s\n' "$slot" >/run/rail-slot

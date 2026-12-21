@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Prepare an isolated Nerves system from reviewed, tracked inputs."""
+import argparse
+import hashlib
+import json
+import secrets
+import os
+from pathlib import Path
+import shutil
+import tarfile
+import release_inventory
+import subprocess
+import sys
+import tempfile
+
+import baseline
+from hardware import PROFILES, verify, export
+
+HERE = Path(__file__).resolve().parent
+BASES = dict((target, (commit, tree)) for target, commit, tree in
+             (line.split() for line in (HERE / "ota-bases.lock").read_text().splitlines()))
+
+
+def git(system, *args):
+    return subprocess.check_output(["git", "-C", system, *args], text=True).strip()
+
+
+def prepare(system, dest, target, profile):
+    commit, tree = BASES[target]
+    if git(system, "rev-parse", "HEAD^{tree}") != tree:
+        raise ValueError(f"expected reviewed base {commit}")
+    dest.mkdir(mode=0o700)
+    # Export only the pinned tree and reviewed diff, never ambient checkout files.
+    archive = dest.parent / "system.tar"
+    subprocess.run(["git", "-C", system, "archive", "-o", archive, "HEAD", ".",
+                    ":(exclude)board/rk-kernel*.dtb", ":(exclude)rootfs_overlay/lib/firmware/**"],
+                   check=True)
+    with tarfile.open(archive) as src:
+        src.extractall(dest, filter="data")
+    archive.unlink()
+    subprocess.run(["git", "apply", HERE / "systems" / (target + ".patch")], cwd=dest, check=True)
+    (dest / "rail-profile").write_text(profile)
+    with (dest / "busybox.fragment").open("a") as config:
+        config.write("\nCONFIG_SYNC=y\nCONFIG_TOUCH=y\nCONFIG_READLINK=y\nCONFIG_FEATURE_READLINK_FOLLOW=y\n")
+    if target == "frame156":
+        with (dest / "nerves_defconfig").open("a") as config:
+            config.write('\nBR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="${NERVES_DEFCONFIG_DIR}/busybox.fragment"\n')
+    if target == "pf1007l":
+        shutil.copyfile(HERE / "linux-profile.patch", dest / "patches/linux/0007-panel-check.patch")
+        shutil.copyfile(HERE / "aic8800-profile.patch", dest / "package/aic8800/0005-chip-check.patch")
+    sbin = dest / "rootfs_overlay/usr/sbin"
+    for helper in ["rail-storage", "rail-firmware"]:
+        shutil.copy2(HERE / helper, sbin)
+    for identity, files in PROFILES.items():
+        if identity.startswith(target + "/"):
+            sums = dest / "rootfs_overlay/etc/rail" / (identity + ".sha256")
+            sums.parent.mkdir(parents=True, exist_ok=True)
+            sums.write_text("".join(f"{digest}  {name}\n" for name, (_, digest) in files.items()
+                                    if name.startswith("lib/")))
+    radio = "rockchip" if target == "frame156" else "aic8800_fw"
+    with (dest / "post-build.sh").open("a") as script:
+        script.write(f'\nmkdir -p "$TARGET_DIR/lib/firmware/silead" "$TARGET_DIR/lib/firmware/{radio}"\n')
+    init = sbin / ("frame156-preinit" if target == "frame156" else "pf1007l-hw-init")
+    init.write_text("#!/bin/sh\n/usr/sbin/rail-storage || exit 1\n/usr/sbin/rail-firmware || exit 1\n"
+                    + init.read_text().split("\n", 1)[1])
+    if profile == "release":
+        if target == "pf1007l":
+            (sbin / "pf1007l-emmc-install").unlink()
+        recipe = (HERE / "stage.conf").read_text()
+        if target == "frame156":
+            for slot in "ab":
+                match = f'require-uboot-variable(uboot-env, "nerves_fw_active", "{slot}")'
+                recipe = recipe.replace(match, match + "\n    " +
+                    f'require-uboot-variable(uboot-env, "nerves_fw_boot_slot", "{slot}")\n    ' +
+                    'require-uboot-variable(uboot-env, "picture_rail_baseline", "${RAIL_BASELINE}")')
+        else:
+            recipe = recipe.replace("    on-init {",
+                '    require-uboot-variable(uboot-env, "upgrade_available", "0")\n    on-init {')
+        (dest / "fwup.conf").write_text(recipe)
+
+
+def application_snapshot(work):
+    # Each target compiles native executables into priv/. Only reviewed assets
+    # enter that directory, and parallel compilers cannot overwrite each other.
+    root = HERE.parent
+    app = work / "picture_rail"
+    paths = git(root, "ls-files", "--", "Makefile", "mix.exs", "mix.lock", "config",
+                "rel", "priv", "c_src", "lib").splitlines()
+    paths += ["lib/picture_rail/ota.ex"]
+    paths += [f"lib/picture_rail/ota/{name}.ex" for name in
+              ("activation", "attempts", "boot", "installer", "releases")]
+    for name in sorted(set(paths)):
+        source = root / name
+        if source.resolve(strict=True) != source or not source.is_file():
+            raise ValueError(f"unexpected application input {name}")
+        (app / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, app / name)
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=BASES)
+    parser.add_argument("profile", choices=["private", "release"])
+    parser.add_argument("--identity")
+    parser.add_argument("--baseline", type=Path, help="directory holding the reviewed baseline.json")
+    parser.add_argument("--candidate", action="store_true", help="build system for offline review only")
+    parser.add_argument("--inputs", type=Path)
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--export", type=Path)
+    choice.add_argument("--skip-export", action="store_true")
+    parser.add_argument("--prepare-only", action="store_true")
+    args = parser.parse_args()
+    if shutil.which("mise") and "/shims/" in (shutil.which("mix") or ""):
+        tools = json.loads(subprocess.check_output(["mise", "env", "--json"], cwd=HERE.parent))
+        for key in ("PATH", "MIX_HOME", "MIX_ARCHIVES"):
+            if key in tools:
+                os.environ[key] = tools[key]
+    variable = args.target.upper() + "_SYSTEM_PATH"
+    system = Path(os.environ[variable]).resolve(strict=True)
+    if args.profile == "private":
+        if not (args.identity and args.identity.startswith(args.target + "/") and
+                args.inputs and (args.export or args.skip_export)):
+            parser.error("supply matching --identity, --inputs and --export or --skip-export")
+        if "/13x10/" in args.identity:
+            parser.error("13x10 requires separate hardware qualification")
+        files = verify(args.inputs, args.identity)
+        if args.export:
+            export(files, args.export)
+            verify(args.export, args.identity)
+        else:
+            print("Warning: losing local hardware files may prevent reinstall.", file=sys.stderr)
+    elif any([args.identity, args.inputs, args.export, args.skip_export]):
+        parser.error("release builds reject owner inputs")
+
+    work = Path(tempfile.mkdtemp(prefix="rail-"))
+    dest = work / system.name
+    prepare(system, dest, args.target, args.profile)
+    if args.profile == "private":
+        setup = dest / "rootfs_overlay/rail-setup"
+        board = args.identity.split("/")[1]
+        if args.target == "frame156":
+            (dest / "board/rk-kernel.dtb").write_bytes(files.pop("rk-kernel.dtb"))
+        files["identity"] = (args.identity + "\n").encode()
+        files["board"] = (board + "\n").encode()
+        files["token"] = (secrets.token_hex(32) + "\n").encode()
+        export(files, setup)
+        (setup / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items()))
+        if args.target == "frame156":
+            subprocess.run(["elixir", "-e", 'File.write!("fwup.conf", EEx.eval_file("fwup.conf.eex"))'],
+                           cwd=dest, check=True)
+        else:
+            recipe = dest / "fwup.conf"
+            preamble, tasks = recipe.read_text().split("task complete {", 1)
+            complete = tasks.split("task upgrade.a", 1)[0]
+            token = files["token"].decode().strip()
+            def install_task(medium, marker):
+                task = complete.replace("    on-init {", "    require-unmounted-destination = true\n    on-init {", 1)
+                task = task.replace("    on-finish {", '    on-finish {\n        uboot_setenv(uboot-env, "rail_setup", "' + marker + '")')
+                return "task private." + medium + " {" + task
+            recipe.write_text(preamble + install_task("sd", token) + install_task("emmc", "consumed"))
+    print(work, flush=True)
+    if args.prepare_only:
+        return
+    if args.candidate and args.profile != "release":
+        parser.error("candidates must be clean")
+    app = application_snapshot(work)
+    env = dict(os.environ, MIX_TARGET=args.target, MIX_ENV="prod",
+               RAIL_PROFILE=args.profile, MIX_BUILD_ROOT=str(work / "_build"),
+               **{variable: str(dest)})
+    def mix(*args):
+        subprocess.run(["mix", *args], cwd=app, env=env, check=True)
+
+    mix("deps.get", "--check-locked")
+    mix("compile", "--warnings-as-errors")
+    if args.target == "frame156":
+        build, = (dest / ".nerves/artifacts").glob("nerves_system_rk3326_frame156-*")
+        if args.candidate:
+            (work / "baseline.json").write_bytes(baseline.descriptor(dest, build))
+            return
+        if not args.baseline:
+            parser.error("FRAME156 requires --baseline")
+        overlay = work / "overlay/etc/rail"
+        baseline.install(dest, build, args.baseline, overlay)
+        env["RAIL_BASELINE"] = (overlay / "baseline.id").read_text().strip()
+        if args.profile == "private":
+            lines = []
+            for slot in "ab":
+                image = build / f"images/boot-{slot}.img"
+                lines.append(f"{image.stat().st_size // 512} {baseline.digest(image)}")
+            (overlay / "boot.sha256").write_text("\n".join(lines) + "\n")
+        env["RAIL_VERIFIED_OVERLAY"] = str(work / "overlay")
+    elif args.candidate:
+        return
+    mix("firmware")
+    if args.profile == "release":
+        image, = (work / "_build").glob("*/nerves/images/picture_rail.fw")
+        release_inventory.inspect(image, args.target)
+        print(baseline.digest(image), image)
+
+
+if __name__ == "__main__":
+    main()

@@ -11,7 +11,9 @@ Application.start(:nerves_bootstrap)
 # Customize non-Elixir parts of the firmware. See
 # https://nerves.hexdocs.pm/advanced-configuration.html for details.
 
-config :nerves, :firmware, rootfs_overlay: "rootfs_overlay"
+if System.get_env("RAIL_PROFILE", "developer") == "developer" do
+  config :nerves, :firmware, rootfs_overlay: "rootfs_overlay"
+end
 
 # Set the SOURCE_DATE_EPOCH date for reproducible builds.
 # See https://reproducible-builds.org/docs/source-date-epoch/ for more information
