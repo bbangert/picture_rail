@@ -156,6 +156,9 @@ class Clean(Bundle):
         self.assertIn("commit abc123", sources)
         self.assertIn("nerves_system_pf1007l at commit def456 (tree 789abc)", sources)
         self.assertIn(hashlib.sha256(b"kernel").hexdigest() + "  sources/linux-6/linux-6.tar.xz", sources)
+        self.assertIn("  application/scripts/ota-build\n", sources)
+        self.assertIn("  system/nerves_defconfig\n", sources)
+        self.assertIn("PF1007L_SYSTEM_PATH set to ../system", sources)
         self.assertEqual((self.out / "NOTICE.txt").read_text(), "==== pf1007l ====\n" + notice.rstrip("\n") + "\n")
         self.assertEqual({path.name for path in self.out.iterdir()}, {archive.name, "NOTICE.txt"})
 
@@ -243,9 +246,24 @@ class Held(Bundle):
             self.refused("signed off")
 
 
+    def test_command_withdraws_before_its_own_checks(self):
+        release, _ = self.build()
+        argv = ["source_bundle.py", self.target, "0.2.0", str(self.work), "--inputs", str(self.inputs),
+                "--output", str(self.out), "--owner", "pf1007l/none", str(self.tmp / "missing")]
+        with patch.object(source_bundle.sys, "argv", argv), self.assertRaises(Exception):
+            source_bundle.main()
+        self.assertEqual(list(self.out.iterdir()), [])
+
+
 class Refused(Bundle):
     def test_payloads_links_and_owner_files(self):
         system, app = self.system, self.work / "picture_rail"
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode="w") as archive:
+            link = tarfile.TarInfo("docs/readme")
+            link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            archive.addfile(link)
+        linked = data.getvalue()
         cases = {
             system / "rootfs_overlay/lib/firmware/x.fw": b"x",
             system / "board/STOCK.DTB": b"x",
@@ -258,6 +276,9 @@ class Refused(Bundle):
             system / "bundle.tgz": gzip.compress(tar_bytes({"a/b.tar": tar_bytes({"c/touch.fw": b"x"})})),
             system / "keys.tar": tar_bytes({"home/.ssh/config": b"x"}),
             system / "tools.tar": tar_bytes({"bin/helper": b"\x7fELF program"}),
+            system / "twice.tar.xz.gz": gzip.compress(source_bundle.lzma.compress(
+                tar_bytes({"bin/helper": b"\x7fELF program"}))),
+            system / "linked.tar": linked,
             app / "priv/id_ed25519": b"x",
             app / "priv/other/weights.bin": b"x",
             system / "rootfs_overlay/rail-setup/token": b"x",
@@ -304,8 +325,9 @@ class Refused(Bundle):
     def test_owner_scan_reads_packed_files(self):
         blob = b"stock touch firmware " * 8
         hidden = gzip.compress(tar_bytes({"a/inner.tar.gz": gzip.compress(tar_bytes({"b/c": b"pad" + blob}))}))
+        twice = gzip.compress(source_bundle.lzma.compress(tar_bytes({"b/c": blob})))
         for name, data in (("plain", b"pad" + blob + b"pad"), ("one.gz", gzip.compress(blob)),
-                           ("deep.tgz", hidden)):
+                           ("deep.tgz", hidden), ("twice.tar.xz.gz", twice)):
             path = write(self.system / "package" / name, data)
             self.refused("owner payload", blobs={blob})
             self.build(blobs={b"something else entirely"})
@@ -331,6 +353,8 @@ class Frame(Bundle):
         self.assertIn(f"rk3326_frame156-{'a' * 64}-0.2.0.fw SHA-256", files["SOURCES.txt"].decode())
         self.assertIn("nerves_system_rk3326_frame156 at commit def456", files["SOURCES.txt"].decode())
         self.assertIn("RK915_OVERRIDE_SRCDIR", files["SOURCES.txt"].decode())
+        self.assertEqual(files["overlay/etc/rail/baseline.id"], b"a" * 64 + b"\n")
+        self.assertIn("RAIL_VERIFIED_OVERLAY to ../overlay", files["SOURCES.txt"].decode())
 
 
 class Gather(Bundle):

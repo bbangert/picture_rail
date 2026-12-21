@@ -181,6 +181,9 @@ def stage(target, work, inputs, root, licence, notices, held):
     if not replaced or not (root / "toolchain").is_dir():
         raise ValueError("legal-info lacks the radio driver or the toolchain")
     copy_tree(system, root / "system", skip=(".nerves", "_build", "deps", "build.log"))
+    if (work / "overlay").is_dir():
+        # FRAME156's reviewed baseline, which the firmware checks at boot.
+        copy_tree(work / "overlay", root / "overlay")
     app = work / "picture_rail"
     # Compiled programs land beside the sources. They are not source.
     copy_tree(app, root / "application", skip=("_build", "deps"), programs=False)
@@ -224,7 +227,7 @@ def stage(target, work, inputs, root, licence, notices, held):
 
 
 def unpacked(name, data, depth=4):
-    """A file's bytes, then the bytes of everything packed inside it."""
+    """A file's bytes, then everything packed inside it. A link or device gives None."""
     yield name, data
     if depth == 0:
         return
@@ -232,18 +235,20 @@ def unpacked(name, data, depth=4):
                           (b"BZh", bz2.decompress)):
         if data.startswith(magic):
             try:
-                data = opener(data)
+                inner = opener(data)
             except (OSError, EOFError, lzma.LZMAError):
                 return
-            yield name + ":unpacked", data
-            break
+            yield from unpacked(name + ":unpacked", inner, depth - 1)
+            return
     if data[257:262] == b"ustar":
         try:
             with tarfile.open(fileobj=io.BytesIO(data)) as archive:
                 for member in archive:
+                    inner = f"{name}:{member.name}"
                     if member.isfile():
-                        yield from unpacked(f"{name}:{member.name}",
-                                            archive.extractfile(member).read(), depth - 1)
+                        yield from unpacked(inner, archive.extractfile(member).read(), depth - 1)
+                    elif not member.isdir():
+                        yield inner, None
         except tarfile.TarError:
             return
 
@@ -279,6 +284,8 @@ def audit(root, work):
         if not name.startswith(UPSTREAM) or name.endswith(tuple(DRIVERS)):
             for inner, content in unpacked(name, data):
                 inner = inner[len(name):]
+                if content is None:
+                    raise ValueError(f"packed link or device {name}{inner}")
                 if content.startswith(ELF):
                     raise ValueError(f"packed program {name}{inner}")
                 if payload(inner) or any(item in "/" + inner.lower() for item in PRIVATE):
@@ -292,7 +299,7 @@ def scan_owner(root, blobs):
     for path in sorted(root.rglob("*")):
         if path.is_file():
             for name, data in unpacked(path.relative_to(root).as_posix(), path.read_bytes()):
-                if any(blob in data for blob in blobs):
+                if data is not None and any(blob in data for blob in blobs):
                     raise ValueError(f"owner payload in {name}")
 
 
@@ -323,12 +330,14 @@ def inventory(name, target, work, root, record):
              "(~/.nerves/dl). The radio driver there holds only its sources, so point",
              f"{SYSTEMS[target][2].upper()}_OVERRIDE_SRCDIR at it, unpacked with its patches applied. Then, in",
              f"application/, run mix firmware with MIX_TARGET={target}, MIX_ENV=prod,",
-             f"RAIL_PROFILE=release and {target.upper()}_SYSTEM_PATH set to system/. Mix fetches",
+             f"RAIL_PROFILE=release and {target.upper()}_SYSTEM_PATH set to ../system. With an overlay/",
+             "directory, also set RAIL_VERIFIED_OVERLAY to ../overlay and RAIL_BASELINE to the",
+             "contents of overlay/etc/rail/baseline.id. Mix fetches",
              "nerves_system_br, which unpacks and patches Buildroot; both are in buildroot/.",
              "application/scripts/ota-build is what prepared system/ from the commit above.", "",
-             "SHA-256 of each archive and patch:"]
+             "SHA-256 of every file here:"]
     for path in sorted(root.rglob("*")):
-        if path.is_file() and path.relative_to(root).as_posix().startswith(UPSTREAM):
+        if path.is_file():
             lines.append(f"{digest(path)}  {path.relative_to(root).as_posix()}")
     return "\n".join(lines) + "\n"
 
@@ -420,6 +429,14 @@ def provenance(target, work, held):
     return record
 
 
+def withdraw(target, version, work, output):
+    """Whatever happens next, nothing cleared stays behind from an earlier run."""
+    release = output / f"{asset(target, work)}-{version}-source.tar.xz"
+    release.unlink(missing_ok=True)
+    update_notice(output / "NOTICE.txt", target, None)
+    return release
+
+
 def build(target, version, work, inputs, output, licence, review=False, blobs=(),
           notices=HERE.parent / "release/notices"):
     if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", version):
@@ -433,10 +450,7 @@ def build(target, version, work, inputs, output, licence, review=False, blobs=()
         held.append("This is a candidate build without a reviewed baseline.")
     if not licence:
         held.append("Picture Rail has no licence of its own, so nobody else may redistribute it.")
-    release = output / (name + "-source.tar.xz")
-    # Whatever happens next, nothing cleared stays behind from an earlier run.
-    release.unlink(missing_ok=True)
-    update_notice(output / "NOTICE.txt", target, None)
+    release = withdraw(target, version, work, output)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         root = Path(tmp) / (name + "-source")
         root.mkdir()
@@ -469,6 +483,8 @@ def main():
     parser.add_argument("--owner", nargs=2, metavar=("IDENTITY", "DIRECTORY"), action="append",
                         default=[], help="byte-scan for this owner's hardware files (local only)")
     args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    withdraw(args.target, args.version, args.work.resolve(strict=True), args.output)
     if args.gather:
         gather(args.inputs)
     blobs = {data for identity, directory in args.owner
