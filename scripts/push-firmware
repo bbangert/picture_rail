@@ -5,11 +5,16 @@
 #
 # FRAME is the frame's address. KEY is its SSH private key, fetched from
 # http://FRAME/ssh-key in the 15 minutes after the frame starts (default:
-# ./picture_rail_ssh_key). The frame checks the file as it checks an
-# update, writes it to the slot it isn't running, and restarts into it. New
-# firmware that doesn't come up is replaced by the old on the next restart.
-# Any version may be sent, older ones too. The next automatic update still
-# moves the frame to the newest release.
+# ./picture_rail_ssh_key). For a frame installed from a private installer
+# or updated since: a developer build takes `mix upload` instead.
+#
+# The frame checks the file as it checks an update, writes it to the slot
+# it isn't running, and restarts into it. New firmware that doesn't come up
+# is replaced by the old on the next restart. Any version may be sent, older
+# ones too. The next automatic update still moves the frame to the newest
+# release.
+#
+# This waits for the frame to come back and says which firmware it runs.
 set -euo pipefail
 
 FRAME=${1:?usage: $0 FRAME FIRMWARE.fw [KEY]}
@@ -19,20 +24,51 @@ KEY=${3:-picture_rail_ssh_key}
 [ -f "$KEY" ] || { echo "No such key file: $KEY (fetch http://$FRAME/ssh-key)" >&2; exit 1; }
 
 # Where the updater keeps a download: on the storage, as /tmp is too small.
-REMOTE=/root/rail/ota/owner.fw
-SSH_OPTIONS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes)
+DIR=/root/rail/ota
+REMOTE=$DIR/owner.fw
+SSH_OPTIONS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10)
+# Up to five minutes for the restart and the new firmware's first start.
+WAIT_TRIES=${PUSH_FIRMWARE_TRIES:-60}
+
+frame() { ssh "${SSH_OPTIONS[@]}" "root@$FRAME" "$1"; }
+running() { frame 'IO.puts("uuid=" <> Nerves.Runtime.KV.get_active("nerves_fw_uuid"))' 2>/dev/null; }
 
 fwup -V -i "$FIRMWARE" >/dev/null 2>&1 || { echo "Not a firmware file: $FIRMWARE" >&2; exit 1; }
-echo "Sending $(fwup -m -i "$FIRMWARE" --metadata-key meta-version) to $FRAME"
-sftp -q "${SSH_OPTIONS[@]}" "root@$FRAME" <<SFTP
+VERSION=$(fwup -m -i "$FIRMWARE" --metadata-key meta-version)
+UUID=$(fwup -m -i "$FIRMWARE" --metadata-key meta-uuid)
+
+BEFORE=$(running) || { echo "Can't reach $FRAME over SSH with $KEY" >&2; exit 1; }
+if [ "$BEFORE" = "uuid=$UUID" ]; then
+  echo "$FRAME already runs this firmware ($VERSION, $UUID)"
+  exit 0
+fi
+
+echo "Sending $VERSION to $FRAME"
+frame "File.mkdir_p!(\"$DIR\")" >/dev/null
+sftp -q -b - "${SSH_OPTIONS[@]}" "root@$FRAME" <<SFTP
 put "$FIRMWARE" "$REMOTE"
 SFTP
 
 # The frame restarts when it has installed the file, which ends the
-# session: only an answer from it is a failure.
-RESULT=$(ssh "${SSH_OPTIONS[@]}" "root@$FRAME" \
-  "IO.inspect(PictureRail.OTA.install_file(\"$REMOTE\"))" 2>/dev/null || true)
+# session, so no answer says nothing either way: what it runs afterwards
+# does.
+RESULT=$(frame "IO.inspect(PictureRail.OTA.install_file(\"$REMOTE\"))" 2>/dev/null || true)
 case "$RESULT" in
   *error*) echo "The frame refused it: $RESULT" >&2; exit 1 ;;
-  *) echo "Installed. The frame is restarting into it." ;;
 esac
+
+echo "Waiting for $FRAME to restart"
+for _ in $(seq "$WAIT_TRIES"); do
+  sleep 5
+  NOW=$(running) || continue
+  if [ "$NOW" = "uuid=$UUID" ]; then
+    echo "Installed: $FRAME runs $VERSION ($UUID)"
+    exit 0
+  fi
+  if [ "$NOW" != "$BEFORE" ]; then
+    echo "$FRAME runs other firmware than was sent (${NOW#uuid=})" >&2
+    exit 1
+  fi
+done
+echo "Not installed: $FRAME still runs its earlier firmware, or didn't come back" >&2
+exit 1

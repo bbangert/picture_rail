@@ -10,8 +10,10 @@ defmodule PictureRail.OTA do
 
   @doc """
   Install a firmware file its owner copied to the frame, and restart into
-  it: `scripts/push-firmware` sends one over SSH and calls this. The
-  firmware must be for this frame (and, on a FRAME156, its kernel
+  it: `scripts/push-firmware` sends one over SSH and calls this. For a
+  frame installed from a private installer or updated since, not a
+  developer build, which has no trial ledger (`mix upload` is for those).
+  The firmware must be for this frame (and, on a FRAME156, its kernel
   baseline), and is tried and validated like an update. Unlike an update
   it may be any version. The file is removed.
   """
@@ -51,17 +53,29 @@ defmodule PictureRail.OTA do
   def handle_info({:DOWN, ref, :process, _, _}, %{job: ref} = state), do: finish(state, :failed)
   def handle_info(_, state), do: {:noreply, state}
 
+  @doc """
+  One check: settle the last trial, then install this device's asset from
+  a newer stable release. Under the installer's lock from the start, so it
+  can't settle a trial that firmware sent over SSH is in the middle of
+  recording, and not at all once the frame is restarting into one.
+  """
   def check(opts) do
-    with {:ok, device} <- opts.boot.ready(),
-         :ok <- opts.store.reconcile(device),
-         true <- opts.clock.(),
-         {:ok, release} <- opts.transport.latest(device) do
-      opts.flash.install(device, release, opts)
-    else
-      false -> {:error, :unsynchronized}
-      other -> other
-    end
+    Installer.exclusive(fn ->
+      with false <- stopping?(),
+           {:ok, device} <- opts.boot.ready(),
+           :ok <- opts.store.reconcile(device),
+           {:clock, true} <- {:clock, opts.clock.()},
+           {:ok, release} <- opts.transport.latest(device) do
+        opts.flash.install(device, release, opts)
+      else
+        true -> {:error, :restarting}
+        {:clock, _} -> {:error, :unsynchronized}
+        other -> other
+      end
+    end)
   end
+
+  defp stopping?, do: match?({:stopping, _}, :init.get_status())
 
   defp finish(state, result) do
     {delay, backoff} = pace(result, state.backoff)

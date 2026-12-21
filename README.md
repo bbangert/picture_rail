@@ -131,7 +131,8 @@ That is an IEx shell, with SFTP for files. The key is not paired or
 password protected: fetch it on a network you trust, and keep the file
 private. Each fetch is logged with the address it came from.
 
-To install a firmware file from your computer, on any build:
+To install a firmware file from your computer on a frame that was set up
+with a private installer (developer builds take `mix upload`):
 
 ```sh
 scripts/push-firmware <frame> picture_rail.fw picture_rail_ssh_key
@@ -142,7 +143,8 @@ on a FRAME156, its kernel baseline), writes it to the slot it isn't
 running and restarts into it. Firmware that doesn't come up is replaced by
 the old on the next restart. Unlike an update, any version may be sent,
 an older one included. The next automatic update still moves the frame to
-the newest release. `mix upload` and `ssh -s fwup` work on developer
+the newest release. The script waits for the frame to come back and says
+which firmware it runs. `mix upload` and `ssh -s fwup` work on developer
 builds only.
 
 ## Developer builds

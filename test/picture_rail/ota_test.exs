@@ -165,6 +165,25 @@ defmodule PictureRail.OTATest do
     end
   end
 
+  test "a check waits its turn, and doesn't settle a trial while firmware is being installed" do
+    defmodule Busy do
+      def ready, do: send(:ota_busy_test, :asked) && {:error, :not_ready}
+    end
+
+    Process.register(self(), :ota_busy_test)
+
+    alias PictureRail.OTA.Installer
+
+    Installer.exclusive(fn ->
+      task = Task.async(fn -> PictureRail.OTA.check(%{boot: Busy}) end)
+      assert {:error, :busy} = Task.await(task)
+    end)
+
+    refute_received :asked
+    assert {:error, :not_ready} = PictureRail.OTA.check(%{boot: Busy})
+    assert_received :asked
+  end
+
   describe "firmware its owner sends" do
     defmodule Ready do
       def ready, do: Process.get(:ready, {:ok, %{target: "pf1007l", version: "0.1.0", slot: "a"}})

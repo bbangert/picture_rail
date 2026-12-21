@@ -34,6 +34,7 @@ defmodule PictureRail.OTA.Installer do
       try do
         with {:ok, device} <- opts.boot.ready(),
              :ok <- opts.store.reconcile(device),
+             :ok <- File.mkdir_p(Path.dirname(path)),
              {:ok, release} <- describe_file(path) do
           stage(device, release, %{opts | store: owner(opts.store)}, path)
         end
