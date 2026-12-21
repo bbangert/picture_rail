@@ -39,6 +39,20 @@ PYGPT
     fwup -c -f "$recipe" -o "$w/production.fw"
     fwup -V -i "$w/production.fw"
     test "$(fwup -l -i "$w/production.fw")" = $'stage.a\nstage.b'
+    if [ "$target" = frame156 ]; then
+        PYTHONPATH=scripts python3 - "$w/production.fw" "$RAIL_BASELINE" <<'PYBASE'
+import sys
+from pathlib import Path
+from draft_release import check_baseline
+image = Path(sys.argv[1])
+check_baseline(image, "rk3326_frame156-" + sys.argv[2])
+try:
+    check_baseline(image, "rk3326_frame156-" + "b" * 64)
+except ValueError:
+    sys.exit(0)
+raise AssertionError("accepted a renamed baseline")
+PYBASE
+    fi
     test "$(grep -c 'require-path-at-offset' "$recipe")" = 2
     sed '/require-path-at-offset/d' "$recipe" >"$w/fixture.conf"
     fwup -c -f "$w/fixture.conf" -o "$w/fixture.fw"

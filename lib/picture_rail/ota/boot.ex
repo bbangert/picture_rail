@@ -6,10 +6,9 @@ defmodule PictureRail.OTA.Boot do
   def validate do
     with true <- hardware?(),
          {:ok, %{active: slot}} <- FwupOps.status(),
-         {:ok, raw} <- File.read("/run/rail-slot"),
-         ^slot <- String.trim(raw),
-         ^slot <- KV.get("nerves_fw_active"),
-         uuid = KV.get_active("nerves_fw_uuid"),
+         # Everything `ready/0` asks for besides the validation itself, before
+         # validating: afterwards there's no previous firmware to go back to.
+         {:ok, %{slot: ^slot, uuid: uuid}} <- describe(:trial),
          true <-
            Attempts.trial?(
              slot,
@@ -26,15 +25,23 @@ defmodule PictureRail.OTA.Boot do
 
   def ready do
     with :ok <- KV.reload(),
-         true <- File.regular?("/run/rail-ready"),
          :validated <- Nerves.Runtime.firmware_validation_status(),
+         "1" <- KV.get("nerves_fw_validated") do
+      describe(:validated)
+    else
+      _ -> {:error, :not_ready}
+    end
+  end
+
+  defp describe(stage) do
+    with :ok <- KV.reload(),
+         true <- File.regular?("/run/rail-ready"),
          true <- hardware?(),
          {:ok, raw} <- File.read("/run/rail-slot"),
          slot when slot in ["a", "b"] <- String.trim(raw),
          ^slot <- KV.get("nerves_fw_active"),
-         "1" <- KV.get("nerves_fw_validated"),
          "picture_rail" <- KV.get_active("nerves_fw_product"),
-         {:ok, target, disk} <- target(KV.get_active("nerves_fw_platform"), slot),
+         {:ok, target, disk} <- target(KV.get_active("nerves_fw_platform"), slot, stage),
          uuid when is_binary(uuid) and uuid != "" <- KV.get_active("nerves_fw_uuid") do
       {:ok,
        %{
@@ -59,15 +66,16 @@ defmodule PictureRail.OTA.Boot do
       end)
   end
 
-  defp target("pf1007l", _) do
-    if KV.get("upgrade_available") == "0" and mounted?("/dev/rootdisk0p4"),
+  # U-Boot's trial flag is still set until the firmware is validated.
+  defp target("pf1007l", _, stage) do
+    if (stage == :trial or KV.get("upgrade_available") == "0") and mounted?("/dev/rootdisk0p4"),
       do: {:ok, "pf1007l", "/dev/rootdisk0"}
   end
 
-  defp target("rk3326_frame156", slot) do
+  # Validating is what names this slot's boot partition and records it.
+  defp target("rk3326_frame156", slot, stage) do
     with true <- mounted?("/dev/mmcblk0p9"),
-         true <- gpt?(slot),
-         ^slot <- KV.get("nerves_fw_boot_slot"),
+         true <- stage == :trial or (gpt?(slot) and KV.get("nerves_fw_boot_slot") == slot),
          {:ok, raw} <- File.read("/etc/rail/baseline.id"),
          id = String.trim(raw),
          true <- Regex.match?(~r/\A[0-9a-f]{64}\z/, id),
@@ -76,7 +84,7 @@ defmodule PictureRail.OTA.Boot do
     end
   end
 
-  defp target(_, _), do: :unsupported
+  defp target(_, _, _), do: :unsupported
 
   defp mounted?(partition) do
     with {path, 0} <- System.cmd("readlink", ["-f", partition]),

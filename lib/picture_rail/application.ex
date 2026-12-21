@@ -14,7 +14,11 @@ defmodule PictureRail.Application do
       require Logger
       Heart.init_complete()
       Logger.error("Storage unavailable. Reinstall using a private installer.")
-      Supervisor.start_link([], strategy: :one_for_one, name: PictureRail.Supervisor)
+      # With no viewport, the guard sends firmware still on trial back.
+      Supervisor.start_link(firmware_guard(),
+        strategy: :one_for_one,
+        name: PictureRail.Supervisor
+      )
     else
       start_ready()
     end

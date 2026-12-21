@@ -7,6 +7,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import zipfile
 
 from release_inventory import inspect
 
@@ -32,6 +33,14 @@ def check_sources(path):
                 raise ValueError(f"private or unexpected source entry {member.name}")
 
 
+def check_baseline(image, target):
+    """A FRAME156 file must require the baseline its name gives."""
+    if target != "pf1007l":
+        with zipfile.ZipFile(image) as archive:
+            if target.removeprefix("rk3326_frame156-").encode() not in archive.read("meta.conf"):
+                raise ValueError("baseline does not match the asset name")
+
+
 def verify(folder, approval):
     version = approval["version"]
     if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", version):
@@ -49,6 +58,7 @@ def verify(folder, approval):
         if [meta(image, key) for key in ("product", "version", "platform", "architecture")] != [
                 "picture_rail", version, platform, arch]:
             raise ValueError("asset identity mismatch")
+        check_baseline(image, target)
         check_sources(folder / f"{target}-{version}-source.tar.xz")
         expected.update([image.name, f"{target}-{version}-source.tar.xz"])
     if expected != {p.name for p in folder.iterdir()}:
