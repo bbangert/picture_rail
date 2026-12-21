@@ -31,7 +31,14 @@ SSH_OPTIONS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=
 WAIT_TRIES=${PUSH_FIRMWARE_TRIES:-60}
 
 frame() { ssh "${SSH_OPTIONS[@]}" "root@$FRAME" "$1"; }
-running() { frame 'IO.puts("uuid=" <> Nerves.Runtime.KV.get_active("nerves_fw_uuid"))' 2>/dev/null; }
+# The frame's answer also carries what the expression returned (`:ok`) and
+# carriage returns: take the one line asked for.
+running() {
+  local answer
+  answer=$(frame 'IO.puts("uuid=" <> Nerves.Runtime.KV.get_active("nerves_fw_uuid"))' 2>/dev/null) || return 1
+  answer=$(printf '%s' "$answer" | tr -d '\r' | grep -m1 -o '^uuid=[0-9a-fA-F-]\{1,\}$') || return 1
+  printf '%s\n' "$answer"
+}
 
 fwup -V -i "$FIRMWARE" >/dev/null 2>&1 || { echo "Not a firmware file: $FIRMWARE" >&2; exit 1; }
 VERSION=$(fwup -m -i "$FIRMWARE" --metadata-key meta-version)
