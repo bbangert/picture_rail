@@ -240,9 +240,10 @@ def unpacked(name, data, depth=4):
                 return
             yield from unpacked(name + ":unpacked", inner, depth - 1)
             return
-    if data[257:262] == b"ustar":
+    if len(data) >= 512:
+        # Any tar the library reads, including old ones without the ustar mark.
         try:
-            with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
                 for member in archive:
                     inner = f"{name}:{member.name}"
                     if member.isfile():
@@ -288,7 +289,7 @@ def audit(root, work):
                     raise ValueError(f"packed link or device {name}{inner}")
                 if content.startswith(ELF):
                     raise ValueError(f"packed program {name}{inner}")
-                if payload(inner) or any(item in "/" + inner.lower() for item in PRIVATE):
+                if payload(inner) or any(item in inner.replace(":", "/").lower() + "/" for item in PRIVATE):
                     raise ValueError(f"packed payload {name}{inner}")
 
 

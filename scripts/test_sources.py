@@ -11,15 +11,25 @@ import draft_release
 import source_bundle
 
 
+def old_tar(name, content):
+    """A one-file tar in the oldest layout, which has no ustar mark."""
+    header = bytearray(tar_bytes({name: content}, tarfile.USTAR_FORMAT)[:512])
+    header[257:265] = bytes(8)
+    header[148:156] = b" " * 8
+    header[148:156] = b"%06o\0 " % sum(header)
+    body = content + bytes(-len(content) % 512)
+    return bytes(header) + body + bytes(1024)
+
+
 def write(path, data=b"text\n"):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return path
 
 
-def tar_bytes(files):
+def tar_bytes(files, layout=tarfile.PAX_FORMAT):
     data = io.BytesIO()
-    with tarfile.open(fileobj=data, mode="w") as archive:
+    with tarfile.open(fileobj=data, mode="w", format=layout) as archive:
         for name, content in files.items():
             info = tarfile.TarInfo(name)
             info.size = len(content)
@@ -279,6 +289,11 @@ class Refused(Bundle):
             system / "twice.tar.xz.gz": gzip.compress(source_bundle.lzma.compress(
                 tar_bytes({"bin/helper": b"\x7fELF program"}))),
             system / "linked.tar": linked,
+            system / "old.tar": old_tar("a/touch.fw.gz", b"x"),
+            system / "old-program.tar": old_tar("a/helper", b"\x7fELF"),
+            system / "root-ssh.tar": tar_bytes({".ssh/config": b"x"}),
+            system / "root-owner.tar": tar_bytes({"owner/private.txt": b"x"}),
+            system / "root-backups.tar": tar_bytes({"backups/data.txt": b"x"}),
             app / "priv/id_ed25519": b"x",
             app / "priv/other/weights.bin": b"x",
             system / "rootfs_overlay/rail-setup/token": b"x",
@@ -327,7 +342,8 @@ class Refused(Bundle):
         hidden = gzip.compress(tar_bytes({"a/inner.tar.gz": gzip.compress(tar_bytes({"b/c": b"pad" + blob}))}))
         twice = gzip.compress(source_bundle.lzma.compress(tar_bytes({"b/c": blob})))
         for name, data in (("plain", b"pad" + blob + b"pad"), ("one.gz", gzip.compress(blob)),
-                           ("deep.tgz", hidden), ("twice.tar.xz.gz", twice)):
+                           ("deep.tgz", hidden), ("twice.tar.xz.gz", twice),
+                           ("old.tar", old_tar("a/touch.gz", gzip.compress(blob)))):
             path = write(self.system / "package" / name, data)
             self.refused("owner payload", blobs={blob})
             self.build(blobs={b"something else entirely"})
