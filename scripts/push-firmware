@@ -26,7 +26,9 @@ KEY=${3:-picture_rail_ssh_key}
 # Where the updater keeps a download: on the storage, as /tmp is too small.
 DIR=/root/rail/ota
 REMOTE=$DIR/owner.fw
-SSH_OPTIONS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10)
+# A frame that stops answering ends the session in about 30 seconds.
+SSH_OPTIONS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10
+  -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
 # Up to five minutes for the restart and the trial.
 WAIT_TRIES=${PUSH_FIRMWARE_TRIES:-60}
 
@@ -55,9 +57,15 @@ fi
 
 echo "Sending $VERSION to $FRAME"
 frame "File.mkdir_p!(\"$DIR\")" >/dev/null
-sftp -q -b - "${SSH_OPTIONS[@]}" "root@$FRAME" <<SFTP
+if ! sftp -q -b - "${SSH_OPTIONS[@]}" "root@$FRAME" <<SFTP
 put "$FIRMWARE" "$REMOTE"
 SFTP
+then
+  # Part of a file would stay on the frame's storage.
+  frame "File.rm(\"$REMOTE\")" >/dev/null 2>&1 || true
+  echo "Couldn't send the file to $FRAME" >&2
+  exit 1
+fi
 
 # The frame restarts when it has installed the file, which ends the
 # session, so no answer says nothing either way: what it runs afterwards
