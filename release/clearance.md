@@ -1,21 +1,29 @@
 # Distribution hold
 
 No public distribution is cleared. The engineering review of 2026-12-21 is
-below. Three things are still open, and only the owner can close them.
-Until the owner signs this record off, `scripts/source-pins.json` holds
-both targets.
+below. The owner settled two of the three open items on 2026-12-21. The
+third, a release build, is still open, and until it closes
+`scripts/source-pins.json` holds both targets.
 
 This is an engineering record, not legal advice.
+
+## Decided by the owner, 2026-12-21
+
+| # | What | Decision |
+| --- | --- | --- |
+| 1 | The FRAME156 device trees (`dts/` in the system) were written from the stock Android device tree. They carry a `GPL-2.0+ OR MIT` header. The Rockchip reference tree they trace to has the same terms, but no vendor source or grant covers the stock tree itself. | The owner accepts the risk. The `frame156` entry is removed from `holds` in `scripts/source-pins.json`. |
+| 2 | Vendor files are already public in the system repositories, apart from anything Picture Rail releases. See below. | The owner leaves them as they are. Nothing was changed or withdrawn. |
+
+The owner also decided that the first release is version 0.1.1, and that no
+draft or stable release is made until hardware qualification is complete.
 
 ## Open
 
 | # | What | Who | How it closes |
 | --- | --- | --- | --- |
-| 1 | The FRAME156 device trees (`dts/` in the system) were written from the stock Android device tree. They carry a `GPL-2.0+ OR MIT` header. The Rockchip reference tree they trace to has the same terms, but no vendor source or grant covers the stock tree itself. | Owner | Accept the risk, or rewrite from documented board facts. Then remove the `frame156` entry from `holds` in `scripts/source-pins.json`. |
-| 2 | Vendor files are already public in the system repositories, apart from anything Picture Rail releases. See below. | Owner | Decide whether to withdraw them. Nothing was changed. |
 | 3 | No release build exists yet from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and are review copies. | Owner | Follow `release/README.md` for a fresh build. |
 
-When all three are settled, remove the `all` entry from `holds` in
+When it is settled, remove the `all` entry from `holds` in
 `scripts/source-pins.json`.
 
 ### Vendor files already public
