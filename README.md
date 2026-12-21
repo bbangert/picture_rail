@@ -481,3 +481,10 @@ works.
 Antonio and Noto Sans, both under the SIL Open Font License; see
 `priv/fonts/README.md`. "LCARS-style" describes the look only; Picture Rail
 ships no Star Trek assets.
+
+## License
+
+Picture Rail is licensed under the Apache License 2.0; see [LICENSE](LICENSE).
+The fonts and model weights under `priv/` keep their own licences, which sit
+beside them. Firmware releases also contain third-party software; each
+release lists it in `NOTICE.txt` and carries the matching source bundle.

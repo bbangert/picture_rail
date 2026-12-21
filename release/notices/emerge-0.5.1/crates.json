@@ -1,0 +1,2061 @@
+{
+ "artifact_variant": "drm_opengl",
+ "cargo_features": [
+  "drm",
+  "opengl",
+  "embedded-freetype"
+ ],
+ "cargo_args": "--locked --no-default-features --features drm,opengl,embedded-freetype --target <triple>",
+ "targets": {
+  "aarch64": "aarch64-unknown-linux-gnu",
+  "armv7": "armv7-unknown-linux-gnueabihf"
+ },
+ "method": "cargo tree -e normal --no-dedupe per target with proc-macro subtrees removed; cross-checked against the cargo metadata resolve graph and crate paths embedded in the shipped .so files",
+ "counts": {
+  "aarch64": 101,
+  "armv7": 100
+ },
+ "crates": [
+  {
+   "name": "adler2",
+   "version": "2.0.1",
+   "license": "0BSD OR MIT OR Apache-2.0",
+   "license_files": [
+    "adler2-2.0.1/LICENSE-0BSD",
+    "adler2-2.0.1/LICENSE-APACHE",
+    "adler2-2.0.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "miniz_oxide"
+   ]
+  },
+  {
+   "name": "arrayref",
+   "version": "0.3.9",
+   "license": "BSD-2-Clause",
+   "license_files": [
+    "arrayref-0.3.9/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "tiny-skia",
+    "tiny-skia-path"
+   ]
+  },
+  {
+   "name": "arrayvec",
+   "version": "0.7.6",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "arrayvec-0.7.6/LICENSE-APACHE",
+    "arrayvec-0.7.6/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "kurbo",
+    "tiny-skia"
+   ]
+  },
+  {
+   "name": "base64",
+   "version": "0.23.1",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "base64-0.23.1/LICENSE-APACHE",
+    "base64-0.23.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "bitflags",
+   "version": "2.11.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "bitflags-2.11.0/LICENSE-APACHE",
+    "bitflags-2.11.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "drm",
+    "gbm",
+    "glutin",
+    "harfrust",
+    "nix",
+    "png",
+    "rustix",
+    "skia-safe"
+   ]
+  },
+  {
+   "name": "bitvec",
+   "version": "1.0.1",
+   "license": "MIT",
+   "license_files": [
+    "bitvec-1.0.1/LICENSE.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "evdev"
+   ]
+  },
+  {
+   "name": "block-buffer",
+   "version": "0.10.4",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "block-buffer-0.10.4/LICENSE-APACHE",
+    "block-buffer-0.10.4/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "digest"
+   ]
+  },
+  {
+   "name": "bytemuck",
+   "version": "1.25.0",
+   "license": "Zlib OR Apache-2.0 OR MIT",
+   "license_files": [
+    "bytemuck-1.25.0/LICENSE-APACHE",
+    "bytemuck-1.25.0/LICENSE-MIT",
+    "bytemuck-1.25.0/LICENSE-ZLIB"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "drm",
+    "font-types",
+    "harfrust",
+    "read-fonts",
+    "resvg",
+    "rgb",
+    "skrifa",
+    "tiny-skia",
+    "tiny-skia-path"
+   ]
+  },
+  {
+   "name": "byteorder-lite",
+   "version": "0.1.0",
+   "license": "Unlicense OR MIT",
+   "license_files": [
+    "byteorder-lite-0.1.0/LICENSE-MIT",
+    "byteorder-lite-0.1.0/UNLICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "image-webp"
+   ]
+  },
+  {
+   "name": "cfg-if",
+   "version": "1.0.4",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "cfg-if-1.0.4/LICENSE-APACHE",
+    "cfg-if-1.0.4/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "crc32fast",
+    "evdev",
+    "libloading",
+    "nix",
+    "sha2",
+    "tiny-skia"
+   ]
+  },
+  {
+   "name": "color_quant",
+   "version": "1.1.0",
+   "license": "MIT",
+   "license_files": [
+    "color_quant-1.1.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "gif"
+   ]
+  },
+  {
+   "name": "cpufeatures",
+   "version": "0.2.17",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "cpufeatures-0.2.17/LICENSE-APACHE",
+    "cpufeatures-0.2.17/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "sha2"
+   ]
+  },
+  {
+   "name": "crc32fast",
+   "version": "1.5.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "crc32fast-1.5.0/LICENSE-APACHE",
+    "crc32fast-1.5.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "flate2",
+    "png"
+   ]
+  },
+  {
+   "name": "crossbeam-channel",
+   "version": "0.5.15",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "crossbeam-channel-0.5.15/LICENSE-APACHE",
+    "crossbeam-channel-0.5.15/LICENSE-MIT",
+    "crossbeam-channel-0.5.15/LICENSE-THIRD-PARTY"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ],
+   "license_note": "LICENSE-THIRD-PARTY (CC-BY-3.0, Go BSD, Rust MIT/Apache) covers examples/matching.rs and tests/ only; those are not compiled into the library."
+  },
+  {
+   "name": "crossbeam-utils",
+   "version": "0.8.21",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "crossbeam-utils-0.8.21/LICENSE-APACHE",
+    "crossbeam-utils-0.8.21/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "crossbeam-channel"
+   ]
+  },
+  {
+   "name": "crypto-common",
+   "version": "0.1.7",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "crypto-common-0.1.7/LICENSE-APACHE",
+    "crypto-common-0.1.7/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "digest"
+   ]
+  },
+  {
+   "name": "data-url",
+   "version": "0.3.2",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "data-url-0.3.2/LICENSE-APACHE",
+    "data-url-0.3.2/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "digest",
+   "version": "0.10.7",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "digest-0.10.7/LICENSE-APACHE",
+    "digest-0.10.7/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "sha2"
+   ]
+  },
+  {
+   "name": "dlib",
+   "version": "0.5.3",
+   "license": "MIT",
+   "license_files": [
+    "dlib-0.5.3/LICENSE.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "wayland-sys"
+   ]
+  },
+  {
+   "name": "drm",
+   "version": "0.14.1",
+   "license": "MIT",
+   "license_files": [
+    "drm-0.14.1/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia",
+    "gbm"
+   ]
+  },
+  {
+   "name": "drm-ffi",
+   "version": "0.9.1",
+   "license": "MIT",
+   "license_files": [
+    "drm-ffi-0.9.1/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "drm"
+   ]
+  },
+  {
+   "name": "drm-fourcc",
+   "version": "2.2.0",
+   "license": "MIT",
+   "license_files": [
+    "drm-fourcc-2.2.0/_upstream/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": false,
+   "required_by": [
+    "drm",
+    "gbm"
+   ],
+   "license_file_origin": "not in the published crate; fetched from https://github.com/dzfranklin/drm-fourcc-rs @ 1ad1a978a9aaa78ff0016cc7013787e4d1d68682 (default branch; the 2.2.0 release commit 7b9f8006 has no licence file)"
+  },
+  {
+   "name": "drm-sys",
+   "version": "0.8.1",
+   "license": "MIT",
+   "license_files": [
+    "drm-sys-0.8.1/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "drm-ffi"
+   ]
+  },
+  {
+   "name": "emerge_input",
+   "version": "0.1.0",
+   "license": "Apache-2.0",
+   "license_files": [
+    "emerge_input-0.1.0/_package/LICENSE",
+    "emerge_input-0.1.0/_package/NOTICE",
+    "emerge_input-0.1.0/licenses/libevdev-MIT.txt",
+    "emerge_input-0.1.0/licenses/libinput-MIT.txt",
+    "emerge_input-0.1.0/licenses/libudev-zero-ISC.txt",
+    "emerge_input-0.1.0/licenses/mtdev-MIT.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "path",
+   "ships_license_file": false,
+   "required_by": [
+    "emerge_skia"
+   ],
+   "license_note": "Apache-2.0 per manifest. Its build script statically bundles libinput 1.29.2, libevdev 1.13.4, mtdev 1.1.7 (MIT) and libudev-zero 1.0.3 (ISC); notices copied from native/emerge_input/licenses/. Already listed in emerge's NOTICE."
+  },
+  {
+   "name": "emerge_skia",
+   "version": "0.5.1",
+   "license": "Apache-2.0",
+   "license_files": [
+    "emerge_skia-0.5.1/_package/LICENSE",
+    "emerge_skia-0.5.1/_package/NOTICE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "path",
+   "ships_license_file": false,
+   "required_by": [],
+   "license_note": "Crate manifest declares no license field; Apache-2.0 is taken from the LICENSE of the enclosing hex package emerge 0.5.1 (copied under _package/)."
+  },
+  {
+   "name": "evdev",
+   "version": "0.13.2",
+   "license": "Apache-2.0 OR MIT",
+   "license_files": [
+    "evdev-0.13.2/LICENSE-APACHE",
+    "evdev-0.13.2/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ]
+  },
+  {
+   "name": "fdeflate",
+   "version": "0.3.7",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "fdeflate-0.3.7/LICENSE-APACHE",
+    "fdeflate-0.3.7/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "png"
+   ]
+  },
+  {
+   "name": "flate2",
+   "version": "1.1.9",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "flate2-1.1.9/LICENSE-APACHE",
+    "flate2-1.1.9/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "png",
+    "usvg"
+   ]
+  },
+  {
+   "name": "float-cmp",
+   "version": "0.9.0",
+   "license": "MIT",
+   "license_files": [
+    "float-cmp-0.9.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "strict-num"
+   ]
+  },
+  {
+   "name": "font-types",
+   "version": "0.12.5",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "font-types-0.12.5/LICENSE-APACHE",
+    "font-types-0.12.5/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "read-fonts"
+   ]
+  },
+  {
+   "name": "fontconfig-parser",
+   "version": "0.5.8",
+   "license": "MIT",
+   "license_files": [
+    "fontconfig-parser-0.5.8/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "fontdb"
+   ]
+  },
+  {
+   "name": "fontdb",
+   "version": "0.24.0",
+   "license": "MIT",
+   "license_files": [
+    "fontdb-0.24.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "funty",
+   "version": "2.0.0",
+   "license": "MIT",
+   "license_files": [
+    "funty-2.0.0/LICENSE.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "bitvec"
+   ]
+  },
+  {
+   "name": "gbm",
+   "version": "0.18.0",
+   "license": "MIT",
+   "license_files": [
+    "gbm-0.18.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ]
+  },
+  {
+   "name": "gbm-sys",
+   "version": "0.4.0",
+   "license": "MIT",
+   "license_files": [
+    "gbm-sys-0.4.0/_upstream/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": false,
+   "required_by": [
+    "gbm"
+   ],
+   "license_file_origin": "not in the published crate; fetched from https://github.com/Drakulix/gbm.rs @ 2b4047f8e5ab4d050d4ed88f5ee2515069478fac (release commit from .cargo_vcs_info.json)"
+  },
+  {
+   "name": "generic-array",
+   "version": "0.14.7",
+   "license": "MIT",
+   "license_files": [
+    "generic-array-0.14.7/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "block-buffer",
+    "crypto-common"
+   ]
+  },
+  {
+   "name": "gif",
+   "version": "0.14.1",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "gif-0.14.1/LICENSE-APACHE",
+    "gif-0.14.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg"
+   ]
+  },
+  {
+   "name": "gl",
+   "version": "0.14.0",
+   "license": "Apache-2.0",
+   "license_files": [
+    "gl-0.14.0/_upstream/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": false,
+   "required_by": [
+    "emerge_skia"
+   ],
+   "license_file_origin": "not in the published crate; fetched from https://github.com/brendanzab/gl-rs @ ea503e8d5fb6d73c6030e6191ce738cd3bf3433e (release commit from .cargo_vcs_info.json)"
+  },
+  {
+   "name": "glutin",
+   "version": "0.32.3",
+   "license": "Apache-2.0",
+   "license_files": [
+    "glutin-0.32.3/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ]
+  },
+  {
+   "name": "glutin_egl_sys",
+   "version": "0.7.1",
+   "license": "Apache-2.0",
+   "license_files": [
+    "glutin_egl_sys-0.7.1/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia",
+    "glutin"
+   ]
+  },
+  {
+   "name": "glutin_glx_sys",
+   "version": "0.6.1",
+   "license": "Apache-2.0",
+   "license_files": [
+    "glutin_glx_sys-0.6.1/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "glutin"
+   ]
+  },
+  {
+   "name": "harfrust",
+   "version": "0.12.0",
+   "license": "MIT",
+   "license_files": [
+    "harfrust-0.12.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "image-webp",
+   "version": "0.2.4",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "image-webp-0.2.4/LICENSE-APACHE",
+    "image-webp-0.2.4/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg"
+   ]
+  },
+  {
+   "name": "imagesize",
+   "version": "0.15.0",
+   "license": "MIT",
+   "license_files": [
+    "imagesize-0.15.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "inventory",
+   "version": "0.3.22",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "inventory-0.3.22/LICENSE-APACHE",
+    "inventory-0.3.22/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "rustler"
+   ]
+  },
+  {
+   "name": "kurbo",
+   "version": "0.13.0",
+   "license": "Apache-2.0 OR MIT",
+   "license_files": [
+    "kurbo-0.13.0/LICENSE-APACHE",
+    "kurbo-0.13.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "svgtypes",
+    "usvg"
+   ]
+  },
+  {
+   "name": "libc",
+   "version": "0.2.183",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "libc-0.2.183/LICENSE-APACHE",
+    "libc-0.2.183/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_input",
+    "emerge_skia",
+    "errno",
+    "evdev",
+    "gbm",
+    "gbm-sys",
+    "memmap2",
+    "nix",
+    "rustix",
+    "rustler",
+    "video-interop",
+    "x11-dl"
+   ]
+  },
+  {
+   "name": "libloading",
+   "version": "0.8.9",
+   "license": "ISC",
+   "license_files": [
+    "libloading-0.8.9/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "dlib",
+    "glutin"
+   ]
+  },
+  {
+   "name": "libloading",
+   "version": "0.9.0",
+   "license": "ISC",
+   "license_files": [
+    "libloading-0.9.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia",
+    "rustler"
+   ]
+  },
+  {
+   "name": "linux-raw-sys",
+   "version": "0.12.1",
+   "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+   "license_files": [
+    "linux-raw-sys-0.12.1/COPYRIGHT",
+    "linux-raw-sys-0.12.1/LICENSE-APACHE",
+    "linux-raw-sys-0.12.1/LICENSE-Apache-2.0_WITH_LLVM-exception",
+    "linux-raw-sys-0.12.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "rustix"
+   ]
+  },
+  {
+   "name": "linux-raw-sys",
+   "version": "0.4.15",
+   "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+   "license_files": [
+    "linux-raw-sys-0.4.15/COPYRIGHT",
+    "linux-raw-sys-0.4.15/LICENSE-APACHE",
+    "linux-raw-sys-0.4.15/LICENSE-Apache-2.0_WITH_LLVM-exception",
+    "linux-raw-sys-0.4.15/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "rustix"
+   ]
+  },
+  {
+   "name": "linux-raw-sys",
+   "version": "0.9.4",
+   "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+   "license_files": [
+    "linux-raw-sys-0.9.4/COPYRIGHT",
+    "linux-raw-sys-0.9.4/LICENSE-APACHE",
+    "linux-raw-sys-0.9.4/LICENSE-Apache-2.0_WITH_LLVM-exception",
+    "linux-raw-sys-0.9.4/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "drm-sys"
+   ]
+  },
+  {
+   "name": "log",
+   "version": "0.4.29",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "log-0.4.29/LICENSE-APACHE",
+    "log-0.4.29/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "fontdb",
+    "resvg",
+    "simplecss",
+    "tiny-skia",
+    "usvg",
+    "wayland-sys"
+   ]
+  },
+  {
+   "name": "memchr",
+   "version": "2.8.0",
+   "license": "Unlicense OR MIT",
+   "license_files": [
+    "memchr-2.8.0/COPYING",
+    "memchr-2.8.0/LICENSE-MIT",
+    "memchr-2.8.0/UNLICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "roxmltree"
+   ]
+  },
+  {
+   "name": "memmap2",
+   "version": "0.9.11",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "memmap2-0.9.11/LICENSE-APACHE",
+    "memmap2-0.9.11/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "fontdb"
+   ]
+  },
+  {
+   "name": "miniz_oxide",
+   "version": "0.8.9",
+   "license": "MIT OR Zlib OR Apache-2.0",
+   "license_files": [
+    "miniz_oxide-0.8.9/LICENSE",
+    "miniz_oxide-0.8.9/LICENSE-APACHE.md",
+    "miniz_oxide-0.8.9/LICENSE-MIT.md",
+    "miniz_oxide-0.8.9/LICENSE-ZLIB.md"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "flate2",
+    "png"
+   ]
+  },
+  {
+   "name": "nix",
+   "version": "0.29.0",
+   "license": "MIT",
+   "license_files": [
+    "nix-0.29.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "evdev"
+   ]
+  },
+  {
+   "name": "once_cell",
+   "version": "1.21.4",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "once_cell-1.21.4/LICENSE-APACHE",
+    "once_cell-1.21.4/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "glutin",
+    "read-fonts",
+    "wayland-sys",
+    "x11-dl"
+   ]
+  },
+  {
+   "name": "pico-args",
+   "version": "0.5.0",
+   "license": "MIT",
+   "license_files": [
+    "pico-args-0.5.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg",
+    "usvg"
+   ]
+  },
+  {
+   "name": "png",
+   "version": "0.18.1",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "png-0.18.1/LICENSE-APACHE",
+    "png-0.18.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "tiny-skia"
+   ]
+  },
+  {
+   "name": "quick-error",
+   "version": "2.0.1",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "quick-error-2.0.1/LICENSE-APACHE",
+    "quick-error-2.0.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "image-webp"
+   ]
+  },
+  {
+   "name": "radium",
+   "version": "0.7.0",
+   "license": "MIT",
+   "license_files": [
+    "radium-0.7.0/LICENSE.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "bitvec"
+   ]
+  },
+  {
+   "name": "raw-window-handle",
+   "version": "0.6.2",
+   "license": "MIT OR Apache-2.0 OR Zlib",
+   "license_files": [
+    "raw-window-handle-0.6.2/LICENSE-APACHE.md",
+    "raw-window-handle-0.6.2/LICENSE-MIT.md",
+    "raw-window-handle-0.6.2/LICENSE-ZLIB.md"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "glutin"
+   ]
+  },
+  {
+   "name": "read-fonts",
+   "version": "0.41.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "read-fonts-0.41.0/LICENSE-APACHE",
+    "read-fonts-0.41.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "harfrust",
+    "skrifa"
+   ]
+  },
+  {
+   "name": "resvg",
+   "version": "0.48.1",
+   "license": "Apache-2.0 OR MIT",
+   "license_files": [
+    "resvg-0.48.1/LICENSE-APACHE",
+    "resvg-0.48.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ]
+  },
+  {
+   "name": "rgb",
+   "version": "0.8.53",
+   "license": "MIT",
+   "license_files": [
+    "rgb-0.8.53/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg"
+   ]
+  },
+  {
+   "name": "roxmltree",
+   "version": "0.20.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "roxmltree-0.20.0/LICENSE-APACHE",
+    "roxmltree-0.20.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "fontconfig-parser"
+   ]
+  },
+  {
+   "name": "roxmltree",
+   "version": "0.21.1",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "roxmltree-0.21.1/LICENSE-APACHE",
+    "roxmltree-0.21.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "rustix",
+   "version": "0.38.44",
+   "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+   "license_files": [
+    "rustix-0.38.44/COPYRIGHT",
+    "rustix-0.38.44/LICENSE-APACHE",
+    "rustix-0.38.44/LICENSE-Apache-2.0_WITH_LLVM-exception",
+    "rustix-0.38.44/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "drm"
+   ]
+  },
+  {
+   "name": "rustix",
+   "version": "1.1.4",
+   "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
+   "license_files": [
+    "rustix-1.1.4/COPYRIGHT",
+    "rustix-1.1.4/LICENSE-APACHE",
+    "rustix-1.1.4/LICENSE-Apache-2.0_WITH_LLVM-exception",
+    "rustix-1.1.4/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "drm-ffi"
+   ]
+  },
+  {
+   "name": "rustler",
+   "version": "0.38.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "rustler-0.38.0/_upstream/LICENSE-APACHE",
+    "rustler-0.38.0/_upstream/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": false,
+   "required_by": [
+    "emerge_skia",
+    "video-interop"
+   ],
+   "license_file_origin": "not in the published crate; fetched from https://github.com/rusterlium/rustler @ 75610261debf4140cbf9134fa2656da32de7b931 (release commit from .cargo_vcs_info.json)"
+  },
+  {
+   "name": "sha2",
+   "version": "0.10.9",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "sha2-0.10.9/LICENSE-APACHE",
+    "sha2-0.10.9/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ]
+  },
+  {
+   "name": "simd-adler32",
+   "version": "0.3.8",
+   "license": "MIT",
+   "license_files": [
+    "simd-adler32-0.3.8/LICENSE.md"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "fdeflate",
+    "miniz_oxide"
+   ]
+  },
+  {
+   "name": "simplecss",
+   "version": "0.2.2",
+   "license": "Apache-2.0 OR MIT",
+   "license_files": [
+    "simplecss-0.2.2/LICENSE-APACHE",
+    "simplecss-0.2.2/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "siphasher",
+   "version": "1.0.2",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "siphasher-1.0.2/COPYING"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "svgtypes",
+    "usvg"
+   ]
+  },
+  {
+   "name": "skia-bindings",
+   "version": "0.99.0",
+   "license": "MIT",
+   "license_files": [
+    "skia-bindings-0.99.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "git+https://github.com/rust-skia/rust-skia?rev=0d2261c63941f4b534522246cc1ace13ca4242d8#0d2261c63941f4b534522246cc1ace13ca4242d8",
+   "ships_license_file": true,
+   "required_by": [
+    "skia-safe"
+   ],
+   "license_note": "Git dependency; licence file is the rust-skia repository root LICENSE."
+  },
+  {
+   "name": "skia-safe",
+   "version": "0.99.0",
+   "license": "MIT",
+   "license_files": [
+    "skia-safe-0.99.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "git+https://github.com/rust-skia/rust-skia?rev=0d2261c63941f4b534522246cc1ace13ca4242d8#0d2261c63941f4b534522246cc1ace13ca4242d8",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ],
+   "license_note": "Git dependency; licence file is the rust-skia repository root LICENSE."
+  },
+  {
+   "name": "skrifa",
+   "version": "0.44.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "skrifa-0.44.0/LICENSE-APACHE",
+    "skrifa-0.44.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "slotmap",
+   "version": "1.1.1",
+   "license": "Zlib",
+   "license_files": [
+    "slotmap-1.1.1/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "fontdb"
+   ]
+  },
+  {
+   "name": "smallvec",
+   "version": "1.15.1",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "smallvec-1.15.1/LICENSE-APACHE",
+    "smallvec-1.15.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "harfrust",
+    "kurbo"
+   ]
+  },
+  {
+   "name": "strict-num",
+   "version": "0.1.1",
+   "license": "MIT",
+   "license_files": [
+    "strict-num-0.1.1/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "tiny-skia-path",
+    "usvg"
+   ]
+  },
+  {
+   "name": "svgtypes",
+   "version": "0.16.1",
+   "license": "Apache-2.0 OR MIT",
+   "license_files": [
+    "svgtypes-0.16.1/LICENSE-APACHE",
+    "svgtypes-0.16.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg",
+    "usvg"
+   ]
+  },
+  {
+   "name": "tap",
+   "version": "1.0.1",
+   "license": "MIT",
+   "license_files": [
+    "tap-1.0.1/LICENSE.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "bitvec",
+    "wyz"
+   ]
+  },
+  {
+   "name": "thiserror",
+   "version": "2.0.18",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "thiserror-2.0.18/LICENSE-APACHE",
+    "thiserror-2.0.18/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "video-interop"
+   ]
+  },
+  {
+   "name": "tiny-skia",
+   "version": "0.12.0",
+   "license": "BSD-3-Clause",
+   "license_files": [
+    "tiny-skia-0.12.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg"
+   ]
+  },
+  {
+   "name": "tiny-skia-path",
+   "version": "0.12.0",
+   "license": "BSD-3-Clause",
+   "license_files": [
+    "tiny-skia-path-0.12.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "tiny-skia",
+    "usvg"
+   ]
+  },
+  {
+   "name": "tinyvec",
+   "version": "1.11.0",
+   "license": "Zlib OR Apache-2.0 OR MIT",
+   "license_files": [
+    "tinyvec-1.11.0/LICENSE-APACHE.md",
+    "tinyvec-1.11.0/LICENSE-MIT.md",
+    "tinyvec-1.11.0/LICENSE-ZLIB.md"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "fontdb"
+   ]
+  },
+  {
+   "name": "tinyvec_macros",
+   "version": "0.1.1",
+   "license": "MIT OR Apache-2.0 OR Zlib",
+   "license_files": [
+    "tinyvec_macros-0.1.1/LICENSE-APACHE.md",
+    "tinyvec_macros-0.1.1/LICENSE-MIT.md",
+    "tinyvec_macros-0.1.1/LICENSE-ZLIB.md"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "tinyvec"
+   ]
+  },
+  {
+   "name": "typenum",
+   "version": "1.19.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "typenum-1.19.0/LICENSE",
+    "typenum-1.19.0/LICENSE-APACHE",
+    "typenum-1.19.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "crypto-common",
+    "generic-array"
+   ]
+  },
+  {
+   "name": "unicode-bidi",
+   "version": "0.3.18",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "unicode-bidi-0.3.18/COPYRIGHT",
+    "unicode-bidi-0.3.18/LICENSE-APACHE",
+    "unicode-bidi-0.3.18/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "unicode-script",
+   "version": "0.5.8",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "unicode-script-0.5.8/LICENSE-APACHE",
+    "unicode-script-0.5.8/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "unicode-vo",
+   "version": "0.1.0",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "unicode-vo-0.1.0/LICENSE-APACHE",
+    "unicode-vo-0.1.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "usvg",
+   "version": "0.48.1",
+   "license": "Apache-2.0 OR MIT",
+   "license_files": [
+    "usvg-0.48.1/LICENSE-APACHE",
+    "usvg-0.48.1/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg"
+   ]
+  },
+  {
+   "name": "video-interop",
+   "version": "0.1.3",
+   "license": "Apache-2.0",
+   "license_files": [
+    "video-interop-0.1.3/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "emerge_skia"
+   ]
+  },
+  {
+   "name": "wayland-sys",
+   "version": "0.31.10",
+   "license": "MIT",
+   "license_files": [
+    "wayland-sys-0.31.10/LICENSE.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "glutin"
+   ]
+  },
+  {
+   "name": "weezl",
+   "version": "0.1.12",
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    "weezl-0.1.12/LICENSE-APACHE",
+    "weezl-0.1.12/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "gif"
+   ]
+  },
+  {
+   "name": "wyz",
+   "version": "0.5.1",
+   "license": "MIT",
+   "license_files": [
+    "wyz-0.5.1/LICENSE.txt"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "bitvec"
+   ]
+  },
+  {
+   "name": "x11-dl",
+   "version": "2.21.0",
+   "license": "MIT",
+   "license_files": [
+    "x11-dl-2.21.0/LICENSE-MIT"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "glutin",
+    "glutin_glx_sys"
+   ]
+  },
+  {
+   "name": "xmlwriter",
+   "version": "0.1.0",
+   "license": "MIT",
+   "license_files": [
+    "xmlwriter-0.1.0/LICENSE"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "usvg"
+   ]
+  },
+  {
+   "name": "zune-core",
+   "version": "0.5.1",
+   "license": "MIT OR Apache-2.0 OR Zlib",
+   "license_files": [
+    "zune-core-0.5.1/LICENSE-APACHE",
+    "zune-core-0.5.1/LICENSE-MIT",
+    "zune-core-0.5.1/LICENSE-ZLIB"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "zune-jpeg"
+   ]
+  },
+  {
+   "name": "zune-jpeg",
+   "version": "0.5.14",
+   "license": "MIT OR Apache-2.0 OR Zlib",
+   "license_files": [
+    "zune-jpeg-0.5.14/LICENSE-APACHE",
+    "zune-jpeg-0.5.14/LICENSE-MIT",
+    "zune-jpeg-0.5.14/LICENSE-ZLIB"
+   ],
+   "targets": [
+    "aarch64",
+    "armv7"
+   ],
+   "source": "crates.io",
+   "ships_license_file": true,
+   "required_by": [
+    "resvg"
+   ]
+  }
+ ],
+ "no_license_file_in_crate": [
+  "drm-fourcc 2.2.0",
+  "emerge_input 0.1.0",
+  "emerge_skia 0.5.1",
+  "gbm-sys 0.4.0",
+  "gl 0.14.0",
+  "rustler 0.38.0"
+ ],
+ "not_purely_permissive": [],
+ "resolver_only_not_compiled": [
+  {
+   "name": "errno",
+   "version": "0.3.14",
+   "license": "MIT OR Apache-2.0",
+   "targets": [
+    "aarch64",
+    "armv7"
+   ]
+  },
+  {
+   "name": "euclid",
+   "version": "0.22.14",
+   "license": "MIT OR Apache-2.0",
+   "targets": [
+    "aarch64",
+    "armv7"
+   ]
+  },
+  {
+   "name": "num-traits",
+   "version": "0.2.19",
+   "license": "MIT OR Apache-2.0",
+   "targets": [
+    "aarch64",
+    "armv7"
+   ]
+  }
+ ],
+ "skia": {
+  "rust_skia_rev": "0d2261c63941f4b534522246cc1ace13ca4242d8",
+  "skia_commit": "90af6f5c5a3ed8788b805fe6ca3fcdf28c2c2bc9",
+  "skia_repository": "https://github.com/rust-skia/skia (branch m150-0.98.1)",
+  "skia_upstream_base_commit": "9f330f1704305686dafa9eeef11de77caa5314b1",
+  "skia_upstream_note": "google/skia chrome/m150 (milestone 150) plus 27 'rust-skia:' patch commits",
+  "license": "BSD-3-Clause",
+  "license_file": "skia/LICENSE",
+  "built_from_source": true,
+  "build_note": "emerge's release tooling sets FORCE_SKIA_BUILD=1 for every non-wayland profile on Linux, so these artifacts do not use rust-skia's prebuilt binary cache.",
+  "skia_bindings_features": [
+   "binary-cache",
+   "embed-freetype",
+   "gl",
+   "jpeg",
+   "jpeg-decode",
+   "jpeg-encode"
+  ],
+  "gn_args": {
+   "is_official_build": true,
+   "is_debug": false,
+   "is_skia_standalone": false,
+   "skia_enable_ganesh": true,
+   "skia_use_gl": true,
+   "skia_use_egl": false,
+   "skia_use_x11": false,
+   "skia_enable_svg": false,
+   "skia_enable_skottie": false,
+   "skia_enable_pdf": false,
+   "skia_use_icu": false,
+   "skia_use_harfbuzz": false,
+   "skia_use_libwebp_decode": false,
+   "skia_use_libwebp_encode": false,
+   "skia_use_xps": false,
+   "skia_use_dng_sdk": false,
+   "skia_use_libjpeg_turbo_decode": true,
+   "skia_use_libjpeg_turbo_encode": true,
+   "skia_use_system_libjpeg_turbo": false,
+   "skia_use_system_libpng": false,
+   "skia_use_system_zlib": false,
+   "skia_use_expat": true,
+   "skia_use_system_expat": false,
+   "skia_use_freetype": true,
+   "skia_use_freetype_woff2": false,
+   "skia_use_system_freetype2": false,
+   "skia_use_fontconfig": false
+  },
+  "bundled": [
+   {
+    "name": "FreeType",
+    "version": "2.14.2",
+    "license": "FTL OR GPL-2.0-or-later",
+    "file": "skia/freetype/LICENSE.TXT",
+    "extra_files": [
+     "skia/freetype/FTL.TXT"
+    ],
+    "source": "https://chromium.googlesource.com/chromium/src/third_party/freetype2.git @ 264b5fbf5b912b39f98d038bf75d39be0a73f21b",
+    "in_binary": "yes (string fingerprints in both .so files)",
+    "note": "FTL requires crediting the FreeType Project in product documentation. Contains a zlib-licensed gzip module and HarfBuzz-derived autofit files (Old MIT)."
+   },
+   {
+    "name": "libpng",
+    "version": "1.6.56",
+    "license": "libpng-2.0",
+    "file": "skia/libpng/LICENSE",
+    "source": "https://skia.googlesource.com/third_party/libpng.git @ d5515b5b8be3901aac04e5bd8bd5c89f287bcd33",
+    "in_binary": "yes ('libpng version 1.6.56' in both .so files)"
+   },
+   {
+    "name": "zlib (Chromium fork)",
+    "version": "1.3.0.1-motley",
+    "license": "Zlib AND BSD-3-Clause",
+    "file": "skia/zlib/LICENSE",
+    "extra_files": [
+     "skia/zlib/LICENSE.chromium"
+    ],
+    "source": "https://chromium.googlesource.com/chromium/src/third_party/zlib @ 646b7f569718921d7d4b5b8e22572ff6c76f2596",
+    "in_binary": "yes (inflate/deflate message strings in both .so files)",
+    "note": "SIMD/chunk-copy files are (c) The Chromium Authors under Chromium's BSD-3-Clause; LICENSE.chromium was fetched from chromium/src main, not a pinned commit."
+   },
+   {
+    "name": "libjpeg-turbo",
+    "version": null,
+    "license": "IJG AND BSD-3-Clause AND Zlib",
+    "file": "skia/libjpeg-turbo/LICENSE.md",
+    "extra_files": [
+     "skia/libjpeg-turbo/README.ijg"
+    ],
+    "source": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo.git @ e14cbfaa85529d47f9f55b0f104a579c1061f9ad",
+    "in_binary": "yes (libjpeg-turbo copyright string in both .so files)",
+    "note": "IJG licence asks binary distributions to state the software is based in part on the work of the Independent JPEG Group."
+   },
+   {
+    "name": "Wuffs",
+    "version": "0.3 (release C mirror)",
+    "license": "Apache-2.0",
+    "file": "skia/wuffs/LICENSE",
+    "source": "https://skia.googlesource.com/external/github.com/google/wuffs-mirror-release-c.git @ e3f919ccfe3ef542cfc983a82146070258fb57f8",
+    "in_binary": "yes (wuffs strings in both .so files)"
+   },
+   {
+    "name": "Expat",
+    "version": "2.7.4",
+    "license": "MIT",
+    "file": "skia/expat/COPYING",
+    "source": "https://chromium.googlesource.com/external/github.com/libexpat/libexpat.git @ 6154446fccefbf3ca644894f598969113b0c7bcd",
+    "in_binary": "not detected (compiled into libskia.a per GN args, but no Expat strings in either .so; probably discarded by the linker)"
+   },
+   {
+    "name": "skcms",
+    "version": null,
+    "license": "BSD-3-Clause",
+    "file": "skia/LICENSE",
+    "source": "in-tree, modules/skcms of the Skia commit",
+    "in_binary": "not separately checked"
+   }
+  ],
+  "not_bundled": [
+   "HarfBuzz",
+   "ICU",
+   "libwebp",
+   "brotli",
+   "fontconfig",
+   "dng_sdk",
+   "piex",
+   "SPIRV-Cross",
+   "VulkanMemoryAllocator",
+   "D3D12MemoryAllocator"
+  ]
+ }
+}

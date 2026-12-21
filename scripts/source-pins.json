@@ -1,0 +1,41 @@
+{
+  "toolchain": "15.3.0",
+  "pins": {
+    "rk915.tar": {
+      "sha256": "07a85560f5c64f29d4de00c7fa81b08752618385fa4ad7eef75be1c83d70ec1e"
+    },
+    "aic8800.tar": {
+      "sha256": "d24cc5194bec247e605e616262e54c3ff4477f997cc75d262bdbd636ec052e8b"
+    },
+    "buildroot-2026.08.tar.gz": {
+      "sha256": "d678e810abf877d04513e03ca2c99f992dd49118b9c2e18d6e25f5f58fa8c5cd",
+      "url": "https://buildroot.org/downloads/buildroot-2026.08.tar.gz"
+    },
+    "nerves_system_br-1.35.2.tar": {
+      "sha256": "10c23fbe1589d7d898f4718ef6893e6bf45012c0fa008314c629b168500ec27e",
+      "url": "https://repo.hex.pm/tarballs/nerves_system_br-1.35.2.tar"
+    },
+    "toolchains-2e6b306b2a82d5f4588262dc4ae28cab1993c7fe.tar.gz": {
+      "sha256": "acb4cb9ddc86ffd8784ef4f854e306512e154caebfec26651356f6d9d6d98805",
+      "url": "https://github.com/nerves-project/toolchains/archive/2e6b306b2a82d5f4588262dc4ae28cab1993c7fe.tar.gz"
+    },
+    "crosstool-ng-203a48cb11ebb39e288b386e9c35d99ab4e7714b.tar.gz": {
+      "sha256": "565eb42c0ad7f9e6b9d049876548779b4a56a9dc81024ae59f926a3bcc0373bf",
+      "url": "https://github.com/crosstool-ng/crosstool-ng/archive/203a48cb11ebb39e288b386e9c35d99ab4e7714b.tar.gz"
+    },
+    "glibc-2.43.tar.xz": {
+      "sha256": "d9c86c6b5dbddb43a3e08270c5844fc5177d19442cf5b8df4be7c07cd5fa3831",
+      "url": "https://ftp.gnu.org/gnu/glibc/glibc-2.43.tar.xz"
+    },
+    "gcc-15.3.0.tar.xz": {
+      "sha256": "fa59c1beef8995f27c4d71c1df227587189315d3e6faff1bb4306e61b0c530eb",
+      "url": "https://ftp.gnu.org/gnu/gcc/gcc-15.3.0/gcc-15.3.0.tar.xz"
+    }
+  },
+  "holds": {
+    "frame156": [
+      "The device trees under system/dts were written from the stock Android device tree. The owner has not confirmed they may be published under their GPL-2.0-or-later OR MIT header."
+    ],
+    "all": []
+  }
+}
