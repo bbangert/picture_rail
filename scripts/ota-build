@@ -84,8 +84,9 @@ def application_snapshot(work):
     # enter that directory, and parallel compilers cannot overwrite each other.
     root = HERE.parent
     app = work / "picture_rail"
-    paths = git(root, "ls-files", "--", "Makefile", "mix.exs", "mix.lock", "config",
-                "rel", "priv", "c_src", "lib").splitlines()
+    # The scripts are not compiled. They go along so a source bundle has them.
+    tracked = ["Makefile", "mix.exs", "mix.lock", "config", "rel", "priv", "c_src", "lib", "scripts"]
+    paths = git(root, "ls-files", "--", *tracked).splitlines()
     paths += ["lib/picture_rail/ota.ex"]
     paths += [f"lib/picture_rail/ota/{name}.ex" for name in
               ("activation", "attempts", "boot", "installer", "releases")]
@@ -96,6 +97,15 @@ def application_snapshot(work):
         (app / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, app / name)
     return app
+
+
+def provenance(work, target):
+    """Record what this build came from, for the source bundle to quote."""
+    root = HERE.parent
+    record = dict(target=target, picture_rail=git(root, "rev-parse", "HEAD"), system=BASES[target],
+                  dirty=bool(git(root, "status", "--porcelain", "--", "Makefile", "mix.exs", "mix.lock",
+                                 "config", "rel", "priv", "c_src", "lib", "scripts", "LICENSE")))
+    (work / "provenance.json").write_text(json.dumps(record, indent=2) + "\n")
 
 
 def main():
@@ -166,6 +176,7 @@ def main():
     if args.candidate and args.profile != "release":
         parser.error("candidates must be clean")
     app = application_snapshot(work)
+    provenance(work, args.target)
     env = dict(os.environ, MIX_TARGET=args.target, MIX_ENV="prod",
                RAIL_PROFILE=args.profile, MIX_BUILD_ROOT=str(work / "_build"),
                **{variable: str(dest)})

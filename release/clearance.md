@@ -1,26 +1,121 @@
 # Distribution hold
 
-No public distribution is cleared. Keep test firmware, raw Buildroot legal-info,
-system archives, caches and owner directories offline. Do not create a public
-tag until a reviewer has inspected the exact tree GitHub will archive.
+No public distribution is cleared. The engineering review of 2026-12-21 is
+below. Three things are still open, and only the owner can close them.
+Until the owner signs this record off, `scripts/source-pins.json` holds
+both targets.
 
-| Component | Evidence and outstanding work |
+This is an engineering record, not legal advice.
+
+## Open
+
+| # | What | Who | How it closes |
+| --- | --- | --- | --- |
+| 1 | The FRAME156 device trees (`dts/` in the system) were written from the stock Android device tree. They carry a `GPL-2.0+ OR MIT` header. The Rockchip reference tree they trace to has the same terms, but no vendor source or grant covers the stock tree itself. | Owner | Accept the risk, or rewrite from documented board facts. Then remove the `frame156` entry from `holds` in `scripts/source-pins.json`. |
+| 2 | Vendor files are already public in the system repositories, apart from anything Picture Rail releases. See below. | Owner | Decide whether to withdraw them. Nothing was changed. |
+| 3 | No release build exists yet from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and are review copies. | Owner | Follow `release/README.md` for a fresh build. |
+
+When all three are settled, remove the `all` entry from `holds` in
+`scripts/source-pins.json`.
+
+### Vendor files already public
+
+- `bbangert/nerves_system_rk3326_frame156` tracks `board/rk-kernel.dtb` and
+  `board/rk-kernel-rk805.dtb`, the two stock device trees. They are in the
+  history and in every automatic tag archive.
+- Its release `v0.1.0` (published 2026-10-20) carries
+  `nerves_system_rk3326_frame156-portable-0.1.0-4193094.tar.gz`. That file
+  contains `boot-a.img`, `boot-b.img` and `boot-resource.img`, built around
+  the stock device tree, and `lib/firmware/rockchip/rk915_fw.bin` and
+  `rk915_patch.bin`. A draft `v0.2.0` also exists.
+- `bbangert/nerves_pf1007l_pictureframe` tracks
+  `nerves_system_pf1007l/rootfs_overlay/lib/firmware/silead/gsl1680-pf1007l-13x10.fw`
+  and `-15x10.fw`, the stock touch firmware.
+- Outside the release profile, both radio packages install firmware from
+  their upstream archives.
+
+Picture Rail's own tracked tree has none of these. The only binary files it
+tracks are the two model weight files and four fonts, all cleared below.
+
+## Reviewed
+
+| Component | Finding |
 | --- | --- |
-| FRAME156 | Existing legal-info README reports missing Buildroot source, custom toolchain license and host LLVM CMake license. Reconcile the Nerves 15.3.1 packages with Buildroot's separately pinned 15.3.0 toolchains. Audit the provenance of the stock-derived DTS. |
-| PF1007L | Collect the final legal-info and review all warnings. Include U-Boot source for any separately distributed installer. |
-| Radios | The RK915 and Radxa archives include firmware. Run the driver source filter, include the original notices, system patches and recipes, rebuild both drivers from the filtered tar files and verify the resulting modules. Radxa debian/copyright identifies src as GPL-2 and packaging separately. |
-| Application | No top-level first-party license found. Owner must determine terms. Audit Emerge's native artifacts and their dependencies separately from its Apache license. Retain YuNet and GAIC weight notices and both font OFL files. |
-| Final sources | Include exact kernel, modules, covered userland, Buildroot, toolchain material, runtime sources, configs, patches and build scripts. Match source hashes to every release asset. Review the actual source archives and rebuild in a clean environment. |
+| Buildroot source | legal-info does not save it. The bundle carries `buildroot-2026.08.tar.gz` and `nerves_system_br-1.35.2.tar`, which holds the six patches Nerves applies and the external tree. Both are pinned. |
+| Toolchain | legal-info saves the toolchain's binary archive and no licence. The bundle drops the binaries and keeps the licence texts and crosstool-NG configuration from inside that archive. It adds the sources of what ships on the device: glibc 2.43 (LGPL-2.1-or-later) and GCC 15.3.0 for libgcc, libstdc++, libatomic, libgomp and libgfortran (GPL-3.0-or-later with the runtime exception). It also adds the build recipe, `nerves-project/toolchains` at `2e6b306` (v15.3.0), and crosstool-NG at `203a48c`. The glibc and GCC archives match crosstool-NG's own checksums. |
+| Toolchain 15.3.1 | Mix compiles the application's C programs with toolchain 15.3.1. The libraries in the firmware come from Buildroot's 15.3.0. Both use GCC 15.3.0 and glibc 2.43, and nothing from glibc is linked statically. |
+| `llvm-cmake` licence warning | FRAME156 only. It is a build-machine package, so nothing from it is in the firmware. No action. |
+| `dejavu` "unknown" | PF1007L only. The licence text is saved. It is the permissive Bitstream Vera and DejaVu licence. |
+| Radio drivers | Both upstream archives carry firmware, and the AIC8800 one also carries prebuilt modules. `scripts/driver_sources.py` keeps only the driver sources and notices. Rebuilt through Buildroot from those sources and the system's patches, all four modules are byte-identical to the ones in the candidates. See below. |
+| PF1007L U-Boot | Source and its four patches are saved by legal-info and go into the bundle. |
+| Kernel | Source, patches, configuration and device trees are in the bundle (`sources/linux-*`, `system/`). |
+| Emerge renderer | A precompiled Rust library, built upstream with Skia compiled from source. The linked set is 101 crates on aarch64 and 100 on armv7. All are MIT, Apache-2.0, BSD, ISC, Zlib or similar. None is MPL, LGPL or GPL. Skia is BSD-3-Clause and builds in FreeType, libpng, zlib, libjpeg-turbo, Wuffs and possibly Expat. FreeType and libjpeg-turbo each ask for a credit, and the notice gives both. Licence texts and the full list are in `release/notices/emerge-0.5.1/`. |
+| Picture Rail | Apache-2.0, by the owner's decision of 2026-12-21. `LICENSE` is at the top of the repository and goes into each bundle. |
+| Fonts | Antonio and Noto Sans, SIL Open Font License 1.1. Both licence files are tracked. |
+| Model weights | YuNet and GAIC, both MIT. Each licence file matches its upstream repository. |
+| Erlang and Elixir packages | The 43 packages in the firmware's release are Apache-2.0 (34) or MIT (9). The bundle carries each package's licence files. `castore`, `nimble_pool` and `rustler_precompiled` declare Apache-2.0 but publish no licence file, upstream included, so the bundle adds the standard text. Elixir itself is Apache-2.0 and bundles Unicode data; its licence files for 1.20.4 are in `release/notices/elixir/`. Erlang/OTP is a system package. |
 
-Run `python3 scripts/driver_sources.py ~/.nerves/dl /new/private/directory`.
-The output contains driver sources for review only. It is incomplete without
-the rest of the corresponding sources and the verified rebuild.
+What the renderer review could not settle is in
+`release/notices/emerge-0.5.1/crates.json`. The crate list is what cargo
+compiles for the two targets, which can be more than the linker kept. The
+Skia build options are read from the Emerge and rust-skia sources, not from
+the upstream build log.
 
-## Local driver rebuild evidence
+## Driver rebuild
 
-Run `scripts/rebuild-drivers FILTERED FRAME_BUILDROOT_OUTPUT PF_BUILDROOT_OUTPUT`
-after sourcing `scripts/ota-env.sh`. The reviewed filtered tar SHA-256 values are
-`07a85560f5c64f29d4de00c7fa81b08752618385fa4ad7eef75be1c83d70ec1e`
-for RK915 and `d24cc5194bec247e605e616262e54c3ff4477f997cc75d262bdbd636ec052e8b`
-for AIC. Both rebuilt against the local development kernel trees with vendor
-compiler warnings. This does not establish matching release module hashes.
+Both drivers were rebuilt inside the cached Buildroot output of each
+candidate, with `RK915_OVERRIDE_SRCDIR` and `AIC8800_OVERRIDE_SRCDIR` set to
+the filtered sources with the system's patches applied. The installed
+modules have the same SHA-256 as before the rebuild.
+
+| Module | SHA-256 |
+| --- | --- |
+| `rk915.ko` | `8ef0cf6504d6d7ab2a856a27b8a04b943054ca44ac063f51a19d469e58d39392` |
+| `aic8800_bsp.ko` | `966f85238fb1f608f71263306b562438f65a7a615010906a62e1dfbea7978e6b` |
+| `aic8800_btlpm.ko` | `055b439fa23621444cef080a26eac268433f2badb38c135f3c17b14505cf859b` |
+| `aic8800_fdrv.ko` | `8889af1514be39aa15c224e5a57ecadbdcb9c806d7e85455ef1db14611491ee4` |
+
+The filtered archives are `rk915.tar`
+(`07a85560f5c64f29d4de00c7fa81b08752618385fa4ad7eef75be1c83d70ec1e`) and
+`aic8800.tar`
+(`d24cc5194bec247e605e616262e54c3ff4477f997cc75d262bdbd636ec052e8b`).
+Every other source in the bundle is the same file the build downloaded, so
+the drivers are the only inputs that differ from the build. The whole system
+was not rebuilt from the bundle.
+
+## Source bundle
+
+`scripts/source_bundle.py` writes `NAME-VERSION-source.tar.xz` and the
+release's `NOTICE.txt` from a finished release build. It takes Buildroot's
+legal-info, replaces the two driver archives and the toolchain binaries as
+described above, and adds the system tree, the application and the notices.
+`SOURCES.txt` in the bundle gives the release file's SHA-256, the commits it
+was built from, the build steps and the SHA-256 of every archive and patch.
+
+It refuses:
+
+- inputs that do not match `scripts/source-pins.json`, including the
+  toolchain archive;
+- the unfiltered driver archives, links, compiled programs and build-machine
+  paths;
+- owner files and device payloads by name, in any letter case and when
+  compressed. It also checks names inside archives it finds in the system
+  tree, the application and the driver sources. It does not look inside the
+  upstream package archives under `sources/`, `toolchain/` and `buildroot/`.
+  Those are the files Buildroot and the pins verified.
+
+With `--owner` it compares every file with the owner's hardware files. That
+scan does open the upstream archives, and tar, gzip, xz and bzip2 files
+nested up to four deep. It does not open zip or zstd files. Run it on the
+owner's machine for every release.
+
+While `scripts/source-pins.json` lists a hold for a target, or the tool
+finds one itself (no licence, missing notices, no build record or one from
+uncommitted changes, a missing firmware file, an
+unbuilt or candidate firmware), it refuses to write a release bundle and
+removes an earlier one and its notice. `--review` writes
+`NAME-VERSION-source.review.tar.xz` for inspection.
+`scripts/draft_release.py` does not accept that name.
+
+Never publish Buildroot's raw legal-info directory. It contains the
+unfiltered driver archives and the toolchain binaries.
