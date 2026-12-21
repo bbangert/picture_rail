@@ -129,8 +129,21 @@ ssh -i picture_rail_ssh_key root@<frame>
 
 That is an IEx shell, with SFTP for files. The key is not paired or
 password protected: fetch it on a network you trust, and keep the file
-private. Installed and released builds take no firmware over SSH. Only
-the updater installs it.
+private. Each fetch is logged with the address it came from.
+
+To install a firmware file from your computer, on any build:
+
+```sh
+scripts/push-firmware <frame> picture_rail.fw picture_rail_ssh_key
+```
+
+The frame checks the file as it checks an update (this frame's target and,
+on a FRAME156, its kernel baseline), writes it to the slot it isn't
+running and restarts into it. Firmware that doesn't come up is replaced by
+the old on the next restart. Unlike an update, any version may be sent,
+an older one included. The next automatic update still moves the frame to
+the newest release. `mix upload` and `ssh -s fwup` work on developer
+builds only.
 
 ## Developer builds
 

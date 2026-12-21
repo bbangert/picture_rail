@@ -46,6 +46,22 @@ def check_entries(image, listing):
     return paths
 
 
+def check_config(image, paths):
+    """Every build runs SSH with the frame's own key. A developer build also
+    carries its builder's keys and takes firmware uploads, in the release's
+    configuration, which is where to look for them."""
+    configs = [path for path in paths
+               if path.startswith("squashfs-root/srv/erlang/releases/") and path.endswith("/sys.config")]
+    if len(configs) != 1:
+        raise ValueError("expected one release configuration")
+    config = subprocess.check_output(
+        ["unsquashfs", "-cat", image, configs[0].removeprefix("squashfs-root/")])
+    for item in (b"ssh_authorized_keys", b"ssh_firmware_upload", b"authorized_keys",
+                 b"ssh-ed25519 ", b"ssh-rsa ", b"ecdsa-sha2-"):
+        if item in config:
+            raise ValueError("developer SSH configuration")
+
+
 def check_profiles(paths, target):
     prefix = "squashfs-root/etc/rail/"
     expected = {prefix + key + ".sha256" for key in PROFILES if key.startswith(target + "/")}
@@ -81,6 +97,7 @@ def inspect(path, expected_target=None):
             listing = subprocess.check_output(["unsquashfs", "-ll", image], text=True)
             paths = check_entries(image, listing)
             check_profiles(paths, target)
+            check_config(image, paths)
             if "squashfs-root/etc/erlinit.config" not in paths:
                 raise ValueError("not a Nerves rootfs")
             for required in ("usr/sbin/rail-storage", "usr/sbin/rail-firmware",

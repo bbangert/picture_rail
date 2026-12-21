@@ -23,9 +23,10 @@ defmodule PictureRail.SSHAccess do
 
   `config :picture_rail, ssh:` turns all of this on (the devices).
   `ssh_authorized_keys:` are more public keys to let in (a developer
-  build's own), and `ssh_firmware_upload: true` keeps the subsystem that
-  writes firmware sent over SSH. Without it only the updater installs
-  firmware (`PictureRail.OTA`).
+  build's own), and `ssh_firmware_upload: true` keeps the `fwup` subsystem
+  `mix upload` uses. An installed or released build has no `upgrade` task
+  for it to run: firmware is sent there as a file and installed with
+  `PictureRail.OTA.install_file/1` (`scripts/push-firmware`).
 
   OTP's `:ssh_file` writes an ed25519 public key but not an OpenSSH
   private key file, so that is put together here: one unencrypted key, as
@@ -75,15 +76,17 @@ defmodule PictureRail.SSHAccess do
   def children do
     if Application.get_env(:picture_rail, :ssh, false) do
       keypair = load_or_generate(key_file())
-      [{__MODULE__, keypair: keypair}] ++ daemon(keypair)
+      # In a function: a supervisor's reports print a child's arguments.
+      [{__MODULE__, keypair: fn -> keypair end}] ++ daemon(keypair)
     else
       []
     end
   end
 
   @doc """
-  Options: `keypair:` (required), `name:`, and `uptime_ms:`, a function
-  giving the time since the frame started (for tests).
+  Options: `keypair:` (required: a function that gives it), `name:`, and
+  `uptime_ms:`, a function giving the time since the frame started (for
+  tests).
   """
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
@@ -111,7 +114,7 @@ defmodule PictureRail.SSHAccess do
   def init(opts) do
     {:ok,
      %{
-       keypair: Keyword.fetch!(opts, :keypair),
+       keypair: Keyword.fetch!(opts, :keypair).(),
        uptime_ms: Keyword.get(opts, :uptime_ms, &uptime_ms/0)
      }}
   end
@@ -147,8 +150,9 @@ defmodule PictureRail.SSHAccess do
   def key_file, do: Path.join(Paths.data_dir(), "ssh_access_key")
 
   @doc """
-  The key pair in `file`, or a new one saved there. A new one that can't
-  be saved still works until the frame restarts, when another is made.
+  The key pair in `file`, or a new one saved there when there is none or
+  it isn't one. A new one that can't be saved, or that stands in for a
+  file that couldn't be read, works until the frame restarts.
   """
   @spec load_or_generate(Path.t()) :: Keypair.t()
   def load_or_generate(file) do
@@ -156,7 +160,7 @@ defmodule PictureRail.SSHAccess do
       {:ok, keypair} ->
         keypair
 
-      :error ->
+      :none ->
         keypair = generate()
 
         case PrivateFile.write(file, Jason.encode!(Map.from_struct(keypair))) do
@@ -168,18 +172,41 @@ defmodule PictureRail.SSHAccess do
         end
 
         keypair
+
+      {:error, reason} ->
+        # The key may still be there: leave the file alone.
+        Logger.error("SSH: couldn't read the frame's key (#{inspect(reason)})")
+        generate()
     end
   end
 
   defp load(file) do
-    with {:ok, text} <- File.read(file),
-         {:ok, %{"public_key" => public, "private_key" => private, "fingerprint" => fingerprint}}
+    case File.read(file) do
+      {:ok, text} -> decode(text)
+      {:error, :enoent} -> :none
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp decode(text) do
+    with {:ok, %{"public_key" => public, "private_key" => private, "fingerprint" => fingerprint}}
          when is_binary(public) and is_binary(private) and is_binary(fingerprint) <-
-           Jason.decode(text) do
+           Jason.decode(text),
+         true <- key_line?(public),
+         "-----BEGIN OPENSSH PRIVATE KEY-----\n" <> _ <- private do
       {:ok, %Keypair{public_key: public, private_key: private, fingerprint: fingerprint}}
     else
-      _ -> :error
+      _ -> :none
     end
+  end
+
+  defp key_line?(line) do
+    match?(
+      [{{{:ECPoint, _point}, {:namedCurve, @ed25519_oid}}, _attrs}],
+      :ssh_file.decode(line, :auth_keys)
+    )
+  rescue
+    _ -> false
   end
 
   @doc "A new key pair."
@@ -243,46 +270,69 @@ defmodule PictureRail.SSHAccess do
   # -- The SSH server --
 
   @doc """
-  Make the server's host key in `dir` if it has none. NervesSSH makes one
-  itself, but hands OTP's server the new key in a form it stopped taking,
-  so the server's first start would fail (it reads the saved file fine).
+  Make the server's host key in `dir` unless it has one that can be read.
+  NervesSSH makes one itself, but hands OTP's server the new key in a form
+  it stopped taking, so the server would not start until the next time it
+  read the saved file.
   """
   @spec ensure_host_key(Path.t()) :: :ok | {:error, File.posix()}
   def ensure_host_key(dir) do
-    file = Path.join(dir, "ssh_host_ed25519_key")
-
-    if File.regular?(file) do
+    if host_key?(dir) do
       :ok
     else
       {public, private} = :crypto.generate_key(:eddsa, :ed25519)
-      PrivateFile.write(file, private_key_file(public, private))
+
+      PrivateFile.write(
+        Path.join(dir, "ssh_host_ed25519_key"),
+        private_key_file(public, private)
+      )
+    end
+  end
+
+  # `:ssh_file` raises on a file it doesn't expect, such as an empty one.
+  defp host_key?(dir) do
+    match?({:ok, _key}, :ssh_file.host_key(:"ssh-ed25519", system_dir: to_charlist(dir)))
+  rescue
+    _ -> false
+  end
+
+  # On the storage, so the frame is the same host after a restart. In
+  # memory when that can't be written, which still lets the server start.
+  defp host_key_dir do
+    dir = Path.join(Paths.data_dir(), "ssh")
+
+    case ensure_host_key(dir) do
+      :ok ->
+        dir
+
+      {:error, reason} ->
+        Logger.error("SSH: couldn't save the host key (#{inspect(reason)})")
+        dir = Path.join(Paths.memory_dir(), "ssh")
+        _ = ensure_host_key(dir)
+        dir
     end
   end
 
   # NervesSSH is a dependency of the devices only: `apply/3` keeps the
   # compiler and Dialyzer from looking for it on the host.
-  # credo:disable-for-lines:40 Credo.Check.Refactor.Apply
   defp daemon(keypair) do
     if Code.ensure_loaded?(NervesSSH) do
       keys = [keypair.public_key | Application.get_env(:picture_rail, :ssh_authorized_keys, [])]
-      system_dir = Path.join(Paths.data_dir(), "ssh")
 
-      with {:error, reason} <- ensure_host_key(system_dir),
-           do: Logger.error("SSH: couldn't save the host key (#{inspect(reason)})")
+      options = [
+        authorized_keys: keys,
+        system_dir: host_key_dir(),
+        # NervesSSH writes the key list here on every start
+        user_dir: Path.join(Paths.memory_dir(), "ssh_user")
+      ]
 
-      options =
-        apply(NervesSSH.Options, :with_defaults, [
-          [
-            authorized_keys: keys,
-            system_dir: system_dir,
-            # NervesSSH writes the key list here on every start
-            user_dir: Path.join(Paths.memory_dir(), "ssh_user")
-          ]
-        ])
+      # credo:disable-for-next-line Credo.Check.Refactor.Apply
+      options = apply(NervesSSH.Options, :with_defaults, [options])
 
       options =
         if Application.get_env(:picture_rail, :ssh_firmware_upload, false),
           do: options,
+          # credo:disable-for-next-line Credo.Check.Refactor.Apply
           else: apply(NervesSSH.Options, :remove_subsystem, [options, ~c"fwup"])
 
       # Under a supervisor of its own that isn't restarted: an SSH server

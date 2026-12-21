@@ -3,8 +3,22 @@ defmodule PictureRail.OTA do
   use GenServer
   require Logger
 
+  alias PictureRail.OTA.{Attempts, Boot, Installer}
+
   @day :timer.hours(24)
   @minute :timer.minutes(1)
+
+  @doc """
+  Install a firmware file its owner copied to the frame, and restart into
+  it: `scripts/push-firmware` sends one over SSH and calls this. The
+  firmware must be for this frame (and, on a FRAME156, its kernel
+  baseline), and is tried and validated like an update. Unlike an update
+  it may be any version. The file is removed.
+  """
+  @spec install_file(Path.t()) :: term()
+  def install_file(path) do
+    Installer.install_file(path, %{boot: Boot, store: Attempts})
+  end
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 

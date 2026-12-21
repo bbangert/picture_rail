@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Send a firmware file to a frame over SSH and install it there.
+#
+#   scripts/push-firmware FRAME FIRMWARE.fw [KEY]
+#
+# FRAME is the frame's address. KEY is its SSH private key, fetched from
+# http://FRAME/ssh-key in the 15 minutes after the frame starts (default:
+# ./picture_rail_ssh_key). The frame checks the file as it checks an
+# update, writes it to the slot it isn't running, and restarts into it. New
+# firmware that doesn't come up is replaced by the old on the next restart.
+# Any version may be sent, older ones too. The next automatic update still
+# moves the frame to the newest release.
+set -euo pipefail
+
+FRAME=${1:?usage: $0 FRAME FIRMWARE.fw [KEY]}
+FIRMWARE=${2:?usage: $0 FRAME FIRMWARE.fw [KEY]}
+KEY=${3:-picture_rail_ssh_key}
+[ -f "$FIRMWARE" ] || { echo "No such firmware file: $FIRMWARE" >&2; exit 1; }
+[ -f "$KEY" ] || { echo "No such key file: $KEY (fetch http://$FRAME/ssh-key)" >&2; exit 1; }
+
+# Where the updater keeps a download: on the storage, as /tmp is too small.
+REMOTE=/root/rail/ota/owner.fw
+SSH_OPTIONS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes)
+
+fwup -V -i "$FIRMWARE" >/dev/null 2>&1 || { echo "Not a firmware file: $FIRMWARE" >&2; exit 1; }
+echo "Sending $(fwup -m -i "$FIRMWARE" --metadata-key meta-version) to $FRAME"
+sftp -q "${SSH_OPTIONS[@]}" "root@$FRAME" <<SFTP
+put "$FIRMWARE" "$REMOTE"
+SFTP
+
+# The frame restarts when it has installed the file, which ends the
+# session: only an answer from it is a failure.
+RESULT=$(ssh "${SSH_OPTIONS[@]}" "root@$FRAME" \
+  "IO.inspect(PictureRail.OTA.install_file(\"$REMOTE\"))" 2>/dev/null || true)
+case "$RESULT" in
+  *error*) echo "The frame refused it: $RESULT" >&2; exit 1 ;;
+  *) echo "Installed. The frame is restarting into it." ;;
+esac

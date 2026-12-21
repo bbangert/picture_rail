@@ -10,7 +10,7 @@ defmodule PictureRail.SSHAccessTest do
     name = :"ssh_access_#{System.unique_integer([:positive])}"
 
     start_supervised!(
-      {SSHAccess, name: name, keypair: keypair, uptime_ms: fn -> uptime_ms end},
+      {SSHAccess, name: name, keypair: fn -> keypair end, uptime_ms: fn -> uptime_ms end},
       id: name
     )
 
@@ -65,10 +65,27 @@ defmodule PictureRail.SSHAccessTest do
 
     test "replaces a file that isn't a key", %{tmp_dir: dir} do
       file = Path.join(dir, "ssh_access_key")
-      File.write!(file, "{\"public_key\": 1}")
+      good = Map.from_struct(SSHAccess.generate())
 
-      assert %Keypair{} = keypair = SSHAccess.load_or_generate(file)
-      assert SSHAccess.load_or_generate(file) == keypair
+      for contents <- [
+            "",
+            "not JSON",
+            ~s({"public_key": 1}),
+            Jason.encode!(%{good | public_key: "ssh-ed25519 nonsense"}),
+            Jason.encode!(%{good | private_key: "nonsense"})
+          ] do
+        File.write!(file, contents)
+        assert %Keypair{} = keypair = SSHAccess.load_or_generate(file)
+        assert SSHAccess.load_or_generate(file) == keypair
+      end
+    end
+
+    test "leaves alone a file it can't read, with a key for now", %{tmp_dir: dir} do
+      file = Path.join(dir, "ssh_access_key")
+      File.mkdir!(file)
+
+      assert %Keypair{} = SSHAccess.load_or_generate(file)
+      assert File.dir?(file)
     end
 
     test "gives a key that works until restart when it can't be saved", %{tmp_dir: dir} do
@@ -93,6 +110,17 @@ defmodule PictureRail.SSHAccessTest do
       before = File.read!(file)
       assert SSHAccess.ensure_host_key(Path.join(dir, "ssh")) == :ok
       assert File.read!(file) == before
+    end
+
+    test "replaces a host key that can't be read", %{tmp_dir: dir} do
+      file = Path.join(dir, "ssh/ssh_host_ed25519_key")
+      File.mkdir_p!(Path.dirname(file))
+
+      for contents <- ["", "not a key"] do
+        File.write!(file, contents)
+        assert SSHAccess.ensure_host_key(Path.join(dir, "ssh")) == :ok
+        assert {:ok, _key} = :ssh_file.host_key(:"ssh-ed25519", system_dir: Path.join(dir, "ssh"))
+      end
     end
 
     test "says when the key can't be saved", %{tmp_dir: dir} do
@@ -127,8 +155,33 @@ defmodule PictureRail.SSHAccessTest do
 
     test "the server's state isn't shown", %{keypair: keypair} do
       server = start(keypair, 0)
+      assert :sys.get_state(server).keypair == keypair
       {:status, _pid, _module, items} = :sys.get_status(server)
-      refute inspect(items, limit: :infinity) =~ "PRIVATE KEY"
+      shown = inspect(items, limit: :infinity, structs: false)
+      refute shown =~ "PRIVATE KEY"
+      assert shown =~ "hidden"
+    end
+
+    test "counts the 15 minutes from when the frame started", %{keypair: keypair} do
+      # this VM hasn't run for 15 minutes yet
+      name = :"ssh_access_#{System.unique_integer([:positive])}"
+      start_supervised!({SSHAccess, name: name, keypair: fn -> keypair end}, id: name)
+      assert SSHAccess.private_key(name) == {:ok, keypair.private_key}
+    end
+
+    test "closes while the server runs", %{keypair: keypair} do
+      {:ok, clock} = Agent.start_link(fn -> 0 end)
+      name = :"ssh_access_#{System.unique_integer([:positive])}"
+
+      start_supervised!(
+        {SSHAccess,
+         name: name, keypair: fn -> keypair end, uptime_ms: fn -> Agent.get(clock, & &1) end},
+        id: name
+      )
+
+      assert {:ok, _key} = SSHAccess.private_key(name)
+      Agent.update(clock, fn _ -> SSHAccess.window_ms() + 1 end)
+      assert SSHAccess.private_key(name) == {:error, :closed}
     end
   end
 

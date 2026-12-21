@@ -660,7 +660,8 @@ defmodule PictureRail.Web.RouterTest do
       keypair = PictureRail.SSHAccess.generate()
 
       start_supervised!(
-        {PictureRail.SSHAccess, name: name, keypair: keypair, uptime_ms: fn -> uptime_ms end},
+        {PictureRail.SSHAccess,
+         name: name, keypair: fn -> keypair end, uptime_ms: fn -> uptime_ms end},
         id: name
       )
 
@@ -687,6 +688,8 @@ defmodule PictureRail.Web.RouterTest do
       assert conn.status == 404
       refute conn.resp_body =~ "PRIVATE KEY"
       refute conn.resp_body =~ keypair.fingerprint
+      assert Plug.Conn.get_resp_header(conn, "content-disposition") == []
+      assert ["no-store"] = Plug.Conn.get_resp_header(conn, "cache-control")
     end
 
     test "is a 404 where no SSH server runs", ctx do

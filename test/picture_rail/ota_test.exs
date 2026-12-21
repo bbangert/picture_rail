@@ -164,4 +164,65 @@ defmodule PictureRail.OTATest do
       refute Map.has_key?(values, "rail_setup")
     end
   end
+
+  describe "firmware its owner sends" do
+    defmodule Ready do
+      def ready, do: Process.get(:ready, {:ok, %{target: "pf1007l", version: "0.1.0", slot: "a"}})
+      def reconcile(_device), do: Process.get(:reconcile, :ok)
+    end
+
+    @tag :tmp_dir
+    test "is refused and removed when it isn't firmware", %{tmp_dir: dir} do
+      alias PictureRail.OTA.Installer
+      opts = %{boot: Ready, store: Ready}
+
+      for contents <- ["", "not firmware"] do
+        file = Path.join(dir, "owner.fw")
+        File.write!(file, contents)
+        assert {:error, :bad_file} = Installer.install_file(file, opts)
+        refute File.exists?(file)
+      end
+
+      assert {:error, :bad_file} = Installer.install_file(Path.join(dir, "missing.fw"), opts)
+    end
+
+    @tag :tmp_dir
+    test "is refused and removed while the frame isn't ready for an update", %{tmp_dir: dir} do
+      alias PictureRail.OTA.Installer
+      file = Path.join(dir, "owner.fw")
+
+      for {key, error} <- [ready: {:error, :not_ready}, reconcile: {:error, :inconsistent_trial}] do
+        File.write!(file, "not read")
+        Process.put(key, error)
+        assert ^error = Installer.install_file(file, %{boot: Ready, store: Ready})
+        refute File.exists?(file)
+        Process.delete(key)
+      end
+    end
+
+    @tag :tmp_dir
+    test "is recorded as a trial whatever its version, but not over another trial", %{
+      tmp_dir: dir
+    } do
+      alias PictureRail.OTA.Attempts
+      path = Path.join(dir, "ledger")
+      assert {:error, :invalid_ledger} = Attempts.force(%{version: "0.3.0"}, "one", "b", path)
+
+      File.write!(path, ~s({"status":"initial"}))
+      assert :ok = Attempts.pending(%{version: "0.3.0"}, "one", "b", path)
+      assert {:error, :quarantined} = Attempts.force(%{version: "0.2.0"}, "two", "a", path)
+
+      # accepted: the updater won't go back, the owner may
+      assert :ok = Attempts.reconcile(%{slot: "b", uuid: "one", version: "0.3.0"}, path)
+      assert {:error, :quarantined} = Attempts.allow(%{version: "0.2.0"}, path)
+      assert :ok = Attempts.force(%{version: "0.2.0"}, "two", "a", path)
+
+      # failed: the same version again
+      assert :ok = Attempts.reconcile(%{slot: "b"}, path)
+      assert {:error, :quarantined} = Attempts.allow(%{version: "0.2.0"}, path)
+      assert :ok = Attempts.force(%{version: "0.2.0"}, "three", "a", path)
+      assert :ok = Attempts.reconcile(%{slot: "a", uuid: "three", version: "0.2.0"}, path)
+      assert :ok = Attempts.allow(%{version: "0.2.1"}, path)
+    end
+  end
 end

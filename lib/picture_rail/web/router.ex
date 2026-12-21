@@ -50,6 +50,8 @@ defmodule PictureRail.Web.Router do
   alias PictureRail.Settings.Watcher
   alias PictureRail.Web.{Form, Page, Pairing}
 
+  require Logger
+
   @session_s 12 * 3600
   @csrf Plug.CSRFProtection.init(with: :exception)
   @form Plug.Parsers.init(parsers: [:urlencoded], length: 100_000)
@@ -184,6 +186,8 @@ defmodule PictureRail.Web.Router do
   get "/ssh-key" do
     case ssh_key(conn) do
       {:ok, key} ->
+        Logger.warning("Web: the SSH key was fetched from #{:inet.ntoa(conn.remote_ip)}")
+
         conn
         |> put_resp_header("content-disposition", ~s(attachment; filename="picture_rail_ssh_key"))
         |> text(200, key)
