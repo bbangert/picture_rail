@@ -2,6 +2,8 @@
 
 No public distribution is cleared. The engineering review of 2026-12-21 is
 below. Three things are still open, and only the owner can close them.
+Until the owner signs this record off, `scripts/source-pins.json` holds
+both targets.
 
 This is an engineering record, not legal advice.
 
@@ -12,6 +14,9 @@ This is an engineering record, not legal advice.
 | 1 | The FRAME156 device trees (`dts/` in the system) were written from the stock Android device tree. They carry a `GPL-2.0+ OR MIT` header. The Rockchip reference tree they trace to has the same terms, but no vendor source or grant covers the stock tree itself. | Owner | Accept the risk, or rewrite from documented board facts. Then remove the `frame156` entry from `holds` in `scripts/source-pins.json`. |
 | 2 | Vendor files are already public in the system repositories, apart from anything Picture Rail releases. See below. | Owner | Decide whether to withdraw them. Nothing was changed. |
 | 3 | No release build exists yet from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and are review copies. | Owner | Follow `release/README.md` for a fresh build. |
+
+When all three are settled, remove the `all` entry from `holds` in
+`scripts/source-pins.json`.
 
 ### Vendor files already public
 
@@ -48,7 +53,7 @@ tracks are the two model weight files and four fonts, all cleared below.
 | Picture Rail | Apache-2.0, by the owner's decision of 2026-12-21. `LICENSE` is at the top of the repository and goes into each bundle. |
 | Fonts | Antonio and Noto Sans, SIL Open Font License 1.1. Both licence files are tracked. |
 | Model weights | YuNet and GAIC, both MIT. Each licence file matches its upstream repository. |
-| Erlang and Elixir packages | The 43 packages in the firmware's release are Apache-2.0 (34) or MIT (9). The bundle carries each package's licence files. |
+| Erlang and Elixir packages | The 43 packages in the firmware's release are Apache-2.0 (34) or MIT (9). The bundle carries each package's licence files. `castore`, `nimble_pool` and `rustler_precompiled` declare Apache-2.0 but publish no licence file, upstream included, so the bundle adds the standard text. Elixir itself is Apache-2.0 and bundles Unicode data; its licence files for 1.20.4 are in `release/notices/elixir/`. Erlang/OTP is a system package. |
 
 What the renderer review could not settle is in
 `release/notices/emerge-0.5.1/crates.json`. The crate list is what cargo
@@ -84,14 +89,32 @@ was not rebuilt from the bundle.
 release's `NOTICE.txt` from a finished release build. It takes Buildroot's
 legal-info, replaces the two driver archives and the toolchain binaries as
 described above, and adds the system tree, the application and the notices.
-It refuses device payloads, owner files, links, the unfiltered driver
-archives and any input that does not match `scripts/source-pins.json`. With
-`--owner` it also compares every file, and every file inside a nested
-archive, with the owner's hardware files.
+`SOURCES.txt` in the bundle gives the release file's SHA-256, the commits it
+was built from, the build steps and the SHA-256 of every archive and patch.
 
-While anything in the Open table applies to a target, the tool refuses to
-write a release bundle for it. `--review` writes `NAME-VERSION-source.review.tar.xz`
-for inspection. `scripts/draft_release.py` does not accept that name.
+It refuses:
+
+- inputs that do not match `scripts/source-pins.json`, including the
+  toolchain archive;
+- the unfiltered driver archives, links, compiled programs and build-machine
+  paths;
+- owner files and device payloads by name, in any letter case and when
+  compressed. It also checks names inside archives it finds in the system
+  tree, the application and the driver sources. It does not look inside the
+  upstream package archives under `sources/`, `toolchain/` and `buildroot/`.
+  Those are the files Buildroot and the pins verified.
+
+With `--owner` it compares every file with the owner's hardware files. That
+scan does open the upstream archives, and tar, gzip, xz and bzip2 files
+nested up to four deep. It does not open zip or zstd files. Run it on the
+owner's machine for every release.
+
+While `scripts/source-pins.json` lists a hold for a target, or the tool
+finds one itself (no licence, missing notices, uncommitted changes, an
+unbuilt or candidate firmware), it refuses to write a release bundle and
+removes an earlier one and its notice. `--review` writes
+`NAME-VERSION-source.review.tar.xz` for inspection.
+`scripts/draft_release.py` does not accept that name.
 
 Never publish Buildroot's raw legal-info directory. It contains the
 unfiltered driver archives and the toolchain binaries.

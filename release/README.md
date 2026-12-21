@@ -22,7 +22,8 @@ the only protection. Keep the GitHub account and release permissions tight.
    --inputs PRIVATE_DIRECTORY --output RELEASE_DIRECTORY`, where WORK is the
    directory `ota-build` printed. Add one `--owner IDENTITY DIRECTORY` per
    hardware profile on the owner's machine. The tool writes the bundle and
-   its section of NOTICE.txt, and refuses while clearance.md lists a hold.
+   its section of NOTICE.txt. It refuses while `scripts/source-pins.json` lists
+   a hold; clearance.md says what each hold is and how it closes.
    After hardware, recovery, legal and owner approval, independently record
    an approval JSON with version, licenses, hardware, recovery, owner_approved
    (all four flags true) and hashes mapping every basename to lowercase SHA-256.

@@ -6,9 +6,13 @@ WORK is the directory an `ota-build TARGET release` run printed, after
 pinned files listed in source-pins.json; `--gather` fills it.
 """
 import argparse
+import bz2
 import csv
+import gzip
 import hashlib
+import io
 import json
+import lzma
 import os
 from pathlib import Path
 import re
@@ -29,10 +33,16 @@ PINS, FORBIDDEN = CONFIG["pins"], set(driver_sources.PINS.values())
 SYSTEMS = {"frame156": ("nerves_system_rk3326_frame156", "aarch64_nerves_linux_gnu", "rk915"),
            "pf1007l": ("nerves_system_pf1007l", "armv7_nerves_linux_gnueabihf", "aic8800")}
 BUILDROOT = ["buildroot-2026.08.tar.gz", "nerves_system_br-1.35.2.tar"]
-TOOLCHAIN = [name for name in PINS if name not in BUILDROOT and not name.endswith(".tar")]
+DRIVERS = ["rk915.tar", "aic8800.tar"]
+TOOLCHAIN = [name for name in PINS if name not in BUILDROOT + DRIVERS]
 PAYLOAD = (".dtb", ".fw", ".ko", ".img", ".so", ".bin")
+PACKED = (".gz", ".xz", ".bz2", ".zst", ".lz4")
 WEIGHTS = {"application/priv/yunet/weights.bin", "application/priv/gaic/weights.bin"}
 LICENSE_NAMES = re.compile(r"(?i)^(licen[cs]e|copying|notice|copyright|unlicense)")
+# Upstream archives under these are pinned by hash, so their members are not name-checked.
+UPSTREAM = ("sources/", "toolchain/", "buildroot/")
+ELIXIR = ("elixir", "eex", "iex", "logger", "mix")
+ELF = b"\x7fELF"
 
 
 def digest(path):
@@ -51,26 +61,36 @@ def gather(inputs):
     """Fill INPUTS from local caches, the driver filter and the pinned URLs."""
     inputs.mkdir(parents=True, exist_ok=True)
     downloads = Path(os.environ.get("NERVES_DL_DIR", Path.home() / ".nerves/dl"))
-    if not (inputs / "rk915.tar").exists():
+    if not all((inputs / name).is_file() for name in DRIVERS):
+        # Needs both upstream driver archives in the Nerves download directory.
         with tempfile.TemporaryDirectory() as tmp:
             driver_sources.prepare(downloads, Path(tmp) / "out")
-            for tar in (Path(tmp) / "out").iterdir():
-                shutil.copyfile(tar, inputs / tar.name)
+            for name in DRIVERS:
+                shutil.copyfile(Path(tmp) / "out" / name, inputs / name)
     for name, pin in PINS.items():
         path = inputs / name
-        local = [downloads / name, Path.home() / ".hex/packages/hexpm" / name]
-        if not path.exists():
+        if not path.is_file():
+            hex_home = Path(os.environ.get("HEX_HOME", Path.home() / ".hex"))
+            local = [downloads / name, hex_home / "packages/hexpm" / name]
             found = next((item for item in local if item.is_file()), None)
+            partial = inputs / (name + ".part")
             if found:
-                shutil.copyfile(found, path)
-            else:
+                shutil.copyfile(found, partial)
+            elif "url" in pin:
                 request = urllib.request.Request(pin["url"], headers={"User-Agent": "source-bundle"})
-                with urllib.request.urlopen(request) as response, path.open("wb") as out:
+                with urllib.request.urlopen(request, timeout=60) as response, partial.open("wb") as out:
                     shutil.copyfileobj(response, out)
+            else:
+                raise ValueError(f"no source for input {name}")
+            # Only a file that matches its pin gets the final name.
+            if digest(partial) != pin["sha256"]:
+                partial.unlink()
+                raise ValueError(f"unreviewed input {name}")
+            partial.rename(path)
         pinned(inputs, name)
 
 
-def copy_tree(source, dest, skip=()):
+def copy_tree(source, dest, skip=(), programs=True):
     for path in sorted(source.rglob("*")):
         relative = path.relative_to(source)
         if relative.parts[0] in skip:
@@ -78,6 +98,10 @@ def copy_tree(source, dest, skip=()):
         if path.is_symlink():
             raise ValueError(f"link in source input {path}")
         if path.is_file():
+            if not programs:
+                with path.open("rb") as stream:
+                    if stream.read(4) == ELF:
+                        continue
             (dest / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, dest / relative)
             shutil.copymode(path, dest / relative)
@@ -85,34 +109,60 @@ def copy_tree(source, dest, skip=()):
 
 def toolchain(binary, inputs, dest, triple):
     """Keep the toolchain's licences and recipe, and its sources, not its binaries."""
+    if digest(binary) != CONFIG["toolchains"].get(triple):
+        raise ValueError(f"unreviewed toolchain {binary.name}")
     dest.mkdir(parents=True)
     with tarfile.open(binary) as archive:
         for member in archive:
             name = member.name.split("/", 1)[-1]
-            if member.isfile() and (name.startswith("share/licenses/") or name in (
-                    "ct-ng.config", "ct-ng.defconfig", "nerves-toolchain.tag")):
+            if member.isfile() and ".." not in Path(name).parts and (
+                    name.startswith("share/licenses/") or
+                    name in ("ct-ng.config", "ct-ng.defconfig", "nerves-toolchain.tag")):
                 (dest / name).parent.mkdir(parents=True, exist_ok=True)
                 (dest / name).write_bytes(archive.extractfile(member).read())
-    tag = (dest / "nerves-toolchain.tag").read_text().strip()
-    if tag != CONFIG["toolchain"] or triple not in binary.name:
-        raise ValueError(f"unreviewed toolchain {binary.name} {tag}")
     for name in TOOLCHAIN:
         shutil.copyfile(pinned(inputs, name), dest / name)
 
 
-def stage(target, work, inputs, root, licence, notices):
-    """Lay the bundle out under ROOT and return the Buildroot package rows."""
+def hex_packages(app, target, work, held):
+    """Name, version, licences and directory of each package in the firmware."""
+    libs = sorted(work.glob(f"_build/{target}_prod/rel/picture_rail/lib/*"))
+    if not libs:
+        held.append("The firmware was not built, so the packages inside it are unknown.")
+    shipped = dict(re.fullmatch(r"(.+?)-(\d+\..*)", path.name).groups() for path in libs)
+    found = []
+    for dep in sorted((app / "deps" / target).iterdir()):
+        metadata = dep / "hex_metadata.config"
+        if (libs and dep.name not in shipped) or not metadata.is_file():
+            continue
+        text = re.sub(r"\s", "", metadata.read_text())
+        licences = re.search(r'\{<<"licenses">>,\[(.*?)\]\}', text)
+        found.append((dep.name, shipped.get(dep.name, ""),
+                      re.findall(r'<<"(.*?)">>', licences[1]) if licences else [], dep))
+    return found, shipped.get("elixir")
+
+
+def stage(target, work, inputs, root, licence, notices, held):
+    """Lay the bundle out under ROOT and return what the notice lists."""
     system_name, triple, driver = SYSTEMS[target]
     system = work / system_name
     if (system / "rail-profile").read_text() != "release" or (system / "rootfs_overlay/rail-setup").exists():
         raise ValueError("only a clean release build can be bundled")
-    legal, = system.glob(".nerves/artifacts/*/legal-info")
-    for name in ("buildroot.config", "manifest.csv", "host-manifest.csv"):
-        (root / "buildroot").mkdir(exist_ok=True)
+    found = sorted(system.glob(".nerves/artifacts/*/legal-info"))
+    if len(found) != 1:
+        raise ValueError("run legal-info in the build's one artifact directory first")
+    legal = found[0]
+    (root / "buildroot").mkdir()
+    for name in ("manifest.csv", "host-manifest.csv"):
         shutil.copyfile(legal / name, root / "buildroot" / name)
+    # The saved configuration names the build machine's directories.
+    config = (legal / "buildroot.config").read_text().replace(str(system), "SYSTEM")
+    config = re.sub(r'(?m)^(BR2_EXTERNAL_NERVES_PATH)=".*"$', r'\1="NERVES_SYSTEM_BR"', config)
+    (root / "buildroot/buildroot.config").write_text(config)
     for name in BUILDROOT:
         shutil.copyfile(pinned(inputs, name), root / "buildroot" / name)
     copy_tree(legal / "licenses", root / "licenses")
+    replaced = False
     for package in sorted((legal / "sources").iterdir()):
         dest = root / "sources" / package.name
         if package.name == "toolchain-external-custom":
@@ -125,75 +175,120 @@ def stage(target, work, inputs, root, licence, notices):
             for patch in package.iterdir():
                 if patch.name == "series" or patch.suffix == ".patch":
                     shutil.copyfile(patch, dest / patch.name)
+            replaced = True
         else:
             copy_tree(package, dest)
+    if not replaced or not (root / "toolchain").is_dir():
+        raise ValueError("legal-info lacks the radio driver or the toolchain")
     copy_tree(system, root / "system", skip=(".nerves", "_build", "deps", "build.log"))
     app = work / "picture_rail"
-    copy_tree(app, root / "application", skip=("_build", "deps"))
+    # Compiled programs land beside the sources. They are not source.
+    copy_tree(app, root / "application", skip=("_build", "deps"), programs=False)
     if licence:
         shutil.copyfile(licence, root / "application/LICENSE")
-    shipped = {path.name.rsplit("-", 1)[0]
-               for path in work.glob(f"_build/{target}_prod/rel/picture_rail/lib/*")}
-    for dep in sorted((app / "deps" / target).iterdir()):
-        if shipped and dep.name not in shipped:
-            continue
+    packages, elixir = hex_packages(app, target, work, held)
+    for name, _, licences, dep in packages:
+        dest = root / "dependencies" / name
         for path in sorted(dep.iterdir()):
-            dest = root / "dependencies" / dep.name / path.name
             if LICENSE_NAMES.match(path.name) and path.is_dir():
-                copy_tree(path, dest)
+                copy_tree(path, dest / path.name)
             elif LICENSE_NAMES.match(path.name) and path.is_file():
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, dest)
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest / path.name)
+        if not dest.is_dir():
+            # The package ships no licence text. Use the reviewed standard one.
+            texts = [notices / "licenses" / (item + ".txt") for item in licences]
+            if not texts or not all(text.is_file() for text in texts):
+                held.append(f"No licence text for the package {name}.")
+                continue
+            dest.mkdir(parents=True)
+            for text in texts:
+                shutil.copyfile(text, dest / text.name)
+    if (notices / "elixir").is_dir():
+        copy_tree(notices / "elixir", root / "dependencies/elixir")
+    else:
+        held.append("No reviewed notices for Elixir (release/notices/elixir).")
     # The renderer is a precompiled library. Its notices are reviewed per version.
     version = re.search(r'"emerge": \{:hex, :emerge, "([^"]+)"', (app / "mix.lock").read_text())
     renderer = notices / f"emerge-{version[1] if version else 'unknown'}"
     if renderer.is_dir():
         copy_tree(renderer, root / "dependencies/emerge/native")
+    else:
+        held.append("No reviewed notices for this version of the Emerge renderer (release/notices).")
     with (legal / "manifest.csv").open(newline="") as rows:
-        return [(row["PACKAGE"], row["VERSION"], row["LICENSE"]) for row in csv.DictReader(rows)]
+        system_packages = [(row["PACKAGE"], row["VERSION"], row["LICENSE"]) for row in csv.DictReader(rows)]
+    return system_packages, [(name, version, licences) for name, version, licences, _ in packages], elixir
 
 
-def audit(root):
-    """Refuse device payloads, owner files and the unfiltered inputs."""
+def unpacked(name, data, depth=4):
+    """A file's bytes, then the bytes of everything packed inside it."""
+    yield name, data
+    if depth == 0:
+        return
+    for magic, opener in ((b"\x1f\x8b", gzip.decompress), (b"\xfd7zXZ\x00", lzma.decompress),
+                          (b"BZh", bz2.decompress)):
+        if data.startswith(magic):
+            try:
+                data = opener(data)
+            except (OSError, EOFError, lzma.LZMAError):
+                return
+            yield name + ":unpacked", data
+            break
+    if data[257:262] == b"ustar":
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+                for member in archive:
+                    if member.isfile():
+                        yield from unpacked(f"{name}:{member.name}",
+                                            archive.extractfile(member).read(), depth - 1)
+        except tarfile.TarError:
+            return
+
+
+def payload(name):
+    """Whether a name looks like a device file, however it is packed or cased."""
+    name = name.lower()
+    while name.endswith(PACKED):
+        name = name.rsplit(".", 1)[0]
+    return name.endswith(PAYLOAD) and not Path(name).name.startswith("license")
+
+
+def audit(root, work):
+    """Refuse device payloads, owner files, local paths and the unfiltered inputs."""
+    local = [str(work).encode(), str(Path.home()).encode()]
     for path in sorted(root.rglob("*")):
         name = path.relative_to(root).as_posix()
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
             raise ValueError(f"unexpected entry {name}")
         if any(item in "/" + name.lower() for item in PRIVATE):
             raise ValueError(f"private entry {name}")
-        if path.is_file():
-            if name.endswith(PAYLOAD) and name not in WEIGHTS:
-                raise ValueError(f"binary payload {name}")
-            if re.search(r"nerves_toolchain_[^/]*\.tar", name) or digest(path) in FORBIDDEN:
-                raise ValueError(f"unfiltered input {name}")
-
-
-def members(path):
-    """A file's bytes, and the bytes of each file inside it when it is a tar."""
-    yield path.name, path.read_bytes()
-    if tarfile.is_tarfile(path):
-        with tarfile.open(path) as archive:
-            for member in archive:
-                if member.isfile():
-                    yield f"{path.name}:{member.name}", archive.extractfile(member).read()
+        if not path.is_file():
+            continue
+        if payload(name) and name not in WEIGHTS:
+            raise ValueError(f"binary payload {name}")
+        if re.search(r"nerves_toolchain_[^/]*\.tar", name) or digest(path) in FORBIDDEN:
+            raise ValueError(f"unfiltered input {name}")
+        data = path.read_bytes()
+        if data.startswith(ELF):
+            raise ValueError(f"compiled program {name}")
+        if name.startswith("buildroot/") and any(item in data for item in local):
+            raise ValueError(f"build machine path in {name}")
+        if not name.startswith(UPSTREAM) or name.endswith(tuple(DRIVERS)):
+            for inner, _ in unpacked(name, data):
+                inner = inner[len(name):]
+                if payload(inner) or any(item in "/" + inner.lower() for item in PRIVATE):
+                    raise ValueError(f"packed payload {name}{inner}")
 
 
 def scan_owner(root, blobs):
-    """Local check that no complete owner payload is in the bundle, even nested."""
+    """Local check that no complete owner payload is in the bundle, however packed."""
+    if not blobs:
+        return
     for path in sorted(root.rglob("*")):
         if path.is_file():
-            for name, data in members(path):
+            for name, data in unpacked(path.relative_to(root).as_posix(), path.read_bytes()):
                 if any(blob in data for blob in blobs):
-                    raise ValueError(f"owner payload in {path.relative_to(root)} ({name})")
-
-
-def holds(target, root):
-    found = list(CONFIG["holds"].get(target, [])) + list(CONFIG["holds"].get("all", []))
-    if not (root / "application/LICENSE").is_file():
-        found.append("Picture Rail has no licence of its own, so nobody else may redistribute it.")
-    if not (root / "dependencies/emerge/native").is_dir():
-        found.append("No reviewed notices for this version of the Emerge renderer (release/notices).")
-    return found
+                    raise ValueError(f"owner payload in {name}")
 
 
 def asset(target, work):
@@ -204,27 +299,56 @@ def asset(target, work):
     return "rk3326_frame156-" + (baseline.read_text().strip() if baseline.is_file() else "candidate")
 
 
-def notice(name, root, packages, held):
+def inventory(name, target, work, root, revision):
+    """Tie the release file to the exact sources and how to build them."""
+    image = work / f"_build/{target}_prod/nerves/images/picture_rail.fw"
+    commit, tree = (HERE / "ota-bases.lock").read_text().split(target + " ")[1].split()[:2]
+    lines = [f"{name}.fw SHA-256: " + (digest(image) if image.is_file() else "not built"), "",
+             f"application/: Picture Rail at commit {revision or 'unknown'}.",
+             f"system/: {SYSTEMS[target][0]} at commit {commit} (tree {tree}),",
+             f"  with Picture Rail's scripts/systems/{target}.patch and build profile applied.",
+             "buildroot/: Buildroot, the Nerves patches and tree it is built with, the",
+             "  configuration and the package lists.",
+             "sources/: every package's source and patches, as Buildroot fetched them. The",
+             "  radio driver archive holds only the driver sources.",
+             f"toolchain/: Nerves toolchain {CONFIG['toolchain']}: its recipe, crosstool-NG, the glibc",
+             "  and GCC sources, and the configuration it was built with.", "",
+             "To build: unpack Buildroot and nerves_system_br, put the files under sources/",
+             "in Buildroot's download directory, and from Picture Rail run",
+             f"scripts/ota-build {target} release with the system checkout at the commit above.",
+             "scripts/driver_sources.py makes the radio driver archive from its upstream.", "",
+             "SHA-256 of each archive and patch:"]
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.relative_to(root).as_posix().startswith(UPSTREAM):
+            lines.append(f"{digest(path)}  {path.relative_to(root).as_posix()}")
+    return "\n".join(lines) + "\n"
+
+
+def notice(name, root, listed, held):
     def first(path):
         return path.read_text(errors="replace").strip() if path.is_file() else ""
 
+    system_packages, packages, elixir = listed
     lines = [f"Picture Rail, {name}", "",
              f"The complete corresponding source for {name}.fw, with every licence text,",
              f"patch, configuration and build script, is {name}-source.tar.xz in this release.",
-             "The paths below are inside that archive.", ""]
+             "SOURCES.txt in that archive ties this file to its sources. The paths below",
+             "are inside the archive.", ""]
     if held:
         lines += ["NOT CLEARED FOR DISTRIBUTION:"] + ["  - " + item for item in held] + [""]
     own = [line.strip() for line in first(root / "application/LICENSE").splitlines() if line.strip()]
     lines += ["Picture Rail itself (application/LICENSE): " +
               (", ".join(own[:2]) if own else "no licence granted"), "",
               "System packages (licenses/PACKAGE, sources/PACKAGE):"]
-    lines += [f"  {package} {ver}: {licence}" for package, ver, licence in packages
+    lines += [f"  {package} {ver}: {licence}" for package, ver, licence in system_packages
               if package != "toolchain-external-custom"]
     lines += ["", "C library and compiler runtime (toolchain/): glibc 2.43, LGPL-2.1-or-later;",
               "  libgcc, libstdc++, libatomic, libgomp and libgfortran from GCC 15.3.0,",
               "  GPL-3.0-or-later with the GCC Runtime Library Exception.", "",
-              "Erlang and Elixir packages (dependencies/NAME):"]
-    lines += ["  " + path.name for path in sorted((root / "dependencies").iterdir())]
+              "Erlang and Elixir packages (dependencies/NAME):",
+              f"  elixir, eex, iex and logger {elixir or str()}: Apache-2.0, with Unicode data"]
+    lines += [f"  {package} {ver}: {', '.join(licences) or 'see its files'}"
+              for package, ver, licences in packages]
     lines += ["", "Emerge's renderer is a precompiled library. The Rust crates, Skia and the",
               "libraries built into it are listed in dependencies/emerge/native/crates.json,",
               "with their licence texts beside it. It includes the Rust standard library",
@@ -243,49 +367,68 @@ def notice(name, root, packages, held):
 def pack(root, output):
     """Write a reproducible archive: sorted, without owners or times."""
     plain = output.with_suffix("")
-    with tarfile.open(plain, "w", format=tarfile.PAX_FORMAT) as archive:
-        for path in sorted(root.rglob("*")):
-            info = archive.gettarinfo(path, (Path(root.name) / path.relative_to(root)).as_posix())
-            info.uid = info.gid = info.mtime = 0
-            info.uname = info.gname = ""
-            info.mode = 0o755 if info.isdir() or info.mode & 0o100 else 0o644
-            if info.isfile():
-                info.pax_headers, info.linkname, info.type = {}, "", tarfile.REGTYPE
-                with path.open("rb") as stream:
-                    archive.addfile(info, stream)
-            else:
-                archive.addfile(info)
-    subprocess.run(["xz", "-T4", "-6", "-f", plain], check=True)
+    try:
+        with tarfile.open(plain, "w", format=tarfile.PAX_FORMAT) as archive:
+            for path in sorted(root.rglob("*")):
+                info = tarfile.TarInfo((Path(root.name) / path.relative_to(root)).as_posix())
+                if path.is_dir():
+                    info.type, info.mode = tarfile.DIRTYPE, 0o755
+                    archive.addfile(info)
+                else:
+                    info.size = path.stat().st_size
+                    info.mode = 0o755 if path.stat().st_mode & 0o100 else 0o644
+                    with path.open("rb") as stream:
+                        archive.addfile(info, stream)
+        subprocess.run(["xz", "-T4", "-6", "-f", plain], check=True)
+    finally:
+        plain.unlink(missing_ok=True)
 
 
 def update_notice(path, target, text):
     """One section per target in the release's single NOTICE.txt."""
-    mark = "==== {} ====\n"
     sections = dict(re.findall(r"==== (\S+) ====\n(.*?)(?=\n==== \S+ ====\n|\Z)",
                                path.read_text() if path.exists() else "", re.S))
-    sections[target] = text
-    path.write_text("\n".join(mark.format(key) + sections[key] for key in sorted(sections)))
+    if text is None:
+        sections.pop(target, None)
+    else:
+        # A line in a notice must never read as a section mark.
+        sections[target] = re.sub(r"(?m)^====", " ====", text).rstrip("\n") + "\n"
+    if sections:
+        path.write_text("\n".join(f"==== {key} ====\n" + sections[key] for key in sorted(sections)))
+    else:
+        path.unlink(missing_ok=True)
 
 
 def build(target, version, work, inputs, output, licence, review=False, blobs=(),
-          notices=HERE.parent / "release/notices"):
+          notices=HERE.parent / "release/notices", revision=None, held=()):
+    if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", version):
+        raise ValueError("stable SemVer required")
     name = f"{asset(target, work)}-{version}"
+    held = list(held) + list(CONFIG["holds"].get(target, [])) + list(CONFIG["holds"].get("all", []))
+    if name.startswith("rk3326_frame156-candidate"):
+        held.append("This is a candidate build without a reviewed baseline.")
+    if not licence:
+        held.append("Picture Rail has no licence of its own, so nobody else may redistribute it.")
+    release = output / (name + "-source.tar.xz")
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         root = Path(tmp) / (name + "-source")
         root.mkdir()
-        packages = stage(target, work, inputs, root, licence, notices)
-        audit(root)
+        listed = stage(target, work, inputs, root, licence, notices, held)
+        audit(root, work)
         scan_owner(root, blobs)
-        held = holds(target, root)
-        if name.startswith("rk3326_frame156-candidate"):
-            held.append("This is a candidate build without a reviewed baseline.")
-        if held and not review:
-            raise ValueError("held: " + " ".join(held))
-        text = notice(name, root, packages, held)
+        if held:
+            # Nothing cleared may stay behind from an earlier run.
+            release.unlink(missing_ok=True)
+            update_notice(output / "NOTICE.txt", target, None)
+            if not review:
+                raise ValueError("held: " + " ".join(held))
+        text = notice(name, root, listed, held)
         (root / "NOTICE.txt").write_text(text)
-        archive = output / (name + "-source" + (".review" if held else "") + ".tar.xz")
+        (root / "SOURCES.txt").write_text(inventory(name, target, work, root, revision))
+        archive = output / (name + "-source.review.tar.xz") if held else release
         pack(root, archive)
     if not held:
+        (output / (name + "-source.review.tar.xz")).unlink(missing_ok=True)
         update_notice(output / "NOTICE.txt", target, text)
     return archive, held
 
@@ -308,9 +451,17 @@ def main():
     blobs = {data for identity, directory in args.owner
              for data in verify(directory, identity).values()}
     licence = HERE.parent / "LICENSE"
+
+    def git(*command):
+        return subprocess.check_output(["git", "-C", HERE.parent, *command], text=True).strip()
+
+    held = ["Picture Rail has uncommitted changes."] if git(
+        "status", "--porcelain", "--", "lib", "c_src", "priv", "config", "rel", "mix.exs", "mix.lock",
+        "Makefile", "scripts", "release", "LICENSE") else []
     args.output.mkdir(parents=True, exist_ok=True)
     archive, held = build(args.target, args.version, args.work.resolve(strict=True), args.inputs,
-                          args.output, licence if licence.is_file() else None, args.review, blobs)
+                          args.output, licence if licence.is_file() else None, args.review, blobs,
+                          revision=git("rev-parse", "HEAD"), held=held)
     for item in held:
         print("HOLD:", item, file=sys.stderr)
     print(digest(archive), archive)

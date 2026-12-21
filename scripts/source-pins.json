@@ -1,5 +1,9 @@
 {
   "toolchain": "15.3.0",
+  "toolchains": {
+    "aarch64_nerves_linux_gnu": "22956a10425de60fd6e4d730a0cc4fedda568b68a08f239477ca71f440cc1a4e",
+    "armv7_nerves_linux_gnueabihf": "86659ed2c1a191275a1e5e9e6e90bdf491d009f7eb630848e5459947928cc116"
+  },
   "pins": {
     "rk915.tar": {
       "sha256": "07a85560f5c64f29d4de00c7fa81b08752618385fa4ad7eef75be1c83d70ec1e"
@@ -36,6 +40,8 @@
     "frame156": [
       "The device trees under system/dts were written from the stock Android device tree. The owner has not confirmed they may be published under their GPL-2.0-or-later OR MIT header."
     ],
-    "all": []
+    "all": [
+      "The owner has not signed off release/clearance.md. Remove this entry when they have."
+    ]
   }
 }
