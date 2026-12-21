@@ -39,7 +39,7 @@ class StorageTest(unittest.TestCase):
         self.put("dev/mmcblk0p6", "b")
         self.put("nerves_fw_active", "a")
         self.put("nerves_fw_validated", "1")
-        self.put("dev/console", "")
+        self.put("dev/kmsg", "")
         (self.base / "dev/mmcblk0p9").write_bytes(b"\xff"*131072)
         self.put("bin/fw_printenv", '#!/bin/sh\ncat "$2"')
         self.put("bin/fw_setenv", '#!/bin/sh\necho "$2" > "$1"')
@@ -58,6 +58,13 @@ class StorageTest(unittest.TestCase):
         result = subprocess.run(["sh", "init"], cwd=self.base, capture_output=True,
                                 env=dict(os.environ, PATH=f"{self.base}/bin:/usr/bin:/bin"))
         self.assertNotEqual(result.returncode, 0)
+
+    def test_failure_goes_to_the_kernel_log_and_never_the_console(self):
+        self.put("proc/device-tree/compatible", "unknown")
+        self.boot()
+        self.assertIn("unknown board", (self.base / "dev/kmsg").read_text())
+        for name in ("rail-storage", "rail-firmware"):
+            self.assertNotIn(">/dev/console", Path(__file__).with_name(name).read_text())
 
     def test_interrupted_format_never_repeats(self):
         self.boot()
