@@ -13,7 +13,8 @@ PROFILES = json.loads(Path(__file__).with_name("hardware-v1.json").read_text())
 def verify(root, identity):
     if identity not in PROFILES:
         raise ValueError("unsupported target/board/panel/radio")
-    root = Path(root).absolute()
+    # Lexically, so a relative ../ path isn't mistaken for a link below.
+    root = Path(os.path.abspath(root))
     for component in (*reversed(root.parents), root):
         if component.is_symlink() or not component.is_dir():
             raise ValueError("expected a real directory")

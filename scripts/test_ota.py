@@ -28,6 +28,7 @@ class Fixtures(unittest.TestCase):
                 hardware.export(files, root)
                 with patch.dict(hardware.PROFILES, {identity: specs}):
                     self.assertEqual(hardware.verify(root, identity), files)
+                    self.assertEqual(hardware.verify(root / "lib" / "..", identity), files)
                     path = root / next(iter(files))
                     path.write_bytes(b'x' * path.stat().st_size)
                     with self.assertRaises(ValueError):
