@@ -49,11 +49,12 @@ with a touchscreen and a GPU (or enough CPU for raster rendering):
 
 ## Private installation and automatic updates
 
-**Distribution and hardware installation are on hold.** Fresh installations
-only. Existing developer images need a private reinstall. Before enabling a
-stable release, require candidate results on each supported device,
-license and source clearance, demonstrated offline recovery and explicit
-owner approval. See the [offline release procedure](release/README.md).
+**FRAME156 updates come from stable GitHub releases. PF1007L is on hold.**
+Fresh installations only. Existing developer images need a private
+reinstall. Before enabling a stable release for a device, require candidate
+results on it, license and source clearance, demonstrated recovery and
+explicit owner approval. [release/clearance.md](release/clearance.md)
+records what was tried. See the [offline release procedure](release/README.md).
 
 ### Prepare on the owner's computer
 
