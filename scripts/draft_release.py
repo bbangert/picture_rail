@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tarfile
 import tempfile
 
 from release_inventory import inspect
@@ -15,6 +16,20 @@ REPO = "bbangert/picture_rail"
 def meta(image, key):
     return subprocess.check_output(["fwup", "-m", "-i", image, "--metadata-key", "meta-" + key],
                                    text=True).strip()
+
+
+PRIVATE = ("/.ssh", "authorized_keys", "id_ed25519", "id_rsa", "ssh_host_", "rail-setup",
+           "/backups/", "rk-kernel.dtb", "/owner/", "lib/firmware/silead/", "lib/firmware/rockchip/",
+           "lib/firmware/aic8800")
+
+
+def check_sources(path):
+    """Refuse a source bundle that names owner or device files."""
+    with tarfile.open(path) as bundle:
+        for member in bundle:
+            name = "/" + member.name.lower()
+            if not (member.isfile() or member.isdir()) or any(item in name for item in PRIVATE):
+                raise ValueError(f"private or unexpected source entry {member.name}")
 
 
 def verify(folder, approval):
@@ -34,6 +49,7 @@ def verify(folder, approval):
         if [meta(image, key) for key in ("product", "version", "platform", "architecture")] != [
                 "picture_rail", version, platform, arch]:
             raise ValueError("asset identity mismatch")
+        check_sources(folder / f"{target}-{version}-source.tar.xz")
         expected.update([image.name, f"{target}-{version}-source.tar.xz"])
     if expected != {p.name for p in folder.iterdir()}:
         raise ValueError("unexpected or missing assets")

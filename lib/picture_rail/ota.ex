@@ -49,13 +49,22 @@ defmodule PictureRail.OTA do
     end
   end
 
-  defp finish(state, result) when result in [:ok, :current, :unsupported],
-    do: reschedule(%{state | backoff: @minute}, @day)
-
-  defp finish(state, _) do
-    Logger.warning("OTA paused. Check storage, hardware, time and the release.")
-    reschedule(%{state | backoff: min(state.backoff * 2, :timer.hours(6))}, state.backoff)
+  defp finish(state, result) do
+    {delay, backoff} = pace(result, state.backoff)
+    if backoff != @minute, do: Logger.warning("OTA paused. Check storage, hardware and time.")
+    reschedule(%{state | backoff: backoff}, delay)
   end
+
+  @doc """
+  When to check again after `result`, and the backoff to carry: a day once
+  there's nothing to do (a release this device already refused included),
+  otherwise the backoff, doubling up to six hours.
+  """
+  def pace(result, _backoff)
+      when result in [:ok, :current, :unsupported, {:error, :quarantined}],
+      do: {@day, @minute}
+
+  def pace(_result, backoff), do: {backoff, min(backoff * 2, :timer.hours(6))}
 
   if Code.ensure_loaded?(NervesTime) do
     defp synchronized?, do: NervesTime.synchronized?()

@@ -86,6 +86,43 @@ defmodule PictureRail.OTATest do
     refute_received {:install, _}
   end
 
+  test "a settled check waits a day, a failed one backs off up to six hours" do
+    minute = :timer.minutes(1)
+    day = :timer.hours(24)
+
+    for result <- [:ok, :current, :unsupported, {:error, :quarantined}] do
+      assert {^day, ^minute} = PictureRail.OTA.pace(result, 8 * minute)
+    end
+
+    assert {^minute, backoff} = PictureRail.OTA.pace({:error, :timeout}, minute)
+    assert backoff == 2 * minute
+    assert {_, six} = PictureRail.OTA.pace(:failed, :timer.hours(5))
+    assert six == :timer.hours(6)
+  end
+
+  defmodule Store do
+    def ready, do: {:ok, %{target: "pf1007l", version: "0.1.0"}}
+    def allow(_), do: Process.get(:allow, :ok)
+    def download(release), do: send(self(), {:download, release})
+  end
+
+  test "nothing is downloaded for a release the device or its ledger refuses" do
+    alias PictureRail.OTA.Installer
+    {:ok, device} = Store.ready()
+    opts = %{boot: Store, store: Store, transport: Store}
+    release = %{asset: "pf1007l-0.2.0.fw", size: 50, version: "0.2.0", url: "u"}
+
+    assert {:error, :invalid_context} =
+             Installer.install(device, %{release | version: "0.1.0"}, opts)
+
+    assert {:error, :device_changed} =
+             Installer.install(%{device | version: "0.0.9"}, release, opts)
+
+    Process.put(:allow, {:error, :quarantined})
+    assert {:error, :quarantined} = Installer.install(device, release, opts)
+    refute_received {:download, _}
+  end
+
   test "space is checked before requesting any bytes" do
     assert {:error, :low_space} = Releases.download(%{size: 1}, fn -> {:ok, 1024} end)
   end

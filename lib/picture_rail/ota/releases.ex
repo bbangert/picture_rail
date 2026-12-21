@@ -10,6 +10,9 @@ defmodule PictureRail.OTA.Releases do
     with {:ok, %{tag_name: "v" <> tag, assets: assets}} <-
            GithubClient.latest_release(@repo, channel: :stable, req_options: @options),
          :ok <- File.mkdir_p(@dir) do
+      # A staged download outlives the reboot that follows it.
+      File.rm(candidate())
+      File.rm(candidate() <> ".part")
       select(device, tag, assets)
     else
       {:ok, _} -> {:error, :no_fresh_release}
@@ -56,7 +59,7 @@ defmodule PictureRail.OTA.Releases do
   end
 
   def download(release, space \\ &available/0) do
-    path = Path.join(@dir, "candidate.fw")
+    path = candidate()
 
     with {:ok, bytes} <- space.(),
          true <- bytes >= release.size + 16_777_216,
@@ -72,6 +75,8 @@ defmodule PictureRail.OTA.Releases do
       other -> other
     end
   end
+
+  defp candidate, do: Path.join(@dir, "candidate.fw")
 
   defp available do
     with {output, 0} <- System.cmd("df", ["-k", @dir]),

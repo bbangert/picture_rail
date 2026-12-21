@@ -13,6 +13,9 @@ defmodule PictureRail.OTA.Installer do
         after
           File.rm(path)
         end
+      else
+        {:ok, _} -> {:error, :device_changed}
+        other -> other
       end
     end)
   end

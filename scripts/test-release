@@ -18,7 +18,8 @@ mksquashfs squash rootfs -noappend -processors 1 >/dev/null
 mkdir release
 ROOTFS="$d/rootfs" NERVES_SDK_IMAGES="$d/nerves_system_pf1007l" NERVES_FW_VERSION=0.2.0 NERVES_FW_PRODUCT=picture_rail fwup -c -f nerves_system_pf1007l/fwup.conf -o release/pf1007l-0.2.0.fw
 echo notice >release/NOTICE.txt
-echo source >release/pf1007l-0.2.0-source.tar.xz
+mkdir -p src/kernel && echo code >src/kernel/main.c
+tar -cJf release/pf1007l-0.2.0-source.tar.xz src
 PYTHONPATH="$root/scripts" python3 - <<'PY'
 import hashlib, json
 from pathlib import Path
@@ -39,4 +40,11 @@ rejected(dict(approval, licenses=False))
 rejected(dict(approval, hashes=dict(hashes, **{"NOTICE.txt": "0" * 64})))
 (folder / "extra").write_text("x")
 rejected(approval)
+(folder / "extra").unlink()
+import subprocess
+Path("src/rail-setup").mkdir()
+Path("src/rail-setup/token").write_text("secret")
+subprocess.run(["tar", "-cJf", folder / "pf1007l-0.2.0-source.tar.xz", "src"], check=True)
+hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.iterdir()}
+rejected(dict(approval, hashes=hashes))
 PY
