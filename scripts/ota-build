@@ -25,6 +25,17 @@ def git(system, *args):
     return subprocess.check_output(["git", "-C", system, *args], text=True).strip()
 
 
+def preinit(script):
+    """Run the storage and firmware checks at the start of a board's pre-start script.
+
+    Nothing they run may write to the console: on FRAME156 it is the USB serial
+    port, and a write to it waits until a computer is attached.
+    """
+    quiet = " </dev/null >/dev/null 2>&1 || exit 1\n"
+    return ("#!/bin/sh\n/usr/sbin/rail-storage" + quiet + "/usr/sbin/rail-firmware" + quiet
+            + script.split("\n", 1)[1])
+
+
 def prepare(system, dest, target, profile):
     commit, tree = BASES[target]
     if git(system, "rev-parse", "HEAD^{tree}") != tree:
@@ -61,11 +72,7 @@ def prepare(system, dest, target, profile):
     with (dest / "post-build.sh").open("a") as script:
         script.write(f'\nmkdir -p "$TARGET_DIR/lib/firmware/silead" "$TARGET_DIR/lib/firmware/{radio}"\n')
     init = sbin / ("frame156-preinit" if target == "frame156" else "pf1007l-hw-init")
-    # Nothing here may write to the console: on FRAME156 it is the USB serial
-    # port, and a write to it waits until a computer is attached.
-    quiet = " </dev/null >/dev/null 2>&1 || exit 1\n"
-    init.write_text("#!/bin/sh\n/usr/sbin/rail-storage" + quiet + "/usr/sbin/rail-firmware" + quiet
-                    + init.read_text().split("\n", 1)[1])
+    init.write_text(preinit(init.read_text()))
     if profile == "release":
         if target == "pf1007l":
             (sbin / "pf1007l-emmc-install").unlink()

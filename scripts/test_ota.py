@@ -76,6 +76,20 @@ class Fixtures(unittest.TestCase):
                 inspect()
             path.unlink()
 
+    def test_checks_before_start_stay_off_the_console(self):
+        from importlib.machinery import SourceFileLoader
+        from importlib.util import module_from_spec, spec_from_loader
+        loader = SourceFileLoader("ota_build", str(Path(__file__).with_name("ota-build")))
+        build = module_from_spec(spec_from_loader("ota_build", loader))
+        loader.exec_module(build)
+        lines = build.preinit("#!/bin/sh\nmodprobe radio\n").splitlines()
+        self.assertEqual(lines[0], "#!/bin/sh")
+        self.assertEqual(lines[-1], "modprobe radio")
+        self.assertEqual([line.split()[0] for line in lines[1:3]],
+                         ["/usr/sbin/rail-storage", "/usr/sbin/rail-firmware"])
+        for line in lines[1:3]:
+            self.assertTrue(line.endswith(" </dev/null >/dev/null 2>&1 || exit 1"), line)
+
     def test_developer_ssh_configuration(self):
         tree = self.root / "tree"
         image = self.root / "rootfs"
