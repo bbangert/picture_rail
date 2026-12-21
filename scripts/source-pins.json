@@ -38,7 +38,7 @@
   },
   "holds": {
     "all": [
-      "The owner has not signed off release/clearance.md. Remove this entry when they have."
+      "No release build from the merged code exists and hardware qualification is not complete, so the owner has not signed off release/clearance.md. Remove this entry when both are done."
     ]
   }
 }

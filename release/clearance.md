@@ -17,15 +17,6 @@ This is an engineering record, not legal advice.
 The owner also decided that the first release is version 0.1.1, and that no
 draft or stable release is made until hardware qualification is complete.
 
-## Open
-
-| # | What | Who | How it closes |
-| --- | --- | --- | --- |
-| 3 | No release build exists yet from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and are review copies. | Owner | Follow `release/README.md` for a fresh build. |
-
-When it is settled, remove the `all` entry from `holds` in
-`scripts/source-pins.json`.
-
 ### Vendor files already public
 
 - `bbangert/nerves_system_rk3326_frame156` tracks `board/rk-kernel.dtb` and
@@ -44,6 +35,15 @@ When it is settled, remove the `all` entry from `holds` in
 
 Picture Rail's own tracked tree has none of these. The only binary files it
 tracks are the two model weight files and four fonts, all cleared below.
+
+## Open
+
+| # | What | Who | How it closes |
+| --- | --- | --- | --- |
+| 3 | No release build exists yet from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and are review copies. | Owner | Follow `release/README.md` for a fresh build. |
+
+When the release build exists and hardware qualification is complete,
+remove the `all` entry from `holds` in `scripts/source-pins.json`.
 
 ## Reviewed
 
