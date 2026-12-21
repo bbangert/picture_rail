@@ -77,6 +77,12 @@ class Bundle(unittest.TestCase):
         for name in ("jason-1.4.5", "castore-1.0.22", "emerge-0.5.1", "elixir-1.20.4", "stdlib-8.1"):
             write(rel / name / "ebin/x.app")
         self.image = write(self.work / f"_build/{self.target}_prod/nerves/images/picture_rail.fw", b"firmware")
+        write(app / "scripts/ota-build", b"#!/usr/bin/env python3\n")
+        write(deps / "emerge/native/fonts/inter/OFL.txt", b"font terms\n")
+        write(deps / "emerge/native/fonts/inter/Inter.ttf", b"font")
+        write(deps / "emerge/lib/license_check.ex", b"code")
+        self.record = write(self.work / "provenance.json", source_bundle.json.dumps(dict(
+            target=self.target, picture_rail="abc123", system=["def456", "789abc"], dirty=False)).encode())
         self.notices = self.tmp / "notices"
         write(self.notices / "emerge-0.5.1/crates.json", b"[]")
         write(self.notices / "elixir/LICENSE")
@@ -97,7 +103,6 @@ class Bundle(unittest.TestCase):
     def build(self, **options):
         options.setdefault("licence", self.licence)
         options.setdefault("notices", self.notices)
-        options.setdefault("revision", "abc123")
         return source_bundle.build(self.target, "0.2.0", self.work, self.inputs, self.out, **options)
 
     def read(self, archive):
@@ -125,13 +130,16 @@ class Clean(Bundle):
                      "system/nerves_defconfig", "application/priv/yunet/weights.bin",
                      "dependencies/jason/LICENSE", "dependencies/emerge/NOTICE",
                      "dependencies/castore/Apache-2.0.txt", "dependencies/elixir/LICENSE",
-                     "dependencies/emerge/native/crates.json", "NOTICE.txt", "SOURCES.txt"):
+                     "dependencies/emerge/native/crates.json", "NOTICE.txt", "SOURCES.txt",
+                     "dependencies/emerge/native/fonts/inter/OFL.txt", "application/scripts/ota-build"):
             self.assertIn(name, files)
         self.assertEqual(files["application/LICENSE"], self.licence.read_bytes())
         self.assertEqual(files["sources/aic8800-1/aic8800.tar"], b"aic8800.tar")
         for name in files:
             self.assertFalse(name.startswith(("system/.nerves", "dependencies/credo", "toolchain/bin"))
                              or name.endswith(("aic8800-1.tar.gz", "escape", "priv/faces")), name)
+        self.assertNotIn("dependencies/emerge/native/fonts/inter/Inter.ttf", files)
+        self.assertNotIn("dependencies/emerge/lib/license_check.ex", files)
         self.assertFalse((self.tmp / "escape").exists() or (self.out / "escape").exists())
         self.assertEqual(files["buildroot/buildroot.config"],
                          b'BR2_DEFCONFIG="SYSTEM/nerves_defconfig"\nBR2_EXTERNAL_NERVES_PATH="NERVES_SYSTEM_BR"\n')
@@ -146,6 +154,7 @@ class Clean(Bundle):
         sources = files["SOURCES.txt"].decode()
         self.assertIn("pf1007l-0.2.0.fw SHA-256: " + hashlib.sha256(b"firmware").hexdigest(), sources)
         self.assertIn("commit abc123", sources)
+        self.assertIn("nerves_system_pf1007l at commit def456 (tree 789abc)", sources)
         self.assertIn(hashlib.sha256(b"kernel").hexdigest() + "  sources/linux-6/linux-6.tar.xz", sources)
         self.assertEqual((self.out / "NOTICE.txt").read_text(), "==== pf1007l ====\n" + notice.rstrip("\n") + "\n")
         self.assertEqual({path.name for path in self.out.iterdir()}, {archive.name, "NOTICE.txt"})
@@ -178,6 +187,11 @@ class Held(Bundle):
         release, _ = self.build()
         self.refused("no licence of its own", licence=None)
         self.assertEqual(list(self.out.iterdir()), [])
+        self.build()
+        write(self.system / "board/stock.dtb")
+        self.refused("binary payload")
+        self.assertEqual(list(self.out.iterdir()), [])
+        (self.system / "board/stock.dtb").unlink()
         self.build(licence=None, review=True)
         release, _ = self.build()
         self.assertEqual({path.name for path in self.out.iterdir()}, {release.name, "NOTICE.txt"})
@@ -196,7 +210,17 @@ class Held(Bundle):
                 self.refused(value[0])
         with patch.dict(source_bundle.CONFIG, holds={"frame156": ["other target"]}):
             self.build()
-        self.refused("uncommitted", held=["Picture Rail has uncommitted changes."])
+        for change in (dict(dirty=True), dict(target="frame156")):
+            good = self.record.read_bytes()
+            self.record.write_text(source_bundle.json.dumps(dict(source_bundle.json.loads(good), **change)))
+            self.refused("uncommitted changes or another target")
+            self.record.write_bytes(good)
+        self.record.unlink()
+        self.refused("no record of the commits")
+        write(self.record, good)
+        self.image.unlink()
+        self.refused("firmware file is missing")
+        write(self.image, b"firmware")
         (self.notices / "emerge-0.5.1").rename(self.notices / "emerge-0.5.0")
         self.refused("Emerge renderer")
         (self.notices / "emerge-0.5.0").rename(self.notices / "emerge-0.5.1")
@@ -233,6 +257,7 @@ class Refused(Bundle):
             system / "bundle.tar": tar_bytes({"a/stock.dtb": b"x"}),
             system / "bundle.tgz": gzip.compress(tar_bytes({"a/b.tar": tar_bytes({"c/touch.fw": b"x"})})),
             system / "keys.tar": tar_bytes({"home/.ssh/config": b"x"}),
+            system / "tools.tar": tar_bytes({"bin/helper": b"\x7fELF program"}),
             app / "priv/id_ed25519": b"x",
             app / "priv/other/weights.bin": b"x",
             system / "rootfs_overlay/rail-setup/token": b"x",
@@ -304,8 +329,8 @@ class Frame(Bundle):
         files = self.read(archive)
         self.assertIn("sources/rk915-1/rk915.tar", files)
         self.assertIn(f"rk3326_frame156-{'a' * 64}-0.2.0.fw SHA-256", files["SOURCES.txt"].decode())
-        self.assertIn("nerves_system_rk3326_frame156 at commit 111c11278f5fe5bae47e32daaa03df7ad2565cb8",
-                      files["SOURCES.txt"].decode())
+        self.assertIn("nerves_system_rk3326_frame156 at commit def456", files["SOURCES.txt"].decode())
+        self.assertIn("RK915_OVERRIDE_SRCDIR", files["SOURCES.txt"].decode())
 
 
 class Gather(Bundle):

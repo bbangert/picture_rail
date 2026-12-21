@@ -189,12 +189,15 @@ def stage(target, work, inputs, root, licence, notices, held):
     packages, elixir = hex_packages(app, target, work, held)
     for name, _, licences, dep in packages:
         dest = root / "dependencies" / name
-        for path in sorted(dep.iterdir()):
-            if LICENSE_NAMES.match(path.name) and path.is_dir():
-                copy_tree(path, dest / path.name)
-            elif LICENSE_NAMES.match(path.name) and path.is_file():
-                dest.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, dest / path.name)
+        # Licence texts sit at the top and beside assets a package embeds.
+        for path in sorted(dep.rglob("*")):
+            relative = path.relative_to(dep)
+            named = (LICENSE_NAMES.match(path.name) or path.name.startswith("OFL")) and \
+                path.suffix.lower() in ("", ".txt", ".md")
+            if path.is_file() and not path.is_symlink() and (
+                    named or any(LICENSE_NAMES.match(part) for part in relative.parts[:-1])):
+                (dest / relative).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest / relative)
         if not dest.is_dir():
             # The package ships no licence text. Use the reviewed standard one.
             texts = [notices / "licenses" / (item + ".txt") for item in licences]
@@ -274,8 +277,10 @@ def audit(root, work):
         if name.startswith("buildroot/") and any(item in data for item in local):
             raise ValueError(f"build machine path in {name}")
         if not name.startswith(UPSTREAM) or name.endswith(tuple(DRIVERS)):
-            for inner, _ in unpacked(name, data):
+            for inner, content in unpacked(name, data):
                 inner = inner[len(name):]
+                if content.startswith(ELF):
+                    raise ValueError(f"packed program {name}{inner}")
                 if payload(inner) or any(item in "/" + inner.lower() for item in PRIVATE):
                     raise ValueError(f"packed payload {name}{inner}")
 
@@ -299,12 +304,13 @@ def asset(target, work):
     return "rk3326_frame156-" + (baseline.read_text().strip() if baseline.is_file() else "candidate")
 
 
-def inventory(name, target, work, root, revision):
+def inventory(name, target, work, root, record):
     """Tie the release file to the exact sources and how to build them."""
     image = work / f"_build/{target}_prod/nerves/images/picture_rail.fw"
-    commit, tree = (HERE / "ota-bases.lock").read_text().split(target + " ")[1].split()[:2]
+    commit, tree = record.get("system", ["unknown", "unknown"])
     lines = [f"{name}.fw SHA-256: " + (digest(image) if image.is_file() else "not built"), "",
-             f"application/: Picture Rail at commit {revision or 'unknown'}.",
+             f"application/: Picture Rail at commit {record.get('picture_rail', 'unknown')}, with the",
+             "  scripts that prepare the system and run the build.",
              f"system/: {SYSTEMS[target][0]} at commit {commit} (tree {tree}),",
              f"  with Picture Rail's scripts/systems/{target}.patch and build profile applied.",
              "buildroot/: Buildroot, the Nerves patches and tree it is built with, the",
@@ -313,10 +319,13 @@ def inventory(name, target, work, root, revision):
              "  radio driver archive holds only the driver sources.",
              f"toolchain/: Nerves toolchain {CONFIG['toolchain']}: its recipe, crosstool-NG, the glibc",
              "  and GCC sources, and the configuration it was built with.", "",
-             "To build: unpack Buildroot and nerves_system_br, put the files under sources/",
-             "in Buildroot's download directory, and from Picture Rail run",
-             f"scripts/ota-build {target} release with the system checkout at the commit above.",
-             "scripts/driver_sources.py makes the radio driver archive from its upstream.", "",
+             "To build: put the files under sources/ in the Nerves download directory",
+             "(~/.nerves/dl). The radio driver there holds only its sources, so point",
+             f"{SYSTEMS[target][2].upper()}_OVERRIDE_SRCDIR at it, unpacked with its patches applied. Then, in",
+             f"application/, run mix firmware with MIX_TARGET={target}, MIX_ENV=prod,",
+             f"RAIL_PROFILE=release and {target.upper()}_SYSTEM_PATH set to system/. Mix fetches",
+             "nerves_system_br, which unpacks and patches Buildroot; both are in buildroot/.",
+             "application/scripts/ota-build is what prepared system/ from the commit above.", "",
              "SHA-256 of each archive and patch:"]
     for path in sorted(root.rglob("*")):
         if path.is_file() and path.relative_to(root).as_posix().startswith(UPSTREAM):
@@ -399,32 +408,46 @@ def update_notice(path, target, text):
         path.unlink(missing_ok=True)
 
 
+def provenance(target, work, held):
+    """What ota-build recorded when it made WORK, not what is checked out now."""
+    path = work / "provenance.json"
+    if not path.is_file():
+        held.append("The build has no record of the commits it came from.")
+        return {}
+    record = json.loads(path.read_text())
+    if record.get("target") != target or record.get("dirty", True):
+        held.append("The build came from uncommitted changes or another target.")
+    return record
+
+
 def build(target, version, work, inputs, output, licence, review=False, blobs=(),
-          notices=HERE.parent / "release/notices", revision=None, held=()):
+          notices=HERE.parent / "release/notices"):
     if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", version):
         raise ValueError("stable SemVer required")
     name = f"{asset(target, work)}-{version}"
-    held = list(held) + list(CONFIG["holds"].get(target, [])) + list(CONFIG["holds"].get("all", []))
+    held = list(CONFIG["holds"].get(target, [])) + list(CONFIG["holds"].get("all", []))
+    record = provenance(target, work, held)
+    if not (work / f"_build/{target}_prod/nerves/images/picture_rail.fw").is_file():
+        held.append("The firmware file is missing from the build.")
     if name.startswith("rk3326_frame156-candidate"):
         held.append("This is a candidate build without a reviewed baseline.")
     if not licence:
         held.append("Picture Rail has no licence of its own, so nobody else may redistribute it.")
     release = output / (name + "-source.tar.xz")
+    # Whatever happens next, nothing cleared stays behind from an earlier run.
+    release.unlink(missing_ok=True)
+    update_notice(output / "NOTICE.txt", target, None)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         root = Path(tmp) / (name + "-source")
         root.mkdir()
         listed = stage(target, work, inputs, root, licence, notices, held)
         audit(root, work)
         scan_owner(root, blobs)
-        if held:
-            # Nothing cleared may stay behind from an earlier run.
-            release.unlink(missing_ok=True)
-            update_notice(output / "NOTICE.txt", target, None)
-            if not review:
-                raise ValueError("held: " + " ".join(held))
+        if held and not review:
+            raise ValueError("held: " + " ".join(held))
         text = notice(name, root, listed, held)
         (root / "NOTICE.txt").write_text(text)
-        (root / "SOURCES.txt").write_text(inventory(name, target, work, root, revision))
+        (root / "SOURCES.txt").write_text(inventory(name, target, work, root, record))
         archive = output / (name + "-source.review.tar.xz") if held else release
         pack(root, archive)
     if not held:
@@ -451,17 +474,9 @@ def main():
     blobs = {data for identity, directory in args.owner
              for data in verify(directory, identity).values()}
     licence = HERE.parent / "LICENSE"
-
-    def git(*command):
-        return subprocess.check_output(["git", "-C", HERE.parent, *command], text=True).strip()
-
-    held = ["Picture Rail has uncommitted changes."] if git(
-        "status", "--porcelain", "--", "lib", "c_src", "priv", "config", "rel", "mix.exs", "mix.lock",
-        "Makefile", "scripts", "release", "LICENSE") else []
     args.output.mkdir(parents=True, exist_ok=True)
     archive, held = build(args.target, args.version, args.work.resolve(strict=True), args.inputs,
-                          args.output, licence if licence.is_file() else None, args.review, blobs,
-                          revision=git("rev-parse", "HEAD"), held=held)
+                          args.output, licence if licence.is_file() else None, args.review, blobs)
     for item in held:
         print("HOLD:", item, file=sys.stderr)
     print(digest(archive), archive)

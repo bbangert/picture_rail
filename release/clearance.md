@@ -110,7 +110,8 @@ nested up to four deep. It does not open zip or zstd files. Run it on the
 owner's machine for every release.
 
 While `scripts/source-pins.json` lists a hold for a target, or the tool
-finds one itself (no licence, missing notices, uncommitted changes, an
+finds one itself (no licence, missing notices, no build record or one from
+uncommitted changes, a missing firmware file, an
 unbuilt or candidate firmware), it refuses to write a release bundle and
 removes an earlier one and its notice. `--review` writes
 `NAME-VERSION-source.review.tar.xz` for inspection.
