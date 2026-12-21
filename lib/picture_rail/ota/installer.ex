@@ -82,6 +82,9 @@ defmodule PictureRail.OTA.Installer do
          {_, 0} <-
            fwup(path, ["-a", "-U", "--verify-writes", "-d", device.disk, "-t", "stage." <> slot]),
          :ok <- pending(opts.store, release, uuid, slot) do
+      # The slot holds it now, and the restart that follows a commit comes
+      # before any cleanup after this call.
+      _ = File.rm(path)
       Activation.commit(device, release, uuid, slot)
     else
       _ -> {:error, :stage_failed}
