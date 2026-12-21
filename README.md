@@ -143,8 +143,8 @@ on a FRAME156, its kernel baseline), writes it to the slot it isn't
 running and restarts into it. Firmware that doesn't come up is replaced by
 the old on the next restart. Unlike an update, any version may be sent,
 an older one included. The next automatic update still moves the frame to
-the newest release. The script waits for the frame to come back and says
-which firmware it runs. `mix upload` and `ssh -s fwup` work on developer
+the newest release. The script waits for the frame to come back and
+validate the new firmware, and fails if the trial does. `mix upload` and `ssh -s fwup` work on developer
 builds only.
 
 ## Developer builds

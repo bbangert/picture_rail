@@ -13,7 +13,9 @@ echo config >squash/etc/erlinit.config
 cp -R nerves_system_pf1007l/rootfs_overlay/etc/rail/pf1007l squash/etc/rail/
 cp "$root"/scripts/rail-{storage,firmware} squash/usr/sbin/
 touch squash/lib/firmware/regulatory.db squash/srv/erlang/lib/nerves_github_updater-0.3.2/ebin/nerves_github_updater.app
-touch squash/srv/erlang/lib/picture_rail-0.2.0/ebin/Elixir.PictureRail.OTA.Installer.beam
+touch squash/srv/erlang/lib/picture_rail-0.2.0/ebin/Elixir.PictureRail.{OTA.Installer,SSHAccess}.beam
+mkdir -p squash/srv/erlang/releases/0.2.0
+echo '[{picture_rail,[{ssh,true},{ota,true}]}].' >squash/srv/erlang/releases/0.2.0/sys.config
 mksquashfs squash rootfs -noappend -processors 1 >/dev/null
 mkdir release
 ROOTFS="$d/rootfs" NERVES_SDK_IMAGES="$d/nerves_system_pf1007l" NERVES_FW_VERSION=0.2.0 NERVES_FW_PRODUCT=picture_rail fwup -c -f nerves_system_pf1007l/fwup.conf -o release/pf1007l-0.2.0.fw
