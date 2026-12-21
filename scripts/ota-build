@@ -119,7 +119,7 @@ def artifacts(work):
         os.environ.get("XDG_DATA_HOME") and os.path.join(os.environ["XDG_DATA_HOME"], "nerves")
         or os.path.expanduser("~/.nerves"), "artifacts")
     own = Path(tempfile.mkdtemp(prefix="artifacts-", dir=work))
-    for toolchain in Path(shared).glob("nerves_toolchain_*"):
+    for toolchain in Path(shared).expanduser().glob("nerves_toolchain_*"):
         (own / toolchain.name).symlink_to(toolchain.resolve())
     return own
 
