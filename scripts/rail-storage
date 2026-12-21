@@ -1,8 +1,10 @@
 #!/bin/sh
 # Executed before any hardware probes. Never infer permission to format from a mount failure.
 set -eu
+# The kernel log never blocks and reaches the screen. /dev/console can be the
+# USB serial port, where a write waits for a computer to be attached.
 fail() {
-    echo "Picture Rail storage: $*. Reinstall with the private installer." >/dev/console
+    echo "Picture Rail storage: $*. Reinstall with the private installer." >/dev/kmsg
     exit 1
 }
 geometry() {
