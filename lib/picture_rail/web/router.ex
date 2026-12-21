@@ -18,8 +18,11 @@ defmodule PictureRail.Web.Router do
       `POST /photos/:id/delete` removes one
     * `GET /assets/upload.js`: that script, the only one the page has
     * `POST /logout`
+    * `GET /ssh-key`: the frame's SSH private key
+      (`PictureRail.SSHAccess`), as a file, for the first 15 minutes after
+      the frame starts and to anyone who asks; a 404 after that
 
-  Everything but pairing needs a session from `PictureRail.Web.Pairing`
+  Everything but pairing and that key needs a session from `PictureRail.Web.Pairing`
   (a signed cookie, 12 hours). Posts need the CSRF token, pairing too, so
   another site can't post guesses from a browser on the LAN: a post
   without it gets a 403. Requests for any host but the frame's own name or
@@ -38,12 +41,12 @@ defmodule PictureRail.Web.Router do
   frame write a file. The photos page alone gets a content security policy
   that lets its own script run, show the chosen photos and post them.
 
-  Options (for tests): `pairing:` and `watcher:` servers, `uploads_dir:`
-  and the photo source `registry:`.
+  Options (for tests): `pairing:`, `watcher:` and `ssh_access:` servers,
+  `uploads_dir:` and the photo source `registry:`.
   """
   use Plug.Router, copy_opts_to_assign: :web
 
-  alias PictureRail.{PhotoSource, Settings, Setup, Uploads}
+  alias PictureRail.{PhotoSource, Settings, Setup, SSHAccess, Uploads}
   alias PictureRail.Settings.Watcher
   alias PictureRail.Web.{Form, Page, Pairing}
 
@@ -178,8 +181,36 @@ defmodule PictureRail.Web.Router do
     end
   end
 
+  get "/ssh-key" do
+    case ssh_key(conn) do
+      {:ok, key} ->
+        conn
+        |> put_resp_header("content-disposition", ~s(attachment; filename="picture_rail_ssh_key"))
+        |> text(200, key)
+
+      {:error, _reason} ->
+        html(
+          conn,
+          404,
+          Page.message(
+            "Not available",
+            "The SSH key can be fetched for 15 minutes after the frame starts. Restart it to fetch the key."
+          )
+        )
+    end
+  end
+
   match _ do
     html(conn, 404, Page.message("Not found", "There's no page here."))
+  end
+
+  # -- The SSH key --
+
+  # Not running on a laptop, or while the server restarts.
+  defp ssh_key(conn) do
+    SSHAccess.private_key(server(conn, :ssh_access))
+  catch
+    :exit, _ -> {:error, :unavailable}
   end
 
   # -- Pairing --
@@ -451,6 +482,7 @@ defmodule PictureRail.Web.Router do
   defp server(conn, key), do: Keyword.get(conn.assigns.web, key, default(key))
   defp default(:pairing), do: Pairing
   defp default(:watcher), do: Watcher
+  defp default(:ssh_access), do: SSHAccess
 
   defp put_secret_key_base(conn, _opts),
     do: %{conn | secret_key_base: Pairing.secret_key_base(server(conn, :pairing))}
@@ -478,7 +510,7 @@ defmodule PictureRail.Web.Router do
     |> send_resp(status, body)
   end
 
-  # Fixed words from this module, as plain text.
+  # Fixed words from this module, or the frame's own key, as plain text.
   # sobelow_skip ["XSS.SendResp"]
   defp text(conn, status, body) do
     conn

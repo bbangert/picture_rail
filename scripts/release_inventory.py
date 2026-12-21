@@ -39,7 +39,7 @@ def check_entries(image, listing):
         entry = fields[5].lower()
         if any(item in entry for item in (
             "/pf1007l-emmc-install", "/.ssh", "authorized_keys", "id_ed25519", "id_rsa", "ssh_host_",
-            "nerves_ssh-", "ssh_subsystem_fwup-", "/rail-setup", "/backups/",
+            "nerves_pack-", "/rail-setup", "/backups/",
             "rk-kernel.dtb", "/gsl1680", "/gsl3676", "/rk915_", "/aic8800dc/", "/owner/"
         )):
             raise ValueError(f"private or unexpected entry {entry}")
@@ -90,6 +90,10 @@ def inspect(path, expected_target=None):
                     raise ValueError(f"missing {required}")
             if not any(p.endswith("/ebin/Elixir.PictureRail.OTA.Installer.beam") for p in paths):
                 raise ValueError("missing OTA installer")
+            # Every build has the SSH server and the frame's own key. Only a
+            # developer build (nerves_pack) carries anybody else's.
+            if not any(p.endswith("/ebin/Elixir.PictureRail.SSHAccess.beam") for p in paths):
+                raise ValueError("missing SSH access")
 
 
 if __name__ == "__main__":

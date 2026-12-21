@@ -30,8 +30,10 @@ defmodule PictureRail.Application do
     File.rm_rf(PictureRail.PhotoLook.dir())
     File.rm_rf(PictureRail.Paths.old_cache_dir())
 
+    # SSH first: a way in while the rest starts.
     children =
-      PictureRail.Hardware.impl().children() ++
+      PictureRail.SSHAccess.children() ++
+        PictureRail.Hardware.impl().children() ++
         [
           {Task.Supervisor, name: PictureRail.TaskSup},
           PictureRail.Settings.Watcher,

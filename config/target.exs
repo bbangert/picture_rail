@@ -62,15 +62,18 @@ config :nerves_time, time_file: "/tmp/.nerves_time"
 # runtime.exs for logger configuration.
 config :logger, :default_handler, false
 
-if developer? do
-  # Configure the device for SSH IEx prompt access and firmware updates
-  #
-  # * See https://nerves-ssh.hexdocs.pm/readme.html for general SSH configuration
-  # * See https://ssh-subsystem-fwup.hexdocs.pm/readme.html for firmware updates
+# SSH: every build runs the server and lets the frame's own key in
+# (PictureRail.SSHAccess makes it on first start and serves the private
+# half at /ssh-key for 15 minutes after each start). The server is started
+# by Picture Rail, not by nerves_ssh's own configuration.
+config :picture_rail, ssh: true
 
-  # Authorized keys: your own (~/.ssh/id_*.pub) plus any *.pub in this
-  # project's .ssh/ directory (git-ignored), e.g. a key made just for the
-  # device with `ssh-keygen -t ed25519 -N '' -f .ssh/picture_rail_ed25519`.
+if developer? do
+  # A developer build also lets these in, and takes firmware over SSH
+  # (https://ssh-subsystem-fwup.hexdocs.pm/readme.html): your own keys
+  # (~/.ssh/id_*.pub) plus any *.pub in this project's .ssh/ directory
+  # (git-ignored), e.g. a key made just for the device with
+  # `ssh-keygen -t ed25519 -N '' -f .ssh/picture_rail_ed25519`.
   keys =
     Path.wildcard(Path.join(System.user_home!(), ".ssh/id_{rsa,ecdsa,ed25519}.pub")) ++
       Path.wildcard(Path.expand("../.ssh/*.pub", __DIR__))
@@ -82,8 +85,9 @@ if developer? do
       authorized key is needed to log into the device and update its firmware.
       """)
 
-  config :nerves_ssh,
-    authorized_keys: Enum.map(keys, &File.read!/1)
+  config :picture_rail,
+    ssh_authorized_keys: Enum.map(keys, &File.read!/1),
+    ssh_firmware_upload: true
 end
 
 # Configure the network using vintage_net
@@ -117,31 +121,11 @@ config :mdns_lite,
 
   # Advertise the following services over mDNS.
   services:
-    if(developer?,
-      do: [
-        %{
-          protocol: "ssh",
-          transport: "tcp",
-          port: 22
-        },
-        %{
-          protocol: "sftp-ssh",
-          transport: "tcp",
-          port: 22
-        },
-        %{
-          protocol: "http",
-          transport: "tcp",
-          port: 80
-        },
-        %{
-          protocol: "epmd",
-          transport: "tcp",
-          port: 4369
-        }
-      ],
-      else: [%{protocol: "http", transport: "tcp", port: 80}]
-    )
+    [
+      %{protocol: "ssh", transport: "tcp", port: 22},
+      %{protocol: "sftp-ssh", transport: "tcp", port: 22},
+      %{protocol: "http", transport: "tcp", port: 80}
+    ] ++ if(developer?, do: [%{protocol: "epmd", transport: "tcp", port: 4369}], else: [])
 
 # Import target specific config (the hardware module and anything else
 # that differs per device). This must remain at the bottom of this file so
