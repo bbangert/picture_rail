@@ -94,8 +94,12 @@ defmodule PictureRail.OTA.Installer do
   defp pending(%{pending: pending}, release, uuid, slot), do: pending.(release, uuid, slot)
   defp pending(store, release, uuid, slot), do: store.pending(release, uuid, slot)
 
-  defp fwup(path, args),
-    do: System.cmd("fwup", ["-i", path] ++ args, stderr_to_stdout: true)
+  # Without fwup (a laptop) nothing passes, as when fwup refuses.
+  defp fwup(path, args) do
+    System.cmd("fwup", ["-i", path] ++ args, stderr_to_stdout: true)
+  rescue
+    ErlangError -> {"", 127}
+  end
 
   defp identity(device, release, path) do
     {platform, arch} =
