@@ -62,7 +62,8 @@ class Bundle(unittest.TestCase):
         write(legal / "manifest.csv", b'"PACKAGE","VERSION","LICENSE"\n"linux","6","GPL-2.0"\n')
         write(legal / "host-manifest.csv")
         write(legal / "buildroot.config", f'BR2_DEFCONFIG="{system}/nerves_defconfig"\n'
-              f'BR2_EXTERNAL_NERVES_PATH="{Path.home()}/deps/nerves_system_br"\n'.encode())
+              f'BR2_EXTERNAL_NERVES_PATH="{Path.home()}/deps/nerves_system_br"\n'
+              f'# Nerves br2-external tree (in {Path.home()}/deps/nerves_system_br)\n'.encode())
         write(legal / "licenses/linux-6/COPYING")
         write(legal / "licenses/gcc/LICENSE.IMG")
         write(legal / "sources/linux-6/linux-6.tar.xz", b"kernel")
@@ -152,7 +153,8 @@ class Clean(Bundle):
         self.assertNotIn("dependencies/emerge/lib/license_check.ex", files)
         self.assertFalse((self.tmp / "escape").exists() or (self.out / "escape").exists())
         self.assertEqual(files["buildroot/buildroot.config"],
-                         b'BR2_DEFCONFIG="SYSTEM/nerves_defconfig"\nBR2_EXTERNAL_NERVES_PATH="NERVES_SYSTEM_BR"\n')
+                         b'BR2_DEFCONFIG="SYSTEM/nerves_defconfig"\nBR2_EXTERNAL_NERVES_PATH="NERVES_SYSTEM_BR"\n'
+                         b'# Nerves br2-external tree (in NERVES_SYSTEM_BR)\n')
         notice = files["NOTICE.txt"].decode()
         for line in ("Picture Rail itself (application/LICENSE): Apache License, Version 2.0",
                      "  linux 6: GPL-2.0", "  castore 1.0.22: Apache-2.0", "  jason 1.4.5: Apache-2.0",

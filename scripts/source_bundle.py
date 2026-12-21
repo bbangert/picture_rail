@@ -157,7 +157,10 @@ def stage(target, work, inputs, root, licence, notices, held):
         shutil.copyfile(legal / name, root / "buildroot" / name)
     # The saved configuration names the build machine's directories.
     config = (legal / "buildroot.config").read_text().replace(str(system), "SYSTEM")
-    config = re.sub(r'(?m)^(BR2_EXTERNAL_NERVES_PATH)=".*"$', r'\1="NERVES_SYSTEM_BR"', config)
+    # Buildroot repeats the external tree's directory in a comment.
+    external = re.search(r'(?m)^BR2_EXTERNAL_NERVES_PATH="(.+)"$', config)
+    if external:
+        config = config.replace(external[1], "NERVES_SYSTEM_BR")
     (root / "buildroot/buildroot.config").write_text(config)
     for name in BUILDROOT:
         shutil.copyfile(pinned(inputs, name), root / "buildroot" / name)
