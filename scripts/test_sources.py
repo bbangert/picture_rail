@@ -169,6 +169,7 @@ class Clean(Bundle):
         self.assertIn("  application/scripts/ota-build\n", sources)
         self.assertIn("  system/nerves_defconfig\n", sources)
         self.assertIn("PF1007L_SYSTEM_PATH set to ../system", sources)
+        self.assertIn("mix deps.get --check-locked and then mix firmware", sources)
         self.assertEqual((self.out / "NOTICE.txt").read_text(), "==== pf1007l ====\n" + notice.rstrip("\n") + "\n")
         self.assertEqual({path.name for path in self.out.iterdir()}, {archive.name, "NOTICE.txt"})
 
