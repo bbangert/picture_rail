@@ -1,9 +1,9 @@
-# Distribution hold
+# Distribution clearance
 
-No public distribution is cleared. The engineering review of 2026-12-21 is
-below. The owner settled two of the three open items on 2026-12-21. The
-third, a release build, is still open, and until it closes
-`scripts/source-pins.json` holds both targets.
+FRAME156 is cleared for public distribution from version 0.1.1, by the
+owner's approval of 2026-12-21. PF1007L is not: it has never run on
+hardware, and `scripts/source-pins.json` holds it. The engineering review of
+2026-12-21 is below.
 
 This is an engineering record, not legal advice.
 
@@ -16,6 +16,7 @@ This is an engineering record, not legal advice.
 
 The owner also decided that the first release is version 0.1.1, and that no
 draft or stable release is made until hardware qualification is complete.
+After the trials below the owner approved publishing 0.1.1 for FRAME156.
 
 ### Vendor files already public
 
@@ -36,14 +37,42 @@ draft or stable release is made until hardware qualification is complete.
 Picture Rail's own tracked tree has none of these. The only binary files it
 tracks are the two model weight files and four fonts, all cleared below.
 
+## Hardware qualification, 2026-12-21
+
+One FRAME156 with the RK809 power chip was erased, installed from the
+private installer and tried. Each result was read from the frame.
+
+| Trial | Result |
+| --- | --- |
+| Cold install over USB, twice | Booted, ran first setup and joined Wi-Fi by touch both times. The second install used the installer with the console fix below. |
+| Owner access and settings | SSH with the frame's own key. The saved settings were restored and the photo source came back online. |
+| Update a→b→a→b, pushed over SSH | Every trial was validated and accepted. The uploaded file was gone afterwards. |
+| Boot with no USB host | Early builds hung, because two checks before start wrote to a console that is a USB serial port. Fixed in 0.1.1. Restarts and one pushed update then passed with the cable removed. |
+| Power removed during a hung trial boot | The frame came back on its earlier firmware and recorded the trial as failed. |
+| Forced bad trial, no cable | The frame went back to its earlier firmware by itself and recorded the trial as failed. |
+
+Not tried: a first-setup boot with no USB host, power loss while a slot is
+being written, a boot with no network, a skipped release, the RK805 power
+chip with this firmware, and PF1007L. An update taken from a GitHub release
+cannot be tried before the first release exists. It is the first check
+after 0.1.1 is published.
+
+One release file serves both FRAME156 power chips, so an RK805 frame on
+this baseline would take 0.1.1 too. No RK805 frame is on the baseline yet.
+The owner's two are installed privately after the release, and the first
+one is the RK805 trial.
+
+## Closed
+
+| # | What | How it closed |
+| --- | --- | --- |
+| 3 | No release build existed from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and were review copies. | 0.1.1 is built by `scripts/ota-build` from the tagged commit against the reviewed baseline, and its source bundle is made from that build. `SOURCES.txt` in the bundle names the commit and the file's SHA-256. |
+
 ## Open
 
 | # | What | Who | How it closes |
 | --- | --- | --- | --- |
-| 3 | No release build exists yet from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and are review copies. | Owner | Follow `release/README.md` for a fresh build. |
-
-When the release build exists and hardware qualification is complete,
-remove the `all` entry from `holds` in `scripts/source-pins.json`.
+| 4 | PF1007L has not been installed or updated on hardware with this firmware. | Owner | Qualify it, then remove the `pf1007l` entry from `holds` in `scripts/source-pins.json` and update the test of the real holds in `scripts/test_sources.py`. |
 
 ## Reviewed
 

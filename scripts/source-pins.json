@@ -37,8 +37,8 @@
     }
   },
   "holds": {
-    "all": [
-      "No release build from the merged code exists and hardware qualification is not complete, so the owner has not signed off release/clearance.md. Remove this entry when both are done."
+    "pf1007l": [
+      "The PF1007L build has never run on hardware, so the owner has not signed off release/clearance.md for it. Remove this entry when it is qualified."
     ]
   }
 }

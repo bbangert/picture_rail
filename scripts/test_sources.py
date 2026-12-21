@@ -251,9 +251,10 @@ class Held(Bundle):
         (self.tmp / "rel").rename(shutil_rel)
         self.build()
 
-    def test_real_holds_block_both_targets(self):
-        with patch.dict(source_bundle.CONFIG, holds=source_bundle.json.loads(
-                (source_bundle.HERE / "source-pins.json").read_text())["holds"]):
+    def test_real_holds_block_only_the_unqualified_target(self):
+        holds = source_bundle.json.loads((source_bundle.HERE / "source-pins.json").read_text())["holds"]
+        self.assertEqual(list(holds), ["pf1007l"])
+        with patch.dict(source_bundle.CONFIG, holds=holds):
             self.refused("signed off")
 
 
