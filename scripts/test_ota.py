@@ -1,0 +1,110 @@
+import hashlib
+import subprocess
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import hardware
+import release_inventory
+
+
+class Fixtures(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.root = Path(work.name)
+
+    def test_profiles(self):
+        self.assertEqual(len(hardware.PROFILES), 4)
+        for identity, inventory in hardware.PROFILES.items():
+            with self.subTest(identity=identity):
+                files = {path: (identity + path).encode() for path in inventory}
+                specs = {path: (len(data), hashlib.sha256(data).hexdigest())
+                         for path, data in files.items()}
+                root = self.root / identity
+                root.parent.mkdir(parents=True, exist_ok=True)
+                hardware.export(files, root)
+                with patch.dict(hardware.PROFILES, {identity: specs}):
+                    self.assertEqual(hardware.verify(root, identity), files)
+                    path = root / next(iter(files))
+                    path.write_bytes(b'x' * path.stat().st_size)
+                    with self.assertRaises(ValueError):
+                        hardware.verify(root, identity)
+                    path.unlink()
+                    with self.assertRaises(FileNotFoundError):
+                        hardware.verify(root, identity)
+                    path.symlink_to(__file__)
+                    with self.assertRaises(ValueError):
+                        hardware.verify(root, identity)
+
+    def test_squashfs_inventory(self):
+        tree = self.root / "tree"
+        image = self.root / "rootfs"
+        identity = "frame156/rk805/gsl3676/rk915"
+        inventory = tree / f"etc/rail/{identity}.sha256"
+        inventory.parent.mkdir(parents=True)
+        expected = "".join(f"{digest}  {name}\n"
+                           for name, (_, digest) in hardware.PROFILES[identity].items()
+                           if name.startswith("lib/"))
+
+        def inspect():
+            subprocess.run(["mksquashfs", tree, image, "-noappend", "-quiet", "-no-progress",
+                            "-processors", "1"], check=True)
+            listing = subprocess.check_output(["unsquashfs", "-ll", image], text=True)
+            return release_inventory.check_entries(image, listing)
+
+        inventory.write_text(expected)
+        self.assertIn(f"squashfs-root/etc/rail/{identity}.sha256", inspect())
+        inventory.write_text("X" + expected[1:])
+        with self.assertRaises(ValueError):
+            inspect()
+        inventory.unlink()
+        inventory.symlink_to("/etc/passwd")
+        with self.assertRaises(ValueError):
+            inspect()
+        inventory.unlink()
+        inventory.write_text(expected)
+        for name in ("etc/rail/frame156/unexpected", "lib/firmware/silead/gsl3676.fw",
+                     "lib/firmware/unknown.bin", "rail-setup/token"):
+            path = tree / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"private")
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                inspect()
+            path.unlink()
+
+    def test_require_complete_matching_profiles(self):
+        paths = {"squashfs-root/etc/rail/" + key + ".sha256" for key in hardware.PROFILES}
+        for target in ("frame156", "pf1007l"):
+            expected = {path for path in paths if f"/{target}/" in path}
+            release_inventory.check_profiles(expected, target)
+            for bad in (set(), paths, paths - expected, expected - {min(expected)}):
+                with self.assertRaises(ValueError):
+                    release_inventory.check_profiles(bad, target)
+
+    def test_unknown(self):
+        with self.assertRaises(ValueError):
+            hardware.verify(self.root, "unknown")
+
+    def test_reject_extra_member(self):
+        fw = self.root / "candidate.fw"
+        with zipfile.ZipFile(fw, "w") as archive:
+            for name in ("meta.conf", "data/rootfs.img", "data/setup"):
+                archive.writestr(name, b"fake")
+        with self.assertRaises(ValueError):
+            release_inventory.inspect(fw)
+
+    def test_sparse_device(self):
+        disk = self.root / "media"
+        with disk.open("w+b") as media:
+            media.truncate(61071360 * 512)
+            media.seek(73728 * 512)
+            media.write(b"nerves_fw_active=a\0nerves_fw_validated=1\0")
+            media.seek(73728 * 512)
+            self.assertEqual(media.read(18), b"nerves_fw_active=a")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,108 @@
+#!/bin/bash
+# Only regular files in a temporary workspace. The fixture replaces the
+# mounted-root predicate with synthetic slot metadata for both directions.
+set -euo pipefail
+source scripts/ota-env.sh
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export NERVES_FW_PRODUCT=picture_rail NERVES_FW_VERSION=1.0.0
+export ROOTFS="$work/payload"
+echo staging-test >"$ROOTFS"
+for target in frame156 pf1007l; do
+    w=$(TMPDIR="$work" scripts/ota-build "$target" release --prepare-only)
+    export NERVES_SDK_IMAGES
+    NERVES_SDK_IMAGES=$(echo "$w"/nerves_system_*)
+    if [ "$target" = frame156 ]; then
+        python3 - "$NERVES_SDK_IMAGES/scripts/check-install.py" <<'PYGPT'
+import runpy, struct, sys, zlib
+geometry = runpy.run_path(sys.argv[1])["geometry"]
+disk = bytearray(1536)
+for i, (first, last) in enumerate([(16384,24575),(24576,32767),(32768,40959),(40960,73727)]):
+    struct.pack_into("<QQ", disk, 1024+128*i+32, first, last)
+struct.pack_into("<8sIII4xQQ", disk, 512, b"EFI PART", 65536, 92, 0, 1, 61071359)
+struct.pack_into("<QIII", disk, 584, 2, 4, 128, zlib.crc32(disk[1024:]))
+struct.pack_into("<I", disk, 528, zlib.crc32(disk[512:604]))
+assert geometry(disk) == 61071360
+for offset in (512, 528, 1056):
+    damaged = disk.copy()
+    damaged[offset] ^= 1
+    try:
+        geometry(damaged)
+    except ValueError:
+        continue
+    raise AssertionError("accepted corrupt GPT")
+PYGPT
+    fi
+    export RAIL_BASELINE=$(printf 'a%.0s' {1..64})
+    recipe="$NERVES_SDK_IMAGES/fwup.conf"
+    fwup -c -f "$recipe" -o "$w/production.fw"
+    fwup -V -i "$w/production.fw"
+    test "$(fwup -l -i "$w/production.fw")" = $'stage.a\nstage.b'
+    test "$(grep -c 'require-path-at-offset' "$recipe")" = 2
+    sed '/require-path-at-offset/d' "$recipe" >"$w/fixture.conf"
+    fwup -c -f "$w/fixture.conf" -o "$w/fixture.fw"
+    for dst in a b; do
+        src=a
+        if [ "$dst" = a ]; then src=b; fi
+        if [ "$target" = frame156 ]; then
+            base=339968
+            count=1048576
+            size=61071360
+        else
+            base=86016
+            count=307200
+            size=8388608
+        fi
+        offset=$base
+        if [ "$dst" = b ]; then offset=$((base+count)); fi
+        for valid in no yes; do
+            disk="$w/disk"
+            truncate -s 0 "$disk"
+            truncate -s "$((size*512))" "$disk"
+            python3 - "$disk" "$target" <<'PYENV'
+import sys, zlib
+offset, size = (73728, 256) if sys.argv[2] == "frame156" else (8192, 32)
+data = bytes(size * 512 - 4)
+with open(sys.argv[1], "r+b") as media:
+    media.seek(offset * 512)
+    media.write(zlib.crc32(data).to_bytes(4, "little") + data)
+PYENV
+            expected=$RAIL_BASELINE
+            flag=0
+            if [ "$valid" = no ]; then expected=wrong; flag=1; fi
+            cat >"$w/init.conf" <<EOF
+include("${NERVES_SDK_IMAGES}/fwup_include/fwup-common.conf")
+uboot-environment env {
+    block-offset = \${UBOOT_ENV_OFFSET}
+    block-count = \${UBOOT_ENV_COUNT}
+}
+task init {
+    on-init {
+        uboot_setenv(env, "nerves_fw_active", "$src")
+        uboot_setenv(env, "nerves_fw_boot_slot", "$src")
+        uboot_setenv(env, "nerves_fw_validated", "1")
+        uboot_setenv(env, "picture_rail_baseline", "$expected")
+        uboot_setenv(env, "upgrade_available", "$flag")
+        uboot_setenv(env, "$src.nerves_fw_platform", "\${NERVES_FW_PLATFORM}")
+        uboot_setenv(env, "$src.nerves_fw_architecture", "\${NERVES_FW_ARCHITECTURE}")
+        uboot_setenv(env, "$src.nerves_fw_product", "picture_rail")
+    }
+}
+EOF
+            fwup -c -f "$w/init.conf" -o "$w/init.fw"
+            fwup -a -q -i "$w/init.fw" -t init -d "$disk"
+            cp --sparse=always "$disk" "$w/before"
+            if fwup -a -q -i "$w/fixture.fw" --verify-writes -t stage.$dst -d "$disk"; then
+                [ "$valid" = yes ]
+                cmp -i "$((offset*512)):0" -n "$(stat -c%s "$ROOTFS")" "$disk" "$ROOTFS"
+            else
+                [ "$valid" = no ]
+                cmp -n "$(((base+count*2)*512))" "$disk" "$w/before"
+            fi
+            cmp -n "$((base*512))" "$disk" "$w/before"
+            if [ "$src" = a ]; then active=$base; else active=$((base+count)); fi
+            cmp -i "$((active*512))" -n "$((count*512))" "$disk" "$w/before"
+        done
+    done
+done

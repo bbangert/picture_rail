@@ -33,6 +33,7 @@ defmodule PictureRail.FirmwareGuard do
   use GenServer, restart: :transient
 
   alias Nerves.Runtime.Heart
+  alias PictureRail.OTA.Boot
 
   require Logger
 
@@ -52,17 +53,29 @@ defmodule PictureRail.FirmwareGuard do
     # startup guard did that; this does it now, validated firmware or not.
     Keyword.get(opts, :init_complete, &Heart.init_complete/0).()
 
-    valid? = Keyword.get(opts, :valid?, &Nerves.Runtime.firmware_valid?/0)
+    ota? = Application.get_env(:picture_rail, :ota, false)
+
+    valid? =
+      Keyword.get(opts, :valid?, fn ->
+        Nerves.Runtime.firmware_validation_status() == :validated
+      end)
+
+    validator =
+      if ota?, do: &Boot.validate/0, else: &Nerves.Runtime.validate_firmware/0
+
+    health = if ota?, do: &Boot.hardware?/0, else: fn -> true end
 
     if valid?.() do
       :ignore
     else
       state = %{
         valid?: valid?,
-        validate: Keyword.get(opts, :validate, &Nerves.Runtime.validate_firmware/0),
+        validate: Keyword.get(opts, :validate, validator),
+        health: Keyword.get(opts, :health, health),
         reboot: Keyword.get(opts, :reboot, &Nerves.Runtime.reboot/0),
         viewport: Keyword.get(opts, :viewport, &PictureRail.View.whereis/0),
-        view?: Keyword.get(opts, :view?, Application.get_env(:picture_rail, :start_view, true)),
+        view?:
+          ota? or Keyword.get(opts, :view?, Application.get_env(:picture_rail, :start_view, true)),
         steady_ms: Keyword.get(opts, :steady_ms, @steady_ms),
         deadline: now() + Keyword.get(opts, :deadline_ms, @deadline_ms),
         poll_ms: Keyword.get(opts, :poll_ms, @poll_ms),
@@ -84,23 +97,16 @@ defmodule PictureRail.FirmwareGuard do
 
   @impl GenServer
   def handle_info(:check, state), do: check(state)
-  def handle_info({:validate, why}, state), do: validate(state, why)
 
   defp check(state) do
     now = now()
     {pid, state} = viewport(state)
 
-    seen =
-      case {pid, state.seen} do
-        {nil, _} -> nil
-        {pid, {pid, since}} -> {pid, since}
-        {pid, _} -> {pid, now}
-      end
-
+    seen = observe(pid, state.seen, now)
     state = %{state | seen: seen}
 
     cond do
-      steady?(seen, now, state.steady_ms) ->
+      now < state.deadline and steady?(seen, now, state.steady_ms) ->
         validate(state, "the viewport has been up for #{div(state.steady_ms, 1000)} s")
 
       now >= state.deadline and state.valid?.() ->
@@ -126,7 +132,7 @@ defmodule PictureRail.FirmwareGuard do
   # a log or a restart, leaving nothing to reboot. Logged once per run of
   # failures.
   defp viewport(state) do
-    {state.viewport.(), %{state | lookup_failed?: false}}
+    {if(state.health.(), do: state.viewport.()), %{state | lookup_failed?: false}}
   catch
     kind, reason ->
       unless state.lookup_failed?,
@@ -134,6 +140,10 @@ defmodule PictureRail.FirmwareGuard do
 
       {nil, %{state | lookup_failed?: true}}
   end
+
+  defp observe(nil, _, _), do: nil
+  defp observe(pid, {pid, since}, _), do: {pid, since}
+  defp observe(pid, _, now), do: {pid, now}
 
   defp steady?({_pid, since}, now, steady_ms), do: now - since >= steady_ms
   defp steady?(nil, _now, _steady_ms), do: false
@@ -150,7 +160,7 @@ defmodule PictureRail.FirmwareGuard do
             "retrying in #{div(state.steady_ms, 1000)} s"
         )
 
-        Process.send_after(self(), {:validate, why}, state.steady_ms)
+        Process.send_after(self(), :check, max(0, min(state.steady_ms, state.deadline - now())))
         {:noreply, state}
     end
   end

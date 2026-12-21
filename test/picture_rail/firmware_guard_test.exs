@@ -97,9 +97,9 @@ defmodule PictureRail.FirmwareGuardTest do
           stable
       end)
 
-    {:ok, _} = start_guard(viewport: viewport)
+    {:ok, _} = start_guard(viewport: viewport, deadline_ms: 10_000)
 
-    assert_receive {:validated, at}, 1_500
+    assert_receive {:validated, at}, 9_000
     assert at - last_replacement(nil) >= 200
   end
 
@@ -176,5 +176,36 @@ defmodule PictureRail.FirmwareGuardTest do
     assert_stopped(pid)
     refute_received :rebooted
     refute_received {:validated, _}
+  end
+
+  test "missing local hardware prevents trial acceptance" do
+    stable = self()
+
+    {:ok, _} =
+      start_guard(
+        viewport: fn -> stable end,
+        health: fn -> false end,
+        deadline_ms: 150,
+        steady_ms: 30
+      )
+
+    assert_receive :rebooted, 1500
+    refute_received {:validated, _}
+  end
+
+  test "persistent validation errors cannot extend the trial" do
+    stable = self()
+
+    capture_log(fn ->
+      {:ok, _} =
+        start_guard(
+          viewport: fn -> stable end,
+          validate: fn -> {:error, :disk} end,
+          deadline_ms: 200,
+          steady_ms: 40
+        )
+
+      assert_receive :rebooted, 1500
+    end)
   end
 end

@@ -1,0 +1,289 @@
+diff --git a/README.md b/README.md
+index b5db223..57728c0 100644
+--- a/README.md
++++ b/README.md
+@@ -53,27 +53,44 @@ and restart. Another panel needs its firmware in
+ `rootfs_overlay/lib/firmware/silead` and a child node of `&touchscreen` in
+ the device tree.
+ 
+-## Installing on the internal storage
+-
+-This erases stock Android. Back up the eMMC first (`/dev/mmcblk2`, and
+-`/dev/mmcblk2boot0`, which has a second copy of its boot loader).
++## Picture Rail private installation
++
++Hardware qualification is pending. Before stable distribution require
++candidate results, licensing clearance, demonstrated recovery and
++explicit owner authorization. Follow the [Picture Rail private build guide](https://github.com/bbangert/picture_rail#private-installation-and-automatic-updates)
++for the pinned system and verified owner files. Use `--export` to retain a
++private copy or `--skip-export` to decline. Losing those files can prevent
++reinstallation. The export covers hardware files only.
++
++Only the 15×10 panel is eligible for this installer. The manual panel
++selection above applies to developer builds. After separate approval to
++erase the selected card, use the private image with fwup task
++`private.sd` and write verification.
++Boot the SD, allow the setup restart and verify touch and Wi-Fi. Retain
++a private rescue SD offline. Developer SSH access is excluded.
+ 
+-With the frame running from the microSD card, copy a firmware file to it and
+-run, as root:
++## Installing on the internal storage
+ 
+-    pf1007l-emmc-install --erase-emmc picture_rail.fw
++This erases Android, including the stock boot loader in eMMC boot area 0.
++Preserve both `/dev/mmcblk2` and `/dev/mmcblk2boot0` separately. A copy
++of the main area alone cannot restore both. After separate eMMC approval,
++boot the validated private SD in slot A. From an authorized local console,
++confirm the intended eMMC CID against the device record before running
+ 
+-It writes the firmware, copies the settings from the card, and clears the
+-stock boot loader from the eMMC's boot area, which the chip would start
+-instead. Then power off, take the card out and power on. Updates work as
+-before, on whichever storage the frame runs from.
++    pf1007l-emmc-install --erase-emmc private.fw EXPECTED_CID
+ 
+-The chip tries the microSD card first, so a card with this system always
+-starts the frame, whatever is on the eMMC. From there the backup can be
+-written back to put Android back.
++The helper transfers verified hardware files. Back up settings separately.
++Power off after success, remove the SD and boot again. For lost storage or
++damaged metadata, rebuild the rescue SD and repeat the private installation.
++Recovery and owner console access still need physical qualification.
+ 
+ ## Firmware updates
+ 
++Picture Rail checks stable GitHub releases automatically about daily. If a
++release is skipped, check the release's PF target and version, system
++time, storage, panel and radio. The kernel travels with the inactive slot.
++Use local rescue media for a bootloader reinstall.
++
+ Each of the two firmware slots holds its own kernel and device tree (in
+ `/boot`). An update that crashes or never gets validated is undone at the
+ next start, the kernel included.
+@@ -82,3 +99,10 @@ Updates don't touch the boot loader. Cards written before U-Boot 2026.07
+ keep the older one, and run this system fine: the kernel lifts the AXP223's
+ USB current limit as the newer U-Boot does (`patches/linux/0004`), only a few
+ seconds later.
++
++## Reproducing the Picture Rail system
++
++Use OTP 29.1.2 and Elixir 1.20.4. In this directory run
++`mix deps.get --check-locked` and `mix compile`. Keep the system lockfile
++and the application lockfile in sync for Buildroot 1.35.2 and GCC 15.3.1.
++Edit fwup.conf directly. Rebuild with `mix compile` to regenerate the system artifact.
+diff --git a/fwup-ops.conf b/fwup-ops.conf
+index db93d85..b704887 100644
+--- a/fwup-ops.conf
++++ b/fwup-ops.conf
+@@ -7,14 +7,6 @@ uboot-environment uboot-env {
+     block-count = ${UBOOT_ENV_COUNT}
+ }
+ 
+-task factory-reset {
+-    on-init {
+-        info("Erasing all writable data")
+-        trim(${APP_PART_OFFSET}, ${APP_PART_COUNT})
+-        raw_memset(${APP_PART_OFFSET}, 256, 0xff)
+-    }
+-}
+-
+ task prevent-revert.a {
+     require-uboot-variable(uboot-env, "nerves_fw_active", "b")
+     on-init {
+diff --git a/mix.exs b/mix.exs
+index 9d46101..5295394 100644
+--- a/mix.exs
++++ b/mix.exs
+@@ -53,32 +53,38 @@ defmodule NervesSystemPf1007l.MixProject do
+     [
+       {:nerves, "~> 1.11 or ~> 2.0 or ~> 2.0.0-dev", runtime: false},
+       {:nerves_system_br, "1.35.2", runtime: false},
+-      {:nerves_toolchain_armv7_nerves_linux_gnueabihf, "~> 15.3.0", runtime: false},
++      {:nerves_toolchain_armv7_nerves_linux_gnueabihf, "15.3.1", runtime: false},
+       {:nerves_system_linter, "~> 0.4", only: [:dev, :test], runtime: false}
+     ]
+   end
+ 
+   defp package_files do
+-    [
+-      "busybox.fragment",
+-      "Config.in",
+-      "external.mk",
+-      "fwup_include",
+-      "LICENSES",
+-      "linux",
+-      "package",
+-      "patches",
+-      "rootfs_overlay",
+-      "uboot",
+-      "fwup-ops.conf",
+-      "fwup.conf",
+-      "mix.exs",
+-      "nerves_defconfig",
+-      "post-build.sh",
+-      "post-createfs.sh",
+-      "README.md",
+-      "VERSION"
+-    ]
++    profile =
++      if File.exists?(Path.join(__DIR__, "rail-profile")),
++        do: ["rail-profile", "fwup.conf"],
++        else: []
++
++    profile ++
++      [
++        "busybox.fragment",
++        "Config.in",
++        "external.mk",
++        "fwup_include",
++        "LICENSES",
++        "linux",
++        "package",
++        "patches",
++        "rootfs_overlay",
++        "uboot",
++        "fwup-ops.conf",
++        "fwup.conf",
++        "mix.exs",
++        "nerves_defconfig",
++        "post-build.sh",
++        "post-createfs.sh",
++        "README.md",
++        "VERSION"
++      ]
+   end
+ 
+   defp build_runner_opts do
+diff --git a/package/aic8800/aic8800.mk b/package/aic8800/aic8800.mk
+index 7853d16..0752f77 100644
+--- a/package/aic8800/aic8800.mk
++++ b/package/aic8800/aic8800.mk
+@@ -22,6 +22,7 @@ AIC8800_LICENSE_FILES = debian/copyright
+ AIC8800_MODULE_SUBDIRS = src/SDIO/driver_fw/driver/aic8800
+ 
+ # The driver loads firmware from /lib/firmware/aic8800_fw/SDIO/<chip>/
++ifeq ($(wildcard $(NERVES_DEFCONFIG_DIR)/rail-profile),)
+ define AIC8800_INSTALL_FIRMWARE
+ 	$(INSTALL) -d $(TARGET_DIR)/lib/firmware/aic8800_fw/SDIO/aic8800DC
+ 	$(INSTALL) -m 0644 $(@D)/src/SDIO/driver_fw/fw/aic8800DC/* \
+@@ -29,5 +30,7 @@ define AIC8800_INSTALL_FIRMWARE
+ endef
+ AIC8800_POST_INSTALL_TARGET_HOOKS += AIC8800_INSTALL_FIRMWARE
+ 
++endif
++
+ $(eval $(kernel-module))
+ $(eval $(generic-package))
+diff --git a/rootfs_overlay/usr/sbin/pf1007l-emmc-install b/rootfs_overlay/usr/sbin/pf1007l-emmc-install
+index 7f11c1c..7e58c1a 100755
+--- a/rootfs_overlay/usr/sbin/pf1007l-emmc-install
++++ b/rootfs_overlay/usr/sbin/pf1007l-emmc-install
+@@ -9,28 +9,45 @@
+ # the microSD card. The chip tries the card before the eMMC, so the card always
+ # starts the frame again, whatever happens here.
+ 
++set -eu
++umask 077
+ EMMC=/dev/mmcblk2
+ BOOT=mmcblk2boot0
+-MNT=/tmp/emmc-data
++MNT=/run/emmc-data
+ 
+ fail() {
+     echo "pf1007l-emmc-install: $1" >&2
+     exit 1
+ }
+ 
+-[ "$1" = "--erase-emmc" ] && [ -f "$2" ] && [ $# -eq 2 ] ||
+-    fail "usage: pf1007l-emmc-install --erase-emmc <firmware.fw>"
++[ "$#" = 3 ] && [ "$1" = "--erase-emmc" ] && [ -f "$2" ] &&
++    [ "$3" = "$(cat /sys/block/mmcblk2/device/cid)" ] ||
++    fail "usage: pf1007l-emmc-install --erase-emmc <private.fw> <emmc-cid>"
+ FW=$2
+-
+-ls -l /dev/rootdisk0 | grep -q 'mmcblk0$' ||
+-    fail "start the frame from the microSD card first"
+-[ "$(cat /sys/block/mmcblk2/device/type 2>/dev/null)" = "MMC" ] && [ -e "/sys/block/$BOOT" ] ||
+-    fail "no eMMC at $EMMC"
+-grep -q "^$EMMC" /proc/mounts && fail "$EMMC is mounted"
+-fwup -m -i "$FW" | grep -q '^meta-platform="*pf1007l"*$' || fail "$FW isn't firmware for the PF1007L"
+-
+-echo "Writing $FW to $EMMC"
+-fwup -a -t complete -d "$EMMC" -i "$FW" -q || fail "fwup failed"
++[ "$(readlink -f /dev/rootdisk0)" = /dev/mmcblk0 ] &&
++    [ "$(cat /sys/block/mmcblk0/device/type)" = SD ] &&
++    [ "$(cat /sys/block/mmcblk2/device/type)" = MMC ] &&
++    [ -b "/dev/$BOOT" ] && [ -e /run/rail-ready ] &&
++    [ "$(cat /run/rail-board)" = pf1007l ] &&
++    [ "$(cat /run/rail-slot)" = a ] &&
++    [ "$(fw_printenv -n nerves_fw_validated)" = 1 ] &&
++    [ -d /sys/class/net/wlan0 ] || fail "verified running SD required"
++[ -f /rail-setup/token ] || fail "run from a private rescue SD"
++for part in /sys/class/block/mmcblk2*; do
++    if grep -q " $(cat "$part/dev") " /proc/self/mountinfo; then fail "eMMC mounted"; fi
++done
++[ "$(cat /sys/block/mmcblk2/size)" -ge 1748992 ] || fail "eMMC too small"
++[ "$(cat /root/rail/v1/identity)" = pf1007l/pf1007l/15x10/aic8800dc-h-u02 ] ||
++    fail "unexpected hardware"
++SUMS=/etc/rail/pf1007l/pf1007l/15x10/aic8800dc-h-u02.sha256
++(cd /root/rail/v1 && sha256sum -c "$SUMS")
++fwup -V -i "$FW"
++fwup -m -i "$FW" | grep -q '^meta-platform="*pf1007l"*$' || fail "wrong platform"
++fwup -m -i "$FW" | grep -q '^meta-product="*picture_rail"*$' || fail "wrong product"
++fwup -l -i "$FW" | grep -qx private.emmc || fail "no private eMMC task"
++mkdir "$MNT"
++echo "Writing the installer. Keep the rescue SD."
++fwup -a --verify-writes -t private.emmc -d "$EMMC" -i "$FW" -q
+ 
+ # Attach the eMMC again, so that the kernel reads the new partition table
+ DRIVER=/sys/bus/mmc/drivers/mmcblk
+@@ -46,23 +63,38 @@ until [ -b "${EMMC}p4" ] && [ ! -e /sys/block/mmcblk2/mmcblk2p5 ]; do
+     sleep 1
+ done
+ 
+-echo "Copying the settings"
+-mkfs.f2fs -f "${EMMC}p4" > /dev/null || fail "couldn't format ${EMMC}p4"
+-mkdir -p "$MNT"
+-mount -t f2fs "${EMMC}p4" "$MNT" || fail "couldn't mount ${EMMC}p4"
+-cp -a /root/. "$MNT/"
+-copied=$?
+-umount "$MNT" || fail "couldn't unmount ${EMMC}p4"
+-[ $copied -eq 0 ] || fail "couldn't copy the settings"
++[ "$(cat /sys/class/block/mmcblk2p4/start)" = 700416 ] || fail "wrong partition"
++mkfs.f2fs -f "${EMMC}p4"
++mount -t f2fs -o nodev "${EMMC}p4" "$MNT"
++mkdir -p "$MNT/rail/v1"
++echo '{"status":"initial"}' >"$MNT/rail/attempt.json"
++while read -r digest name; do
++    case "$name" in lib/firmware/*) ;; *) fail "bad inventory" ;; esac
++    [ "$(readlink -f "/root/rail/v1/$name")" = "/root/rail/v1/$name" ] || fail "linked input"
++    mkdir -p "$MNT/rail/v1/${name%/*}"
++    cp "/root/rail/v1/$name" "$MNT/rail/v1/$name"
++done <"$SUMS"
++echo pf1007l/pf1007l/15x10/aic8800dc-h-u02 >"$MNT/rail/v1/identity"
++echo panel-15x10 >"$MNT/touch-panel"
++sync
++umount "$MNT"
++mount -t f2fs -o ro,nodev "${EMMC}p4" "$MNT"
++(cd "$MNT/rail/v1" && sha256sum -c "$SUMS")
++[ "$(cat "$MNT/rail/v1/identity")" = "$(cat /root/rail/v1/identity)" ]
++[ "$(cat "$MNT/touch-panel")" = panel-15x10 ]
++umount "$MNT"
++echo "/dev/mmcblk2 0x400000 0x4000" >/run/emmc-env.config
++[ "$(fw_printenv -c /run/emmc-env.config -n rail_setup)" = consumed ] || fail "setup marker"
+ 
+ # The eMMC is set up to start from its boot area 0, which has a copy of stock
+ # Android's boot loader. Without one there, the chip goes on to the one fwup
+ # wrote to the main area.
+ echo "Clearing the stock boot loader"
++trap 'echo 1 > "/sys/block/$BOOT/force_ro"' EXIT
+ echo 0 > "/sys/block/$BOOT/force_ro" || fail "couldn't make $BOOT writable"
+ dd if=/dev/zero of="/dev/$BOOT" bs=1024 count=64 conv=fsync 2>/dev/null
+-cleared=$?
++sync
+ echo 1 > "/sys/block/$BOOT/force_ro"
+-[ $cleared -eq 0 ] || fail "couldn't clear $BOOT"
++trap - EXIT
+ 
+ echo "Done. Power the frame off, take the microSD card out and power it on"

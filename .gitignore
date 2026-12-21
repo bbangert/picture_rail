@@ -32,3 +32,4 @@ erl_crash.dump
 # Built by the Makefile
 /priv/faces
 /priv/crops
+/scripts/__pycache__/

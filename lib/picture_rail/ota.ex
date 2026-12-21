@@ -1,0 +1,75 @@
+defmodule PictureRail.OTA do
+  @moduledoc "One scheduled update check per provisioned device."
+  use GenServer
+  require Logger
+
+  @day :timer.hours(24)
+  @minute :timer.minutes(1)
+
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+
+  @impl true
+  def init(opts) do
+    state = %{
+      boot: Keyword.get(opts, :boot, PictureRail.OTA.Boot),
+      transport: Keyword.get(opts, :transport, PictureRail.OTA.Releases),
+      flash: Keyword.get(opts, :flash, PictureRail.OTA.Installer),
+      store: Keyword.get(opts, :store, PictureRail.OTA.Attempts),
+      clock: Keyword.get(opts, :clock, &synchronized?/0),
+      backoff: @minute,
+      job: nil
+    }
+
+    schedule(state, @minute)
+  end
+
+  @impl true
+  def handle_info(:check, %{job: nil} = state) do
+    job = Task.Supervisor.async_nolink(PictureRail.TaskSup, fn -> check(state) end)
+    {:noreply, %{state | job: job.ref}}
+  end
+
+  def handle_info({ref, result}, %{job: ref} = state) when is_reference(ref) do
+    Process.demonitor(ref, [:flush])
+    finish(state, result)
+  end
+
+  def handle_info({:DOWN, ref, :process, _, _}, %{job: ref} = state), do: finish(state, :failed)
+  def handle_info(_, state), do: {:noreply, state}
+
+  def check(opts) do
+    with {:ok, device} <- opts.boot.ready(),
+         :ok <- opts.store.reconcile(device),
+         true <- opts.clock.(),
+         {:ok, release} <- opts.transport.latest(device) do
+      opts.flash.install(device, release, opts)
+    else
+      false -> {:error, :unsynchronized}
+      other -> other
+    end
+  end
+
+  defp finish(state, result) when result in [:ok, :current, :unsupported],
+    do: reschedule(%{state | backoff: @minute}, @day)
+
+  defp finish(state, _) do
+    Logger.warning("OTA paused. Check storage, hardware, time and the release.")
+    reschedule(%{state | backoff: min(state.backoff * 2, :timer.hours(6))}, state.backoff)
+  end
+
+  if Code.ensure_loaded?(NervesTime) do
+    defp synchronized?, do: NervesTime.synchronized?()
+  else
+    defp synchronized?, do: false
+  end
+
+  defp schedule(state, delay) do
+    Process.send_after(self(), :check, delay + :rand.uniform(div(delay, 10)))
+    {:ok, state}
+  end
+
+  defp reschedule(state, delay) do
+    {:ok, state} = schedule(%{state | job: nil}, delay)
+    {:noreply, state}
+  end
+end

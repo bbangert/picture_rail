@@ -1,0 +1,234 @@
+{
+  "frame156/rk805/gsl3676/rk915": {
+    "lib/firmware/rockchip/rk915_fw.bin": [
+      48056,
+      "f2d3a67176eaf06bce02a50ffc292c89c5f02fe33ba66daf18dec3389377e9e4"
+    ],
+    "lib/firmware/rockchip/rk915_patch.bin": [
+      16716,
+      "d63f8d62e0ae0d7b21fd7b031a6e8360bcf90b722516c7e1278ed72c2e62c275"
+    ],
+    "lib/firmware/silead/gsl3676-rk805.fw": [
+      38808,
+      "faa9cce76cae5417859131dd0936df5757ada5b6b539690bb32de9f4590a585f"
+    ],
+    "rk-kernel.dtb": [
+      107135,
+      "eb0febf481cebc0a63985c5b1f48e8ade5c4a05131d04be1f75e772afd26098d"
+    ]
+  },
+  "frame156/rk809/gsl3676/rk915": {
+    "lib/firmware/rockchip/rk915_fw.bin": [
+      48056,
+      "f2d3a67176eaf06bce02a50ffc292c89c5f02fe33ba66daf18dec3389377e9e4"
+    ],
+    "lib/firmware/rockchip/rk915_patch.bin": [
+      16716,
+      "d63f8d62e0ae0d7b21fd7b031a6e8360bcf90b722516c7e1278ed72c2e62c275"
+    ],
+    "lib/firmware/silead/gsl3676.fw": [
+      37488,
+      "20d3351a49725d0a3589630642252401054d5627b4a063f8041d9eb7c5ace9c7"
+    ],
+    "rk-kernel.dtb": [
+      108989,
+      "6ef17985175e14dbb19d11b6cacdb1c5329fd30e68dff3958df1fe308842a019"
+    ]
+  },
+  "pf1007l/pf1007l/13x10/aic8800dc-h-u02": {
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_powerlimit_8800dc.txt": [
+      3688,
+      "a21645878dd5a065c48eaf4aee36349d214fd43e530a47af23973e5e81b9904a"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_powerlimit_8800dw.txt": [
+      3688,
+      "a21645878dd5a065c48eaf4aee36349d214fd43e530a47af23973e5e81b9904a"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_userconfig_8800dc.txt": [
+      1056,
+      "536ca60c3494464e74b16a467594d585cfb7500e77918398d6b69a6fe63c3956"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_userconfig_8800dw.txt": [
+      1056,
+      "536ca60c3494464e74b16a467594d585cfb7500e77918398d6b69a6fe63c3956"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_calib_8800dc_h_u02.bin": [
+      32684,
+      "edb130990c1531d71ac1fca037d7790e7844cd14e985d277f9c232841ea2b7ae"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_calib_8800dc_hbt_u02.bin": [
+      32684,
+      "bed488ee5a048a99d2db4ee7dcb6d1896b421ff4f7c148955eee10dfeb8484f3"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_calib_8800dc_u02.bin": [
+      40284,
+      "1e485503e232c83d2149d7ec80563ed391b3cca9370cfabda40c9f06744e0daa"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_h_u02.bin": [
+      30140,
+      "cd8ff23201cd47248169141ef1f77320750d4123ca4b32387cbf28dc02523c15"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_hbt_u02.bin": [
+      31632,
+      "76d20d47963616f57809c0807120d55c9e51a20fbf9fc83ce11cdc8683304907"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_ipc_u02.bin": [
+      26984,
+      "4b02ae996919e57f728d662a2287474c5e2ec95dba35945ae4d65852164118bb"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_u02.bin": [
+      31784,
+      "7df85a59e397fa6c8e15ff9e255e0d7902b4b7939b408066bc5af4ea4d5cee31"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_h_u02.bin": [
+      904,
+      "d4c2f0f9559c71fb5765471aa5cdd804512931c02699a23551c621c2325817e3"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_hbt_u02.bin": [
+      952,
+      "b4678b64e7b3c8058e86bbc56627f204cbbc405ec26f03b0be29e60d54b3dce7"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_ipc_u02.bin": [
+      504,
+      "73cabc60ff1a224ed2db9f0518b7844beefa1fc0631279f3921dacd73b373779"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_u02.bin": [
+      1016,
+      "42465d1e755728a3c6b46ac3527c631af4a089c30d691401ea0dc3845ae4a982"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_adid_8800dc_u02.bin": [
+      1468,
+      "a06cc1ad0dfc7ad03e6b0c8dd3b6bf29b51dcd0958cd99babcd27049fc7a7566"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_adid_8800dc_u02h.bin": [
+      1476,
+      "c174ef79fb90146c94dd33d41e904897297b77ee18c136a7b66199282cb3c8fc"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_8800dc_u02.bin": [
+      17396,
+      "c4087b95e788785df0fc55aa92152d214323ee028c70ba0ebb23944d4070340b"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_8800dc_u02_ext0.bin": [
+      2892,
+      "e76e76496463ba200402c29d2ca0064eed7a9d7bbbda82d386db37ca45634d74"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_8800dc_u02h.bin": [
+      19272,
+      "0fcaee3c74a5258de1e81e3d0b97efa91727fc5cf520abc16da587898532107d"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_table_8800dc_u02.bin": [
+      960,
+      "e7eea12cc85fca5d8667182b4520b6a0929044c70c6d9e9a3d7ece8b16169688"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_table_8800dc_u02h.bin": [
+      656,
+      "e69fef03d58947091e33360675e2072e9a7ecc73b475f73349390aaf6719f667"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/lmacfw_rf_8800dc.bin": [
+      170014,
+      "a445652f6e0238b228d550d0f2067a4554b7cc9d9fd60e889f4a96326288d42b"
+    ],
+    "lib/firmware/silead/gsl1680-pf1007l-13x10.fw": [
+      36960,
+      "205e22bef2583c6b646630c47006cec40895e43673acfd22e7f9d481e8d3293d"
+    ]
+  },
+  "pf1007l/pf1007l/15x10/aic8800dc-h-u02": {
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_powerlimit_8800dc.txt": [
+      3688,
+      "a21645878dd5a065c48eaf4aee36349d214fd43e530a47af23973e5e81b9904a"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_powerlimit_8800dw.txt": [
+      3688,
+      "a21645878dd5a065c48eaf4aee36349d214fd43e530a47af23973e5e81b9904a"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_userconfig_8800dc.txt": [
+      1056,
+      "536ca60c3494464e74b16a467594d585cfb7500e77918398d6b69a6fe63c3956"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/aic_userconfig_8800dw.txt": [
+      1056,
+      "536ca60c3494464e74b16a467594d585cfb7500e77918398d6b69a6fe63c3956"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_calib_8800dc_h_u02.bin": [
+      32684,
+      "edb130990c1531d71ac1fca037d7790e7844cd14e985d277f9c232841ea2b7ae"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_calib_8800dc_hbt_u02.bin": [
+      32684,
+      "bed488ee5a048a99d2db4ee7dcb6d1896b421ff4f7c148955eee10dfeb8484f3"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_calib_8800dc_u02.bin": [
+      40284,
+      "1e485503e232c83d2149d7ec80563ed391b3cca9370cfabda40c9f06744e0daa"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_h_u02.bin": [
+      30140,
+      "cd8ff23201cd47248169141ef1f77320750d4123ca4b32387cbf28dc02523c15"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_hbt_u02.bin": [
+      31632,
+      "76d20d47963616f57809c0807120d55c9e51a20fbf9fc83ce11cdc8683304907"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_ipc_u02.bin": [
+      26984,
+      "4b02ae996919e57f728d662a2287474c5e2ec95dba35945ae4d65852164118bb"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_8800dc_u02.bin": [
+      31784,
+      "7df85a59e397fa6c8e15ff9e255e0d7902b4b7939b408066bc5af4ea4d5cee31"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_h_u02.bin": [
+      904,
+      "d4c2f0f9559c71fb5765471aa5cdd804512931c02699a23551c621c2325817e3"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_hbt_u02.bin": [
+      952,
+      "b4678b64e7b3c8058e86bbc56627f204cbbc405ec26f03b0be29e60d54b3dce7"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_ipc_u02.bin": [
+      504,
+      "73cabc60ff1a224ed2db9f0518b7844beefa1fc0631279f3921dacd73b373779"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fmacfw_patch_tbl_8800dc_u02.bin": [
+      1016,
+      "42465d1e755728a3c6b46ac3527c631af4a089c30d691401ea0dc3845ae4a982"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_adid_8800dc_u02.bin": [
+      1468,
+      "a06cc1ad0dfc7ad03e6b0c8dd3b6bf29b51dcd0958cd99babcd27049fc7a7566"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_adid_8800dc_u02h.bin": [
+      1476,
+      "c174ef79fb90146c94dd33d41e904897297b77ee18c136a7b66199282cb3c8fc"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_8800dc_u02.bin": [
+      17396,
+      "c4087b95e788785df0fc55aa92152d214323ee028c70ba0ebb23944d4070340b"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_8800dc_u02_ext0.bin": [
+      2892,
+      "e76e76496463ba200402c29d2ca0064eed7a9d7bbbda82d386db37ca45634d74"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_8800dc_u02h.bin": [
+      19272,
+      "0fcaee3c74a5258de1e81e3d0b97efa91727fc5cf520abc16da587898532107d"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_table_8800dc_u02.bin": [
+      960,
+      "e7eea12cc85fca5d8667182b4520b6a0929044c70c6d9e9a3d7ece8b16169688"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/fw_patch_table_8800dc_u02h.bin": [
+      656,
+      "e69fef03d58947091e33360675e2072e9a7ecc73b475f73349390aaf6719f667"
+    ],
+    "lib/firmware/aic8800_fw/SDIO/aic8800DC/lmacfw_rf_8800dc.bin": [
+      170014,
+      "a445652f6e0238b228d550d0f2067a4554b7cc9d9fd60e889f4a96326288d42b"
+    ],
+    "lib/firmware/silead/gsl1680-pf1007l-15x10.fw": [
+      36960,
+      "e11ffa8a33a56b78f8d2f57925fef1b67ea9a58c264bb5f3a8553ea52b14a9e6"
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+--- a/drivers/input/touchscreen/silead.c
++++ b/drivers/input/touchscreen/silead.c
+@@ -712,6 +712,8 @@
+ 		if (child) {
+ 			dev_info(dev, "Touch panel %s, as asked\n", panel);
+ 			error = silead_ts_use_panel(client, child);
++			if (!error && silead_ts_dead_lines(client) != 0)
++				error = -ENODEV;
+ 			fwnode_handle_put(child);
+ 			return error;
+ 		}

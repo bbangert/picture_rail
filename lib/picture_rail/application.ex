@@ -3,11 +3,24 @@ defmodule PictureRail.Application do
 
   use Application
 
+  alias Nerves.Runtime.Heart
   alias PictureRail.HA.Picture
   alias PictureRail.Network
 
   @impl true
   def start(_type, _args) do
+    if Application.get_env(:picture_rail, :require_storage, false) and
+         not File.regular?("/run/rail-ready") do
+      require Logger
+      Heart.init_complete()
+      Logger.error("Storage unavailable. Reinstall using a private installer.")
+      Supervisor.start_link([], strategy: :one_for_one, name: PictureRail.Supervisor)
+    else
+      start_ready()
+    end
+  end
+
+  defp start_ready do
     # pictures downloaded for the panel last time aren't on screen any more
     Picture.clear()
     File.rm_rf(PictureRail.PhotoLook.dir())
@@ -25,7 +38,7 @@ defmodule PictureRail.Application do
         network() ++
         [
           PictureRail.HA.Supervisor
-        ] ++ PictureRail.Web.children() ++ view() ++ firmware_guard()
+        ] ++ PictureRail.Web.children() ++ view() ++ firmware_guard() ++ ota()
 
     Supervisor.start_link(children, strategy: :one_for_one, name: PictureRail.Supervisor)
   end
@@ -54,6 +67,10 @@ defmodule PictureRail.Application do
   # Validates new firmware once the viewport has run steadily (Nerves
   # targets; replaces nerves_runtime's startup guard). Last, so it only
   # starts once everything before it has.
+  defp ota do
+    if Application.get_env(:picture_rail, :ota, false), do: [PictureRail.OTA], else: []
+  end
+
   defp firmware_guard do
     if Application.get_env(:picture_rail, :firmware_guard, false),
       do: [PictureRail.FirmwareGuard],

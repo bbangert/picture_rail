@@ -47,7 +47,75 @@ with a touchscreen and a GPU (or enough CPU for raster rendering):
 3. Add `config/<target>.exs` with
    `config :picture_rail, hardware: PictureRail.Hardware.<Device>, data_dir: "/root"`.
 
-## Building
+## Private installation and automatic updates
+
+**Distribution and hardware installation are on hold.** Fresh installations
+only. Existing developer images need a private reinstall. Before enabling a
+stable release, require candidate results on each supported device,
+license and source clearance, demonstrated offline recovery and explicit
+owner approval. See the [offline release procedure](release/README.md).
+
+### Prepare on the owner's computer
+
+1. Identify the board, panel and radio from local records. Match the exact
+   paths in [hardware-v1.json](scripts/hardware-v1.json). Keep stock files,
+   exports, build directories and private firmware out of Git and CI.
+   FRAME156 needs its own resource DTB, touch firmware and radio files.
+   A partition backup may omit userdata. The touch extractor expects
+   `parts/p5-kernel.img.gz`. A chunked `chunks/*.img.zst` dump requires
+   separate partition reconstruction using its own map. The kernel alone
+   lacks the p4 resource. A hardware export cannot restore Android or photos.
+2. Set the paths to the pinned system checkouts with
+   `source scripts/ota-env.sh` and override either path as needed. FRAME156 also needs the
+   reviewed baseline.json described in the release procedure. Example local builds follow.
+   Replace the paths and choose only the matching hardware.
+
+```sh
+scripts/ota-build frame156 private --identity frame156/rk805/gsl3676/rk915 \
+  --inputs "$HOME/owner/rk805" --export "$HOME/safe/rk805" \
+  --baseline "$BASELINE"
+scripts/ota-build pf1007l private --identity pf1007l/pf1007l/15x10/aic8800dc-h-u02 \
+  --inputs "$HOME/owner/pf" --export "$HOME/safe/pf"
+```
+
+For RK809 change both the identity and directories to RK809. PF 13×10
+remains unqualified. Export uses a new directory under an existing parent.
+You may substitute `--skip-export`. Losing the files may then prevent
+reinstallation. Input verification always runs. OTA requires no export receipt.
+
+3. Locate `_build/*/nerves/images/picture_rail.fw` under the printed work
+   directory. Keep it private and check it with `fwup -V -i private.fw`
+   before use.
+   Erasure requires separate authorization. Follow the linked system README
+   for RockUSB or PF rescue SD. First setup consumes a one-time marker,
+   prepares shared storage, verifies the files and restarts. Check touch,
+   Wi-Fi and local access before depending on the device. Developer SSH
+   keys are excluded. Production owner access is still unverified.
+
+### Updates and recovery
+
+After startup and clock synchronization, the device checks stable GitHub
+releases automatically, then roughly daily with jitter. Failures back off.
+A compatible newer release stages on the inactive slot. A failed
+trial is quarantined. Wait for a corrected higher version.
+For a stalled update check time, writable storage, touch and radio, the
+running version, target and FRAME156 baseline against the release's files.
+A missing target can skip a release.
+
+Updates are not signed. The frame trusts whatever a stable release of this
+repository carries, so anyone able to publish a release here can install
+firmware on it. Protect the GitHub account and its release permissions.
+
+Keep a private installer offline. A/B cannot repair shared storage,
+a torn partition table or unreadable boot metadata. Reinstall via RockUSB
+for FRAME156 recovery or kernel/module changes. PF can update the kernel
+with its slot. Rebuild a rescue SD for PF recovery and use it to reinstall
+eMMC if needed. Bootloader changes require a separate local procedure.
+
+## Developer builds
+
+The following SSH and overlay instructions apply only to local developer
+images. Keep these images out of the release process.
 
 You need the host tools in `mise.toml` (the host's major OTP must match
 the target system's) and the Nerves bootstrap archive
