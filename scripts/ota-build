@@ -108,6 +108,22 @@ def provenance(work, target):
     (work / "provenance.json").write_text(json.dumps(record, indent=2) + "\n")
 
 
+def artifacts(work):
+    """Give the build its own Nerves artifact directory, sharing only the toolchains.
+
+    Nerves links each built system into one shared directory by name and version.
+    A build that finds another build's system there skips building its own, and
+    two builds running together replace each other's link.
+    """
+    shared = os.environ.get("NERVES_ARTIFACTS_DIR") or os.path.join(
+        os.environ.get("XDG_DATA_HOME") and os.path.join(os.environ["XDG_DATA_HOME"], "nerves")
+        or os.path.expanduser("~/.nerves"), "artifacts")
+    own = Path(tempfile.mkdtemp(prefix="artifacts-", dir=work))
+    for toolchain in Path(shared).expanduser().glob("nerves_toolchain_*"):
+        (own / toolchain.name).symlink_to(toolchain.resolve())
+    return own
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=BASES)
@@ -179,7 +195,7 @@ def main():
     provenance(work, args.target)
     env = dict(os.environ, MIX_TARGET=args.target, MIX_ENV="prod",
                RAIL_PROFILE=args.profile, MIX_BUILD_ROOT=str(work / "_build"),
-               **{variable: str(dest)})
+               NERVES_ARTIFACTS_DIR=str(artifacts(work)), **{variable: str(dest)})
     def mix(*args):
         subprocess.run(["mix", *args], cwd=app, env=env, check=True)
 
