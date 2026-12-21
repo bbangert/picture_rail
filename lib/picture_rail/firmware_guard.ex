@@ -89,14 +89,16 @@ defmodule PictureRail.FirmwareGuard do
   end
 
   @impl GenServer
-  def handle_continue(:check, %{view?: false} = state) do
-    validate(state, "the viewport isn't started at boot")
-  end
+  def handle_continue(:check, %{view?: false} = state), do: validate_headless(state)
 
   def handle_continue(:check, state), do: check(state)
 
   @impl GenServer
+  def handle_info(:check, %{view?: false} = state), do: validate_headless(state)
   def handle_info(:check, state), do: check(state)
+
+  # No viewport to wait for or to judge by, so a failure is only retried.
+  defp validate_headless(state), do: validate(state, "the viewport isn't started at boot")
 
   defp check(state) do
     now = now()
@@ -160,10 +162,14 @@ defmodule PictureRail.FirmwareGuard do
             "retrying in #{div(state.steady_ms, 1000)} s"
         )
 
-        Process.send_after(self(), :check, max(0, min(state.steady_ms, state.deadline - now())))
+        Process.send_after(self(), :check, retry_ms(state))
         {:noreply, state}
     end
   end
+
+  # With a viewport, a retry lands no later than the deadline, which decides.
+  defp retry_ms(%{view?: false} = state), do: state.steady_ms
+  defp retry_ms(state), do: max(0, min(state.steady_ms, state.deadline - now()))
 
   defp now, do: System.monotonic_time(:millisecond)
 end

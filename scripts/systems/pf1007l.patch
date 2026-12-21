@@ -176,7 +176,7 @@ index 7853d16..0752f77 100644
  $(eval $(kernel-module))
  $(eval $(generic-package))
 diff --git a/rootfs_overlay/usr/sbin/pf1007l-emmc-install b/rootfs_overlay/usr/sbin/pf1007l-emmc-install
-index 7f11c1c..7e58c1a 100755
+index 7f11c1c..0b2c82a 100755
 --- a/rootfs_overlay/usr/sbin/pf1007l-emmc-install
 +++ b/rootfs_overlay/usr/sbin/pf1007l-emmc-install
 @@ -9,28 +9,45 @@
@@ -232,7 +232,7 @@ index 7f11c1c..7e58c1a 100755
 +fwup -m -i "$FW" | grep -q '^meta-platform="*pf1007l"*$' || fail "wrong platform"
 +fwup -m -i "$FW" | grep -q '^meta-product="*picture_rail"*$' || fail "wrong product"
 +fwup -l -i "$FW" | grep -qx private.emmc || fail "no private eMMC task"
-+mkdir "$MNT"
++mkdir -p "$MNT"
 +echo "Writing the installer. Keep the rescue SD."
 +fwup -a --verify-writes -t private.emmc -d "$EMMC" -i "$FW" -q
  

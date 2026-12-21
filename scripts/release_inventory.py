@@ -56,6 +56,9 @@ def check_profiles(paths, target):
 
 def inspect(path, expected_target=None):
     with zipfile.ZipFile(path) as archive:
+        # lib/picture_rail/ota/releases.ex refuses a larger download.
+        if Path(path).stat().st_size > 256 * 1024 * 1024:
+            raise ValueError("oversized firmware")
         if archive.namelist() != ["meta.conf", "data/rootfs.img"]:
             raise ValueError("unexpected firmware members")
         if archive.getinfo("meta.conf").file_size > 65536:

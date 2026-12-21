@@ -71,6 +71,32 @@ defmodule PictureRail.FirmwareGuardTest do
     assert_stopped(pid)
   end
 
+  test "without a viewport, a failed validation is retried, past the deadline too" do
+    test = self()
+
+    validate =
+      polls(fn n ->
+        send(test, {:tried, n})
+        if n < 4, do: {:error, :busy}, else: :ok
+      end)
+
+    capture_log(fn ->
+      {:ok, pid} =
+        start_guard(
+          view?: false,
+          viewport: fn -> nil end,
+          validate: validate,
+          steady_ms: 20,
+          deadline_ms: 30
+        )
+
+      assert_receive {:tried, 4}, 1_000
+      assert_stopped(pid)
+    end)
+
+    refute_received :rebooted
+  end
+
   test "it validates once the same viewport has been up for steady_ms" do
     viewport = fresh_pid()
     started = now()
