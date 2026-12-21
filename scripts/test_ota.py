@@ -76,6 +76,36 @@ class Fixtures(unittest.TestCase):
                 inspect()
             path.unlink()
 
+    def test_developer_ssh_configuration(self):
+        tree = self.root / "tree"
+        image = self.root / "rootfs"
+        config = tree / "srv/erlang/releases/0.1.0/sys.config"
+        config.parent.mkdir(parents=True)
+
+        def check():
+            subprocess.run(["mksquashfs", tree, image, "-noappend", "-quiet", "-no-progress",
+                            "-processors", "1"], check=True)
+            listing = subprocess.check_output(["unsquashfs", "-ll", image], text=True)
+            release_inventory.check_config(image, release_inventory.check_entries(image, listing))
+
+        with self.assertRaises(ValueError):
+            check()
+        config.write_text("[{picture_rail,[{ssh,true},{ota,true}]}].\n")
+        check()
+        for developer in ('{ssh_authorized_keys,[<<"ssh-ed25519 AAAA me@laptop">>]}',
+                          "{ssh_firmware_upload,true}",
+                          '{nerves_ssh,[{authorized_keys,[]}]}',
+                          '<<"ssh-rsa AAAA">>'):
+            config.write_text("[{picture_rail,[{ssh,true}," + developer + "]}].\n")
+            with self.subTest(developer=developer), self.assertRaises(ValueError):
+                check()
+        config.write_text("[].\n")
+        other = tree / "srv/erlang/releases/0.0.9/sys.config"
+        other.parent.mkdir()
+        other.write_text("[].\n")
+        with self.assertRaises(ValueError):
+            check()
+
     def test_require_complete_matching_profiles(self):
         paths = {"squashfs-root/etc/rail/" + key + ".sha256" for key in hardware.PROFILES}
         for target in ("frame156", "pf1007l"):

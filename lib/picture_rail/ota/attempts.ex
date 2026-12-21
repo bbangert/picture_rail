@@ -23,6 +23,28 @@ defmodule PictureRail.OTA.Attempts do
     end
   end
 
+  @doc """
+  Record a trial of firmware its owner sent, whatever its version. Not
+  while another trial is still pending.
+  """
+  def force(release, uuid, slot, path \\ @path) do
+    case read(path) do
+      {:ok, %{"status" => "pending"}} ->
+        {:error, :quarantined}
+
+      {:ok, _state} ->
+        save(path, %{
+          "status" => "pending",
+          "uuid" => uuid,
+          "slot" => slot,
+          "version" => release.version
+        })
+
+      error ->
+        error
+    end
+  end
+
   def reconcile(device, path \\ @path) do
     case read(path) do
       {:ok, %{"status" => "pending"} = state} ->

@@ -36,7 +36,7 @@ defmodule PictureRail.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger, :runtime_tools],
+      extra_applications: [:logger, :runtime_tools, :ssh],
       mod: {PictureRail.Application, []}
     ]
   end
@@ -93,6 +93,9 @@ defmodule PictureRail.MixProject do
 
       # Dependencies for all targets except :host
       {:nerves_pack, "~> 0.7.2", targets: developer_targets()},
+      # The SSH server every build has (PictureRail.SSHAccess). nerves_pack
+      # brings it to developer builds anyway.
+      {:nerves_ssh, "~> 1.3", targets: @all_targets},
       {:nerves_time, "~> 0.4", targets: @all_targets},
       {:vintage_net, "~> 0.13", targets: @all_targets},
       {:vintage_net_direct, "~> 0.10", targets: @all_targets},

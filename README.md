@@ -90,7 +90,8 @@ reinstallation. Input verification always runs. OTA requires no export receipt.
    for RockUSB or PF rescue SD. First setup consumes a one-time marker,
    prepares shared storage, verifies the files and restarts. Check touch,
    Wi-Fi and local access before depending on the device. Developer SSH
-   keys are excluded. Production owner access is still unverified.
+   keys are excluded. The frame makes its own key: see
+   [SSH access](#ssh-access).
 
 ### Updates and recovery
 
@@ -112,10 +113,44 @@ for FRAME156 recovery or kernel/module changes. PF can update the kernel
 with its slot. Rebuild a rescue SD for PF recovery and use it to reinstall
 eMMC if needed. Bootloader changes require a separate local procedure.
 
+### SSH access
+
+Every build runs an SSH server. On its first start the frame makes its own
+key and keeps it on its storage, so it is the same after a restart or an
+update. For the first 15 minutes after the frame starts, anyone on the
+network can fetch the private key from the settings page's address. After
+that it isn't served again until the frame restarts.
+
+```sh
+curl -o picture_rail_ssh_key http://<frame>/ssh-key
+chmod 600 picture_rail_ssh_key
+ssh -i picture_rail_ssh_key root@<frame>
+```
+
+That is an IEx shell, with SFTP for files. The key is not paired or
+password protected: fetch it on a network you trust, and keep the file
+private. Each fetch is logged with the address it came from.
+
+To install a firmware file from your computer on a frame that was set up
+with a private installer (developer builds take `mix upload`):
+
+```sh
+scripts/push-firmware <frame> picture_rail.fw picture_rail_ssh_key
+```
+
+The frame checks the file as it checks an update (this frame's target and,
+on a FRAME156, its kernel baseline), writes it to the slot it isn't
+running and restarts into it. Firmware that doesn't come up is replaced by
+the old on the next restart. Unlike an update, any version may be sent,
+an older one included. The next automatic update still moves the frame to
+the newest release. The script waits for the frame to come back and
+validate the new firmware, and fails if the trial does. `mix upload` and `ssh -s fwup` work on developer
+builds only.
+
 ## Developer builds
 
-The following SSH and overlay instructions apply only to local developer
-images. Keep these images out of the release process.
+The following overlay and firmware upload instructions apply only to local
+developer images. Keep these images out of the release process.
 
 You need the host tools in `mise.toml` (the host's major OTP must match
 the target system's) and the Nerves bootstrap archive
@@ -139,8 +174,9 @@ release artifacts: by default `../nerves_system_rk3326_frame156`, or set
 
 ### SSH keys
 
-The firmware authorizes your `~/.ssh/id_*.pub` keys and any `*.pub` in
-this project's `.ssh/` directory (git-ignored). To make a key just for the
+A developer build authorizes your `~/.ssh/id_*.pub` keys and any `*.pub` in
+this project's `.ssh/` directory (git-ignored), as well as the frame's own
+key ([SSH access](#ssh-access)). To make a key just for the
 device:
 
 ```sh

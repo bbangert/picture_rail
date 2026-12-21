@@ -46,7 +46,9 @@ defmodule PictureRail.Web.RouterTest do
         Plug.Conn.put_req_header(conn, key, value)
       end)
 
-    opts = ctx |> Map.take([:pairing, :watcher, :uploads_dir, :registry]) |> Map.to_list()
+    opts =
+      ctx |> Map.take([:pairing, :watcher, :uploads_dir, :registry, :ssh_access]) |> Map.to_list()
+
     Router.call(conn, Router.init(opts))
   end
 
@@ -649,6 +651,61 @@ defmodule PictureRail.Web.RouterTest do
 
       refute request(ctx, :get, "/photos", nil, conn).resp_body =~
                "when its photo source is Uploads"
+    end
+  end
+
+  describe "GET /ssh-key" do
+    defp ssh_access(uptime_ms) do
+      name = :"ssh_access_#{System.unique_integer([:positive])}"
+      keypair = PictureRail.SSHAccess.generate()
+
+      start_supervised!(
+        {PictureRail.SSHAccess,
+         name: name, keypair: fn -> keypair end, uptime_ms: fn -> uptime_ms end},
+        id: name
+      )
+
+      {name, keypair}
+    end
+
+    test "is the private key, as a file, without pairing, soon after the frame starts", ctx do
+      {name, keypair} = ssh_access(60_000)
+      conn = request(Map.put(ctx, :ssh_access, name), :get, "/ssh-key")
+
+      assert conn.status == 200
+      assert conn.resp_body == keypair.private_key
+      assert ["text/plain" <> _] = Plug.Conn.get_resp_header(conn, "content-type")
+      assert ["no-store"] = Plug.Conn.get_resp_header(conn, "cache-control")
+
+      assert [~s(attachment; filename="picture_rail_ssh_key")] =
+               Plug.Conn.get_resp_header(conn, "content-disposition")
+    end
+
+    test "is gone 15 minutes after the frame starts", ctx do
+      {name, keypair} = ssh_access(15 * 60 * 1000)
+      conn = request(Map.put(ctx, :ssh_access, name), :get, "/ssh-key")
+
+      assert conn.status == 404
+      refute conn.resp_body =~ "PRIVATE KEY"
+      refute conn.resp_body =~ keypair.fingerprint
+      assert Plug.Conn.get_resp_header(conn, "content-disposition") == []
+      assert ["no-store"] = Plug.Conn.get_resp_header(conn, "cache-control")
+    end
+
+    test "is a 404 where no SSH server runs", ctx do
+      conn = request(Map.put(ctx, :ssh_access, :no_such_ssh_access), :get, "/ssh-key")
+      assert conn.status == 404
+    end
+
+    test "is refused for another site's name", ctx do
+      {name, _keypair} = ssh_access(0)
+
+      conn = conn(:get, "/ssh-key")
+      conn = %{conn | req_headers: [{"host", "rebind.example.com"} | conn.req_headers]}
+      conn = Router.call(conn, Router.init(pairing: ctx.pairing, ssh_access: name))
+
+      assert conn.status == 421
+      refute conn.resp_body =~ "PRIVATE KEY"
     end
   end
 end

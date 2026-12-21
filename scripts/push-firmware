@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Send a firmware file to a frame over SSH and install it there.
+#
+#   scripts/push-firmware FRAME FIRMWARE.fw [KEY]
+#
+# FRAME is the frame's address. KEY is its SSH private key, fetched from
+# http://FRAME/ssh-key in the 15 minutes after the frame starts (default:
+# ./picture_rail_ssh_key). For a frame installed from a private installer
+# or updated since: a developer build takes `mix upload` instead.
+#
+# The frame checks the file as it checks an update, writes it to the slot
+# it isn't running, and restarts into it. New firmware that doesn't come up
+# is replaced by the old on the next restart. Any version may be sent, older
+# ones too. The next automatic update still moves the frame to the newest
+# release.
+#
+# This waits for the frame to come back and validate the new firmware.
+set -euo pipefail
+
+FRAME=${1:?usage: $0 FRAME FIRMWARE.fw [KEY]}
+FIRMWARE=${2:?usage: $0 FRAME FIRMWARE.fw [KEY]}
+KEY=${3:-picture_rail_ssh_key}
+[ -f "$FIRMWARE" ] || { echo "No such firmware file: $FIRMWARE" >&2; exit 1; }
+[ -f "$KEY" ] || { echo "No such key file: $KEY (fetch http://$FRAME/ssh-key)" >&2; exit 1; }
+
+# Where the updater keeps a download: on the storage, as /tmp is too small.
+DIR=/root/rail/ota
+REMOTE=$DIR/owner.fw
+# A frame that stops answering ends the session in about 30 seconds.
+SSH_OPTIONS=(-i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10
+  -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
+# Up to five minutes for the restart and the trial.
+WAIT_TRIES=${PUSH_FIRMWARE_TRIES:-60}
+
+frame() { ssh "${SSH_OPTIONS[@]}" "root@$FRAME" "$1"; }
+# What the frame runs: its firmware's ID, and 1 once that firmware has been
+# validated (0 while it is still on trial). The frame's answer also carries
+# what the expression returned (`:ok`) and carriage returns: take the one
+# line asked for.
+running() {
+  local answer
+  answer=$(frame 'Nerves.Runtime.KV.reload(); IO.puts("uuid=" <> Nerves.Runtime.KV.get_active("nerves_fw_uuid") <> " validated=" <> to_string(Nerves.Runtime.KV.get("nerves_fw_validated")))' 2>/dev/null) || return 1
+  answer=$(printf '%s' "$answer" | tr -d '\r' | grep -m1 -o '^uuid=[0-9a-fA-F-]\{1,\} validated=[01]\{0,1\}$') || return 1
+  printf '%s\n' "$answer"
+}
+
+fwup -V -i "$FIRMWARE" >/dev/null 2>&1 || { echo "Not a firmware file: $FIRMWARE" >&2; exit 1; }
+VERSION=$(fwup -m -i "$FIRMWARE" --metadata-key meta-version)
+UUID=$(fwup -m -i "$FIRMWARE" --metadata-key meta-uuid)
+
+BEFORE=$(running) || { echo "Can't reach $FRAME over SSH with $KEY" >&2; exit 1; }
+BEFORE=${BEFORE% validated=*}
+if [ "$BEFORE" = "uuid=$UUID" ]; then
+  echo "$FRAME already runs this firmware ($VERSION, $UUID)"
+  exit 0
+fi
+
+echo "Sending $VERSION to $FRAME"
+frame "File.mkdir_p!(\"$DIR\")" >/dev/null
+if ! sftp -q -b - "${SSH_OPTIONS[@]}" "root@$FRAME" <<SFTP
+put "$FIRMWARE" "$REMOTE"
+SFTP
+then
+  # Part of a file would stay on the frame's storage.
+  frame "File.rm(\"$REMOTE\")" >/dev/null 2>&1 || true
+  echo "Couldn't send the file to $FRAME" >&2
+  exit 1
+fi
+
+# The frame restarts when it has installed the file, which ends the
+# session, so no answer says nothing either way: what it runs afterwards
+# does.
+RESULT=$(frame "IO.inspect(PictureRail.OTA.install_file(\"$REMOTE\"))" 2>/dev/null || true)
+case "$RESULT" in
+  *error*) echo "The frame refused it: $RESULT" >&2; exit 1 ;;
+esac
+
+# The new firmware is on trial until the frame has shown pictures steadily
+# for a while. One that fails its trial is restarted out of, back into the
+# earlier firmware.
+echo "Waiting for $FRAME to restart and validate the new firmware"
+TRIAL=
+for _ in $(seq "$WAIT_TRIES"); do
+  sleep 5
+  NOW=$(running) || continue
+  case "$NOW" in
+    "uuid=$UUID validated=1")
+      echo "Installed: $FRAME runs $VERSION ($UUID), validated"
+      exit 0 ;;
+    "uuid=$UUID validated="*)
+      [ -n "$TRIAL" ] || echo "$FRAME is trying $VERSION"
+      TRIAL=yes ;;
+    "$BEFORE validated="*)
+      if [ -n "$TRIAL" ]; then
+        echo "Not installed: $VERSION failed its trial and $FRAME went back to its earlier firmware" >&2
+        exit 1
+      fi ;;
+    *)
+      echo "$FRAME runs other firmware than was sent (${NOW#uuid=})" >&2
+      exit 1 ;;
+  esac
+done
+if [ -n "$TRIAL" ]; then
+  echo "Not confirmed: $FRAME is running $VERSION but hasn't validated it" >&2
+else
+  echo "Not installed: $FRAME still runs its earlier firmware, or didn't come back" >&2
+fi
+exit 1
