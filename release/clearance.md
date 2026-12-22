@@ -16,7 +16,7 @@ This is an engineering record, not legal advice.
 
 The owner also decided that the first release is version 0.1.1, and that no
 draft or stable release is made until hardware qualification is complete.
-After the trials below the owner approved publishing 0.1.1 for FRAME156.
+After the RK809 trials below the owner approved publishing 0.1.1 for FRAME156.
 
 ### Vendor files already public
 
@@ -51,16 +51,18 @@ private installer and tried. Each result was read from the frame.
 | Power removed during a hung trial boot | The frame came back on its earlier firmware and recorded the trial as failed. |
 | Forced bad trial, no cable | The frame went back to its earlier firmware by itself and recorded the trial as failed. |
 
-Not tried: a first-setup boot with no USB host, power loss while a slot is
-being written, a boot with no network, a skipped release, the RK805 power
-chip with this firmware, and PF1007L. An update taken from a GitHub release
-cannot be tried before the first release exists. It is the first check
-after 0.1.1 is published.
+After 0.1.1 was published, the same day:
 
-One release file serves both FRAME156 power chips, so an RK805 frame on
-this baseline would take 0.1.1 too. No RK805 frame is on the baseline yet.
-The owner's two are installed privately after the release, and the first
-one is the RK805 trial.
+| Trial | Result |
+| --- | --- |
+| Update from the GitHub release, RK809 | The frame was restarted on 0.1.0. It took 0.1.1 by itself, validated it and recorded the trial as accepted. |
+| Cold install over USB, RK805, two frames | Both were identified as RK805 before the erase, installed and joined Wi-Fi by touch. |
+| Update from the GitHub release, RK805, two frames | Each took 0.1.1 by itself within minutes of joining Wi-Fi, validated it and recorded the trial as accepted. Saved settings were restored afterwards. |
+| Boot with no USB host, RK805, one frame | The frame restarted when its USB cable was pulled, which the owner has seen on this board before. It came back on 0.1.1 with no cable. |
+
+Not tried: a first-setup boot with no USB host, power loss while a slot is
+being written, a boot with no network, a skipped release, a forced bad
+trial on RK805, and PF1007L.
 
 ## Closed
 
