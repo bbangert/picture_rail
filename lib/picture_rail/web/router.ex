@@ -60,7 +60,7 @@ defmodule PictureRail.Web.Router do
   # room for a large screen and the form around it.
   @upload_bytes 10_000_000
   @upload Plug.Parsers.init(
-            parsers: [:urlencoded, {:multipart, length: @upload_bytes}],
+            parsers: [:urlencoded, {:multipart, length: 100_000, file_length: @upload_bytes}],
             length: 100_000
           )
   # The screen's longest edge when the hardware doesn't say (a laptop).
