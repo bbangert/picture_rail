@@ -36,9 +36,5 @@
       "url": "https://ftp.gnu.org/gnu/gcc/gcc-15.3.0/gcc-15.3.0.tar.xz"
     }
   },
-  "holds": {
-    "pf1007l": [
-      "The PF1007L build has never run on hardware, so the owner has not signed off release/clearance.md for it. Remove this entry when it is qualified."
-    ]
-  }
+  "holds": {}
 }
