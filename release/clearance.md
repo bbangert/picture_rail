@@ -1,8 +1,8 @@
 # Distribution clearance
 
-FRAME156 is cleared for public distribution from version 0.1.1, by the
-owner's approval of 2026-12-21. PF1007L is not: it has never run on
-hardware, and `scripts/source-pins.json` holds it. The engineering review of
+FRAME156 is cleared for public distribution from version 0.1.1 and PF1007L
+from version 0.1.2, by the owner's approvals of 2026-12-21 and 2026-12-22.
+`scripts/source-pins.json` holds nothing. The engineering review of
 2026-12-21 is below.
 
 This is an engineering record, not legal advice.
@@ -61,20 +61,36 @@ After 0.1.1 was published, the same day:
 | Boot with no USB host, RK805, one frame | The frame restarted when its USB cable was pulled, which the owner has seen on this board before. It came back on 0.1.1 with no cable. |
 
 Not tried: a first-setup boot with no USB host, power loss while a slot is
-being written, a boot with no network, a skipped release, a forced bad
-trial on RK805, and PF1007L.
+being written, a boot with no network, a skipped release, and a forced bad
+trial on RK805.
+
+## PF1007L qualification, 2026-12-22
+
+One PF1007L with the 15×10 touch panel was tried: first from a rescue
+microSD card, then installed on its internal storage. Each result was read
+from the frame.
+
+| Trial | Result |
+| --- | --- |
+| First setup from the rescue card | Completed, and the panel was detected as 15×10. The first build had no Wi-Fi: the release profile's radio check also required chip revision U02, and this radio reports revision 7. The check no longer tests the revision, and logs what it saw. With the corrected build Wi-Fi came up. |
+| Update pushed over SSH, on the card | Restarted into the other slot, validated and was recorded as accepted. The uploaded file was gone afterwards. |
+| Forced bad trial, on the card | The frame went back to its earlier firmware by itself and recorded the trial as failed. |
+| Install on internal storage | `pf1007l-emmc-install` checked the storage's CID, wrote and verified. The frame then started with no card, on Wi-Fi. The saved settings were restored and the photo source came back online. |
+| Boot with no USB host | Every restart above ran with no USB cable. |
+
+Not tried on PF1007L: power loss during an update, a boot with no network,
+a skipped release, the 13×10 panel, and a radio other than the one above.
+An update taken from a GitHub release cannot be tried before 0.1.2, the
+first release with a PF1007L file. It is the first check after 0.1.2 is
+published. A frame takes a release only if it is newer than the last
+version it tried, so this frame, which tried 0.1.1 builds, starts at 0.1.2.
 
 ## Closed
 
 | # | What | How it closed |
 | --- | --- | --- |
 | 3 | No release build existed from the merged code. The bundles checked here came from the cached builds of 2026-12-20 and were review copies. | 0.1.1 is built by `scripts/ota-build` from the tagged commit against the reviewed baseline, and its source bundle is made from that build. `SOURCES.txt` in the bundle names the commit and the file's SHA-256. |
-
-## Open
-
-| # | What | Who | How it closes |
-| --- | --- | --- | --- |
-| 4 | PF1007L has not been installed or updated on hardware with this firmware. | Owner | Qualify it, then remove the `pf1007l` entry from `holds` in `scripts/source-pins.json` and update the test of the real holds in `scripts/test_sources.py`. |
+| 4 | PF1007L had not been installed or updated on hardware with this firmware. | Qualified on one frame on 2026-12-22, as above. The owner approved lifting the hold and releasing 0.1.2 for both targets. |
 
 ## Reviewed
 

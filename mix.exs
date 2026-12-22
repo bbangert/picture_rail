@@ -2,7 +2,7 @@ defmodule PictureRail.MixProject do
   use Mix.Project
 
   @app :picture_rail
-  @version "0.1.1"
+  @version "0.1.2"
   # Devices this app has a Nerves system and a PictureRail.Hardware module
   # for. To support another touch display, add its system below and its
   # hardware module in lib/picture_rail/hardware/ (see README).

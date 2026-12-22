@@ -49,7 +49,7 @@ with a touchscreen and a GPU (or enough CPU for raster rendering):
 
 ## Private installation and automatic updates
 
-**FRAME156 updates come from stable GitHub releases. PF1007L is on hold.**
+**Updates come from stable GitHub releases.**
 Fresh installations only. Existing developer images need a private
 reinstall. Before enabling a stable release for a device, require candidate
 results on it, license and source clearance, demonstrated recovery and
