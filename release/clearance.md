@@ -78,12 +78,17 @@ from the frame.
 | Install on internal storage | `pf1007l-emmc-install` checked the storage's CID, wrote and verified. The frame then started with no card, on Wi-Fi. The saved settings were restored and the photo source came back online. |
 | Boot with no USB host | Every restart above ran with no USB cable. |
 
+After 0.1.2 was published, the same day, on both targets:
+
+| Trial | Result |
+| --- | --- |
+| Update from the GitHub release, PF1007L | The frame was told to check at once, not left to its daily timer. It took 0.1.2, restarted into the other slot, validated it and recorded the trial as accepted. Its settings file was unchanged and it was back on Wi-Fi. |
+| Update from the GitHub release, FRAME156 RK809 | The same, from 0.1.1 to 0.1.2. |
+
+The two RK805 frames were off the network and were not checked.
+
 Not tried on PF1007L: power loss during an update, a boot with no network,
 a skipped release, the 13×10 panel, and a radio other than the one above.
-An update taken from a GitHub release cannot be tried before 0.1.2, the
-first release with a PF1007L file. It is the first check after 0.1.2 is
-published. A frame takes a release only if it is newer than the last
-version it tried, so this frame, which tried 0.1.1 builds, starts at 0.1.2.
 
 ## Closed
 
