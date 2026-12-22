@@ -75,6 +75,8 @@ defmodule PictureRail.BrightnessTest do
       await(dir, "204")
 
       Agent.update(ctx.settings, fn _ -> @manual end)
+      # let a tick that read the old settings finish before the clock moves
+      :sys.get_state(pid)
       Agent.update(clock, fn _ -> ~U[2026-12-19 23:00:00Z] end)
       Process.sleep(20)
       assert Process.alive?(pid)
