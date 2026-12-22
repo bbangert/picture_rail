@@ -84,7 +84,7 @@ defmodule PictureRail.MixProject do
       {:argus_beam, "~> 0.20", only: [:dev, :test], runtime: false},
 
       # The settings web page (paired from the frame's Setup page)
-      {:plug, "~> 1.18"},
+      {:plug, "~> 1.21"},
       # Held below the newest release until it is two weeks old; 1.14.1
       # clears every advisory `mix hex.audit` reports against 1.12.x.
       {:bandit, "~> 1.14.1"},
