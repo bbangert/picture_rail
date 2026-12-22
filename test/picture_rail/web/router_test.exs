@@ -625,6 +625,35 @@ defmodule PictureRail.Web.RouterTest do
       assert Uploads.list(ctx.uploads_dir) == []
     end
 
+    # The body as a browser sends it, so Plug's own limits are the ones tried.
+    defp send_raw(ctx, from, parts) do
+      page = request(ctx, :get, "/photos", nil, from)
+
+      body =
+        for {head, bytes} <- [{~s(name="_csrf_token"), csrf(page)} | parts], into: "" do
+          "--edge\r\ncontent-disposition: form-data; #{head}\r\n\r\n#{bytes}\r\n"
+        end
+
+      type = [{"content-type", "multipart/form-data; boundary=edge"}]
+      request(ctx, :post, "/photos", body <> "--edge--\r\n", page, type)
+    end
+
+    test "the body's size is limited: ten megabytes of file, little else", ctx do
+      conn = paired(ctx)
+      file = ~s(name="photo"; filename="photo.jpg"\r\ncontent-type: image/jpeg)
+
+      assert send_raw(ctx, conn, [{file, jpeg(640, 480)}]).status == 201
+
+      for parts <- [
+            [{file, :binary.copy("x", 10_100_000)}],
+            [{~s(name="photo"), :binary.copy("x", 150_000)}]
+          ] do
+        assert_raise Plug.Parsers.RequestTooLargeError, fn -> send_raw(ctx, conn, parts) end
+      end
+
+      assert [_photo] = Uploads.list(ctx.uploads_dir)
+    end
+
     test "a form posted without the script gets pages back", ctx do
       conn = paired(ctx)
 
