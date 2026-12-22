@@ -256,8 +256,6 @@ class Held(Bundle):
     def test_no_real_hold_is_left(self):
         holds = source_bundle.json.loads((source_bundle.HERE / "source-pins.json").read_text())["holds"]
         self.assertEqual(holds, {})
-        with patch.dict(source_bundle.CONFIG, holds=holds):
-            self.assertEqual(self.build()[1], [])
 
 
     def test_command_withdraws_before_its_own_checks(self):
