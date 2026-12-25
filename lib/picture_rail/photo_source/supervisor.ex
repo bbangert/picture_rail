@@ -39,8 +39,9 @@ defmodule PictureRail.PhotoSource.Supervisor do
     ]
 
     # The manager's idea of what's running is only right as long as the
-    # registry and the sources are the ones it started with.
-    Supervisor.init(children, strategy: :rest_for_one)
+    # registry and the sources are the ones it started with, and theirs
+    # as long as it is the manager that started them: they go together.
+    Supervisor.init(children, strategy: :one_for_all)
   end
 
   defp manager(name), do: Module.concat(name, Manager)

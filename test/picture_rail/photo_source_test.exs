@@ -283,8 +283,8 @@ defmodule PictureRail.PhotoSourceTest do
 
     manager_pid = Process.whereis(manager)
     Process.exit(manager_pid, :kill)
-    # the supervisor has started a new one, which no longer knows the old
-    # source's process: it's replaced, not run twice
+    # the sources go with their manager (it no longer knows their
+    # processes), and the new one starts them again: none runs twice
     assert_receive {:DOWN, ^ref, :process, ^pid, _}
 
     assert {_, new_pid, _, _} =

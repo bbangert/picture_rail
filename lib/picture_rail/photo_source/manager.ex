@@ -49,15 +49,8 @@ defmodule PictureRail.PhotoSource.Manager do
   end
 
   @impl GenServer
-  def handle_continue(:start, state) do
-    # Restarted alone (`:rest_for_one`, last): the sources it started are
-    # still running, and it no longer knows which is which.
-    for {_id, pid, _type, _modules} when is_pid(pid) <-
-          DynamicSupervisor.which_children(state.sources),
-        do: DynamicSupervisor.terminate_child(state.sources, pid)
-
-    {:noreply, state |> subscribe_settings() |> apply_settings()}
-  end
+  def handle_continue(:start, state),
+    do: {:noreply, state |> subscribe_settings() |> apply_settings()}
 
   @impl GenServer
   def handle_call(:refresh, _from, state), do: {:reply, :ok, apply_settings(state)}
