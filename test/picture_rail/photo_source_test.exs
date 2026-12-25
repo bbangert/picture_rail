@@ -249,6 +249,28 @@ defmodule PictureRail.PhotoSourceTest do
     assert List.last(PhotoSource.by_weight([{:c, 0}, {:a, 1}, {:b, 9}])) == :c
   end
 
+  test "a source that stopped by itself is started again, and can still be turned off", ctx do
+    %{set: set, registry: registry, manager: manager} = ctx
+    set.(sources([{FakeSource, "p1"}]))
+    [{pid, FakeSource}] = PhotoSource.running(registry)
+
+    ref = Process.monitor(pid)
+    Process.exit(pid, :kill)
+    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
+    # the manager has seen it too
+    :sys.get_state(manager)
+    assert PhotoSource.running(registry) == []
+
+    # at the next look at the settings, or a second later by itself
+    set.(sources([{FakeSource, "p1"}]))
+    assert [{again, FakeSource}] = PhotoSource.running(registry)
+    assert again != pid
+
+    set.(sources([{FakeSource, "p1", false}]))
+    assert PhotoSource.running(registry) == []
+    refute Process.alive?(again)
+  end
+
   test "a restarted manager starts the sources again", %{
     set: set,
     registry: registry,

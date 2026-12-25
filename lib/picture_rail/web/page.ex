@@ -149,7 +149,7 @@ defmodule PictureRail.Web.Page do
         name = "#{name(i.id)}[#{index}]"
 
         ~s{<div class="album"><label class="toggle"><input type="checkbox" name="#{name}[enabled]" value="true"#{checked}> <span>#{h(album["name"])}<small>#{h(link_text(album["link"]))}</small></span></label>} <>
-          ~s{<input type="hidden" name="#{name}[name]" value="#{h(album["name"])}"><input type="hidden" name="#{name}[link]" value="#{h(album["link"])}">} <>
+          ~s{<input type="hidden" name="#{name}[link]" value="#{h(album["link"])}">} <>
           ~s{<a class="pill small" href="#{page}&amp;index=#{index}" aria-label="Edit #{h(album["name"])}">Edit</a></div>#{error}}
       end
 

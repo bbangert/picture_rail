@@ -212,7 +212,8 @@ defmodule PictureRail.Settings.Watcher do
   defp merge_into(acc, {"photo_source", nil}), do: {:ok, Map.delete(acc, "photo_sources")}
 
   defp merge_into(acc, {"photo_source", %{"type" => type} = values}) when is_binary(type) do
-    sources = Map.get(acc, "photo_sources", %{})
+    # `null` in a file edited by hand is none
+    sources = with nil <- acc["photo_sources"], do: %{}
     values = Map.delete(values, "type")
 
     with {:ok, section} <- merge_section({"photo_source", type}, sources[type], values),

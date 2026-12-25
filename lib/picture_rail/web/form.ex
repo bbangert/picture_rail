@@ -10,10 +10,13 @@ defmodule PictureRail.Web.Form do
   checkbox (which posts nothing) reads as off, while an album list that
   couldn't be loaded, and so wasn't drawn, leaves the saved albums alone.
 
-  A list of albums posts each one's switch, with its name and link along
-  (`f[<file section>][<key>][<index>][name]`, `[link]`, `[enabled]`). An
-  album is added, changed and removed on a page of its own, which saves
-  just that (`put_album/4`, `delete_album/3`).
+  A list of albums posts each one's switch, with its link along to tell
+  which album it is (`f[<file section>][<key>][<index>][link]`,
+  `[enabled]`): only the switches of the saved albums are taken from the
+  form, so a page drawn before an album was added, changed or removed
+  elsewhere leaves that as it is. An album is added, changed and removed
+  on a page of its own, which saves just that (`put_album/4`,
+  `delete_album/3`).
 
   A secret is never put back into a page: its input is always empty, and
   left empty it keeps the saved one.
@@ -58,9 +61,27 @@ defmodule PictureRail.Web.Form do
     for {name, %Field{} = f} <- Setup.fields(section, base),
         MapSet.member?(shown, shown_id({name, f.key})),
         reduce: base do
-      draft -> Map.put(draft, {name, f.key}, value(f, map_param(form, name)[f.key]))
+      draft ->
+        id = {name, f.key}
+        raw = map_param(form, name)[f.key]
+        value = if f.type == :albums, do: switched(base[id] || [], raw), else: value(f, raw)
+        Map.put(draft, id, value)
     end
   end
+
+  # The saved albums, each turned on or off as the form has the album of
+  # its link (one the form doesn't have stays as it is).
+  defp switched(albums, %{} = raw) do
+    posted =
+      for {_index, %{"link" => link} = album} <- raw, is_binary(link), into: %{} do
+        {String.trim(link), album["enabled"] == "true"}
+      end
+
+    for album <- albums,
+        do: Map.put(album, "enabled", Map.get(posted, album["link"], album["enabled"]))
+  end
+
+  defp switched(albums, _raw), do: albums
 
   @doc """
   The id of the `:albums` field of the photo source a draft is about, with
@@ -145,19 +166,6 @@ defmodule PictureRail.Web.Form do
     do: Enum.filter(raw, &is_binary/1)
 
   defp value(%Field{type: {:choices, _}}, _raw), do: []
-
-  # by index, as `f[...][albums][0][name]` posts them
-  defp value(%Field{type: :albums}, %{} = raw) do
-    albums =
-      for {index, %{} = album} <- raw, {n, ""} <- [Integer.parse(index)], do: {n, album}
-
-    albums
-    |> Enum.sort_by(&elem(&1, 0))
-    |> Enum.map(fn {_n, album} -> Map.put(album, "enabled", album["enabled"] == "true") end)
-    |> Field.albums()
-  end
-
-  defp value(%Field{type: :albums}, _raw), do: []
 
   defp value(%Field{type: :secret}, raw) do
     case trim(raw) do

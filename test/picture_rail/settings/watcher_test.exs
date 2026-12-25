@@ -234,6 +234,17 @@ defmodule PictureRail.Settings.WatcherTest do
       refute Map.has_key?(json, "photo_source")
     end
 
+    test "a null photo_sources in the file is none", %{tmp_dir: dir} do
+      path = Path.join(dir, "picture_rail.json")
+      write(path, %{"photo_sources" => nil})
+      watcher = start(path)
+      assert_receive {:notified, %{photo_sources: none}, _status} when none == %{}
+
+      assert :ok = Watcher.update(%{"photo_source" => %{"type" => "uploads"}}, watcher)
+      assert saved(path)["photo_sources"] == %{"uploads" => %{}}
+      assert %{"uploads" => _} = Watcher.current(watcher).photo_sources
+    end
+
     test "a nil section is removed, a nil key goes back to its default", %{tmp_dir: dir} do
       path = Path.join(dir, "picture_rail.json")
 

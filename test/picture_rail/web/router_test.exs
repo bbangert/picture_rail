@@ -379,7 +379,6 @@ defmodule PictureRail.Web.RouterTest do
       assert body =~
                ~s{name="f[photo_source][albums][0][enabled]" value="true" checked> <span>Album 1<small>}
 
-      assert body =~ ~s{name="f[photo_source][albums][1][name]" value="Album 2"}
       assert body =~ ~s{name="f[photo_source][albums][1][link]" value="#{@album}two"}
 
       assert body =~
@@ -389,9 +388,9 @@ defmodule PictureRail.Web.RouterTest do
       # Enter saves
       assert [_, "save"] = Regex.run(~r/name="action" value="([^"]+)"/, body)
 
-      album = fn n, link, on ->
-        Map.merge(%{"name" => "Album #{n}", "link" => @album <> link}, on)
-      end
+      # an album added elsewhere since this page was drawn
+      added = request(ctx, :get, "/settings/photo_source/album?type=icloud", nil, ctx.conn)
+      post_album(ctx, added, %{"name" => "Summer", "link" => @album <> "three"})
 
       form = %{
         "_csrf_token" => csrf(ctx.page),
@@ -401,10 +400,13 @@ defmodule PictureRail.Web.RouterTest do
         "f" => %{
           "photo_source" => %{
             "enabled" => "true",
-            # an unticked box posts nothing
             "albums" => %{
-              "0" => album.(1, "one", %{}),
-              "1" => album.(2, "two", %{"enabled" => "true"})
+              # an unticked box posts nothing
+              "0" => %{"link" => @album <> "one"},
+              "1" => %{"link" => @album <> "two", "enabled" => "true"},
+              # one that isn't saved, and nonsense
+              "2" => %{"link" => @album <> "gone", "name" => "Gone", "enabled" => "true"},
+              "x" => "y"
             }
           }
         }
@@ -418,7 +420,9 @@ defmodule PictureRail.Web.RouterTest do
                  "enabled" => true,
                  "albums" => [
                    %{"name" => "Album 1", "link" => @album <> "one", "enabled" => false},
-                   %{"name" => "Album 2", "link" => @album <> "two", "enabled" => true}
+                   %{"name" => "Album 2", "link" => @album <> "two", "enabled" => true},
+                   # as it was added: the page that didn't have it leaves it
+                   %{"name" => "Summer", "link" => @album <> "three", "enabled" => true}
                  ]
                }
              }
