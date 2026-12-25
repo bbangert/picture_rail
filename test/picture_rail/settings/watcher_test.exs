@@ -234,6 +234,31 @@ defmodule PictureRail.Settings.WatcherTest do
       refute Map.has_key?(json, "photo_source")
     end
 
+    test "a function works the change out from what's saved when it's made", %{tmp_dir: dir} do
+      path = Path.join(dir, "picture_rail.json")
+      watcher = start(path, poll_ms: 60_000)
+      assert :ok = Watcher.update(%{"slideshow" => %{"interval_ms" => 8_000}}, watcher)
+      # edited since the watcher last looked
+      write(path, %{"slideshow" => %{"interval_ms" => 9_000}})
+      File.touch!(path, System.os_time(:second) + 5)
+
+      longer = fn settings ->
+        {:ok, %{"slideshow" => %{"interval_ms" => settings.slideshow.interval_ms + 1_000}}}
+      end
+
+      assert :ok = Watcher.update(longer, watcher)
+      assert saved(path)["slideshow"]["interval_ms"] == 10_000
+
+      assert Watcher.update(fn _settings -> {:error, :stale} end, watcher) == {:error, :stale}
+      assert saved(path)["slideshow"]["interval_ms"] == 10_000
+
+      assert {:error, [_ | _]} =
+               Watcher.update(
+                 fn _ -> {:ok, %{"slideshow" => %{"interval_ms" => "x"}}} end,
+                 watcher
+               )
+    end
+
     test "a null photo_sources in the file is none", %{tmp_dir: dir} do
       path = Path.join(dir, "picture_rail.json")
       write(path, %{"photo_sources" => nil})

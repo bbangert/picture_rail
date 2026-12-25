@@ -126,19 +126,9 @@ defmodule PictureRail.Web.Router do
   post "/settings/photo_source/album" do
     params = conn.body_params
 
-    with_album(conn, params, fn %{draft: draft, id: id, index: index} = page ->
-      cond do
-        # another device changed the albums since the page was drawn
-        index != :new and page.album["link"] != params["was"] ->
-          message = "The albums changed meanwhile. Go back and try again."
-          html(conn, 409, Page.message("Try again", message))
-
-        params["action"] == "remove" and index != :new ->
-          save_album(conn, page, Form.delete_album(draft, id, index), :removed)
-
-        true ->
-          save_album(conn, page, Form.put_album(draft, id, index, params), :put)
-      end
+    with_album(conn, params, fn page ->
+      done = if params["action"] == "remove" and page.index != :new, do: :removed, else: :put
+      save_album(conn, page, params, done)
     end)
   end
 
@@ -369,39 +359,80 @@ defmodule PictureRail.Web.Router do
 
   # -- An album's own page --
 
-  # `fun` on what the request is about: the saved `draft` of the source it
-  # names, the `id` and `field` of that source's albums, and the album it
-  # means, as saved, by its `index` (`:new` and an empty one, for none).
+  # `fun` on what the request is about (`album_page/2`), from the settings
+  # as they are saved.
   defp with_album(conn, params, fun) do
     if paired?(conn) do
-      settings = Watcher.current(server(conn, :watcher))
-      type = params["type"]
-
-      with true <- is_binary(type) and type in PhotoSource.types(),
-           draft = Setup.draft(:photo_source, Settings.public(settings), type),
-           {id, field} <- Form.albums_field(draft),
-           {:ok, index, album} <- Form.album(draft, id, params["index"]) do
-        fun.(%{draft: draft, id: id, field: field, index: index, album: album})
-      else
-        _ -> html(conn, 404, Page.message("Not found", "There's no such album."))
+      case album_page(Watcher.current(server(conn, :watcher)), params) do
+        {:ok, page} -> fun.(page)
+        :error -> html(conn, 404, Page.message("Not found", "There's no such album."))
       end
     else
       redirect(conn, "/")
     end
   end
 
-  # Saves the source with its albums as `edited` has them: with the page's
-  # album `:put` among them, or `:removed`.
-  defp save_album(conn, %{draft: draft} = page, edited, done) do
-    type = URI.encode_www_form(draft[Setup.type_id()])
+  # What a request for an album's page is about: the saved `draft` of the
+  # source it names, the `id` and `field` of that source's albums, and the
+  # album it means, as saved, by its `index` (`:new` and an empty one, for
+  # none).
+  defp album_page(settings, params) do
+    type = params["type"]
 
-    case Watcher.update(Setup.values(:photo_source, edited, draft), server(conn, :watcher)) do
+    with true <- is_binary(type) and type in PhotoSource.types(),
+         draft = Setup.draft(:photo_source, Settings.public(settings), type),
+         {id, field} <- Form.albums_field(draft),
+         {:ok, index, album} <- Form.album(draft, id, params["index"]) do
+      {:ok, %{draft: draft, id: id, field: field, index: index, album: album}}
+    else
+      _ -> :error
+    end
+  end
+
+  # The albums of the page's source with its album put among them from the
+  # form (`:put`), or `:removed`: `{:ok, draft}`, or `:stale` when the
+  # album at that place is another one by now.
+  defp edit_album(%{draft: draft, id: id, index: index} = page, params, done) do
+    cond do
+      index != :new and page.album["link"] != params["was"] -> :stale
+      done == :removed -> {:ok, Form.delete_album(draft, id, index)}
+      true -> {:ok, Form.put_album(draft, id, index, params)}
+    end
+  end
+
+  # Saves the change to the page's album. It's worked out from the settings
+  # as they are when they're written, so that of two changes made at once
+  # neither undoes the other.
+  defp save_album(conn, page, params, done) do
+    type = URI.encode_www_form(page.draft[Setup.type_id()])
+
+    change = fn settings ->
+      with {:ok, now} <- album_page(settings, params),
+           {:ok, edited} <- edit_album(now, params, done) do
+        {:ok, Setup.values(:photo_source, edited, now.draft)}
+      else
+        _ -> {:error, :stale}
+      end
+    end
+
+    case Watcher.update(change, server(conn, :watcher)) do
       :ok ->
         redirect(conn, "/settings/photo_source?type=#{type}&saved=1")
 
+      {:error, :stale} ->
+        message = "The albums changed meanwhile. Go back and try again."
+        html(conn, 409, Page.message("Try again", message))
+
       {:error, messages} ->
-        errors = Setup.field_errors(:photo_source, edited, messages)
-        album_refused(conn, page, edited, done, errors)
+        # what was refused, to show it again
+        case edit_album(page, params, done) do
+          {:ok, edited} ->
+            errors = Setup.field_errors(:photo_source, edited, messages)
+            album_refused(conn, page, edited, done, errors)
+
+          :stale ->
+            html(conn, 409, Page.message("Try again", "The albums changed meanwhile."))
+        end
     end
   end
 

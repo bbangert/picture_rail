@@ -231,8 +231,8 @@ defmodule PictureRail.Web.Page do
     .pills { display: flex; flex-direction: column; gap: 12px; }
     .pills .pill { background: var(--sky); text-align: left; }
     .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
-    .tab { padding: 10px 18px; border-radius: 999px; color: #000; background: #556; text-decoration: none; text-transform: uppercase; letter-spacing: 1px; }
-    .tab.current { background: var(--sky); } .tab span { font-size: 13px; opacity: .75; }
+    .tab { padding: 10px 18px; border-radius: 999px; color: #fff; background: #445; text-decoration: none; text-transform: uppercase; letter-spacing: 1px; }
+    .tab.current { color: #000; background: var(--sky); } .tab span { font-size: 13px; }
     .message { padding: 12px 16px; border-radius: 12px; background: #1a1a24; }
     .message:empty { margin: 0; padding: 0; }
     .message.ok { color: var(--sky); } .message.error { color: var(--red); }

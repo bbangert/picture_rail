@@ -78,10 +78,24 @@ defmodule PictureRail.Settings.Watcher do
   they're returned. Otherwise the file is replaced atomically, private
   from the first byte (`PictureRail.PrivateFile`), and loaded. A file that
   isn't valid JSON is never overwritten.
+
+  Instead of the sections, a function works them out from the settings as
+  they are when the change is made (`{:ok, sections}`), or refuses
+  (`{:error, reason}`, which is returned): for a change that depends on
+  what is saved, like one item of a list. It runs in this process, so it
+  must be quick and must not call it.
   """
-  @spec update(%{String.t() => map() | nil}, GenServer.server()) :: :ok | {:error, [String.t()]}
-  def update(sections, server \\ __MODULE__) when is_map(sections),
+  @spec update(
+          %{String.t() => map() | nil} | (Settings.t() -> {:ok, map()} | {:error, term()}),
+          GenServer.server()
+        ) :: :ok | {:error, [String.t()] | term()}
+  def update(sections, server \\ __MODULE__)
+
+  def update(sections, server) when is_map(sections),
     do: GenServer.call(server, {:update, %Secret{value: sections}})
+
+  def update(fun, server) when is_function(fun, 1),
+    do: GenServer.call(server, {:update, fun})
 
   @impl GenServer
   def init(opts) do
@@ -118,6 +132,19 @@ defmodule PictureRail.Settings.Watcher do
       end
 
     {:reply, reply, state}
+  end
+
+  def handle_call({:update, fun}, from, state) when is_function(fun, 1) do
+    # as the file is now, not as it was at the last look
+    state = if mtime(state.path) != state.mtime, do: load(state), else: state
+
+    case fun.(state.settings) do
+      {:ok, sections} when is_map(sections) ->
+        handle_call({:update, %Secret{value: sections}}, from, state)
+
+      {:error, _reason} = refused ->
+        {:reply, refused, state}
+    end
   end
 
   def handle_call({:update, %Secret{value: sections}}, _from, state) do

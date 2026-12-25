@@ -114,6 +114,14 @@ defmodule PictureRail.PhotoSourceTest do
     %Settings{photo_sources: sources}
   end
 
+  defp poll(fun, tries \\ 100) do
+    cond do
+      fun.() -> true
+      tries == 0 -> false
+      true -> Process.sleep(10) && poll(fun, tries - 1)
+    end
+  end
+
   defp modules(registry), do: for({_pid, module} <- PhotoSource.running(registry), do: module)
 
   setup do
@@ -257,14 +265,14 @@ defmodule PictureRail.PhotoSourceTest do
     ref = Process.monitor(pid)
     Process.exit(pid, :kill)
     assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
-    # the manager has seen it too
-    :sys.get_state(manager)
-    assert PhotoSource.running(registry) == []
 
-    # at the next look at the settings, or a second later by itself
-    set.(sources([{FakeSource, "p1"}]))
-    assert [{again, FakeSource}] = PhotoSource.running(registry)
-    assert again != pid
+    # its supervisor starts it again, as another process
+    assert poll(fn ->
+             match?([{other, FakeSource}] when other != pid, PhotoSource.running(registry))
+           end)
+
+    [{again, FakeSource}] = PhotoSource.running(registry)
+    assert :sys.get_state(manager).running == %{FakeSource => 1.0}
 
     set.(sources([{FakeSource, "p1", false}]))
     assert PhotoSource.running(registry) == []

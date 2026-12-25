@@ -237,6 +237,28 @@ defmodule PictureRail.Immich.Cache do
     {:ok, state, {:continue, :start}}
   end
 
+  @doc """
+  Delete the photos a cache that has stopped left in `dir`, but for those
+  it had handed out last (they may still be on screen; the next cache to
+  start there removes them).
+  """
+  @spec discard(Path.t()) :: :ok
+  def discard(dir) do
+    kept =
+      with {:ok, json} <- File.read(Path.join(dir, "manifest.json")),
+           {:ok, %{"kept" => kept}} when is_list(kept) <- Jason.decode(json) do
+        for %{} = entry <- kept, file <- [entry["file"], entry["clip"]], is_binary(file), do: file
+      else
+        _ -> []
+      end
+
+    with {:ok, files} <- File.ls(dir) do
+      for file <- files, file not in kept, do: File.rm_rf(Path.join(dir, file))
+    end
+
+    :ok
+  end
+
   @impl GenServer
   def handle_continue(:start, state) do
     File.mkdir_p!(state.dir)
@@ -368,14 +390,26 @@ defmodule PictureRail.Immich.Cache do
       immich == nil ->
         Logger.info("#{state.opts.label} cache: not configured")
 
+        # nothing of it is to be shown any more: the photos go, but for
+        # those on screen (`kept`, until they're released)
+        waiting = :queue.to_list(state.ready)
+
         cancel_timer(state)
         |> Map.merge(%{
           immich: nil,
           conn: nil,
           gen: state.gen + 1,
           window: window,
-          include_live?: include_live?
+          include_live?: include_live?,
+          album_versions: %{},
+          album_ids: [],
+          index: [],
+          pass: [],
+          ready: :queue.new(),
+          current: nil
         })
+        |> delete_unused(waiting)
+        |> write_manifest()
         |> set_status(:unconfigured)
 
       true ->
@@ -392,6 +426,7 @@ defmodule PictureRail.Immich.Cache do
           paused?: false,
           retry_ms: state.opts.download_retry_ms
         })
+        |> trim_window()
         |> set_status(:connecting)
         |> connect()
     end
@@ -555,8 +590,21 @@ defmodule PictureRail.Immich.Cache do
     %{state | ready: :queue.from_list(keep)} |> delete_unused(gone) |> write_manifest()
   end
 
+  # No more photos than the window, nor (but for one) than fit the memory
+  # this cache has: it can be less than when they were downloaded.
   defp trim_window(state) do
-    {keep, extra} = state.ready |> :queue.to_list() |> Enum.split(state.window)
+    ready = :queue.to_list(state.ready)
+
+    {keep, _bytes} =
+      ready
+      |> Enum.take(state.window)
+      |> Enum.flat_map_reduce(0, fn entry, bytes ->
+        if bytes < state.opts.max_bytes,
+          do: {[entry], bytes + entry.bytes},
+          else: {[], bytes}
+      end)
+
+    extra = ready -- keep
 
     if extra == [],
       do: state,

@@ -74,8 +74,8 @@ defmodule PictureRail.ICloud.Source do
 
     errors =
       for {%{"link" => link}, n} <- Enum.with_index(albums, 1),
-          not Regex.match?(@link, link),
-          do: "photo_sources.icloud.albums.#{n} is not an iCloud shared album link"
+          problem = link_problem(link, Enum.take(albums, n - 1)),
+          do: "photo_sources.icloud.albums.#{n} #{problem}"
 
     cond do
       albums == [] -> {:error, ["photo_sources.icloud.albums is required"]}
@@ -84,17 +84,38 @@ defmodule PictureRail.ICloud.Source do
     end
   end
 
+  # An album is in the list once: its switch is its own.
+  defp link_problem(link, earlier) do
+    case Regex.run(@link, link) do
+      [_, id] ->
+        if Enum.any?(earlier, &(album_id(&1["link"]) == id)),
+          do: "is already in the list"
+
+      nil ->
+        "is not an iCloud shared album link"
+    end
+  end
+
   # The albums, with those an older file gives by their links alone.
   defp albums(config) do
     albums = Field.albums(config["albums"])
-    known = MapSet.new(albums, & &1["link"])
+    known = MapSet.new(albums, &album_id(&1["link"]))
 
     older =
-      for link <- Enum.uniq(Field.links(config["links"])),
-          not MapSet.member?(known, link),
+      for link <- Enum.uniq_by(Field.links(config["links"]), &album_id/1),
+          not MapSet.member?(known, album_id(link)),
           do: %{"link" => link}
 
     Field.albums(albums ++ older)
+  end
+
+  # What tells an album from another: its id, or the link itself when
+  # it isn't one of an album.
+  defp album_id(link) do
+    case Regex.run(@link, link) do
+      [_, id] -> id
+      nil -> link
+    end
   end
 
   # The albums' ids, from their links.
@@ -135,6 +156,9 @@ defmodule PictureRail.ICloud.Source do
 
   @impl PictureRail.PhotoSource
   def cached?, do: true
+
+  @impl PictureRail.PhotoSource
+  def discard, do: Cache.discard(PictureRail.Paths.photo_cache_dir(type()))
 
   @impl PictureRail.PhotoSource
   def child_spec(opts) do

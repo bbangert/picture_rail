@@ -133,7 +133,13 @@ defmodule PictureRail.PhotoSource do
   """
   @callback cached?() :: boolean()
 
-  @optional_callbacks status_message: 1, cached?: 0
+  @doc """
+  Delete what the source kept while it ran (downloaded photos), now that
+  it is turned off and stopped. A photo that may still be on screen stays.
+  """
+  @callback discard() :: :ok
+
+  @optional_callbacks status_message: 1, cached?: 0, discard: 0
 
   @doc "The photo source modules the frame knows."
   @spec sources() :: [module()]
@@ -180,6 +186,14 @@ defmodule PictureRail.PhotoSource do
   @spec cached?(module()) :: boolean()
   def cached?(module) do
     Code.ensure_loaded?(module) and function_exported?(module, :cached?, 0) and module.cached?()
+  end
+
+  @doc "Have a stopped source delete what it kept (`c:discard/0`), if it keeps anything."
+  @spec discard(module()) :: :ok
+  def discard(module) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :discard, 0),
+      do: module.discard(),
+      else: :ok
   end
 
   @doc "The name a source's process is registered under."

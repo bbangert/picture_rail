@@ -3,8 +3,9 @@ defmodule PictureRail.PhotoSource.Supervisor do
   Runs the photo sources that are turned on (`PictureRail.PhotoSource`).
 
   Holds the registry the running sources are found through
-  (`PictureRail.PhotoSource.via/2`), a dynamic supervisor for their
-  processes, and `PictureRail.PhotoSource.Manager`, which starts and stops
+  (`PictureRail.PhotoSource.via/2`), a supervisor for their processes
+  (each its child under its module, restarted there when it stops by
+  itself), and `PictureRail.PhotoSource.Manager`, which starts and stops
   them as the settings change.
   """
   use Supervisor
@@ -34,7 +35,11 @@ defmodule PictureRail.PhotoSource.Supervisor do
 
     children = [
       {Registry, keys: :unique, name: registry},
-      {DynamicSupervisor, name: sources, strategy: :one_for_one},
+      %{
+        id: sources,
+        type: :supervisor,
+        start: {Supervisor, :start_link, [[], [strategy: :one_for_one, name: sources]]}
+      },
       {Manager, manager_opts}
     ]
 

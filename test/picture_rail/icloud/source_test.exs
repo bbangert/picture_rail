@@ -175,6 +175,16 @@ defmodule PictureRail.ICloud.SourceTest do
     end
 
     assert Source.validate(albums([])) == {:error, ["photo_sources.icloud.albums is required"]}
+
+    # an album is there once, however its link is written
+    twice = [
+      %{"link" => @link},
+      %{"link" => other},
+      %{"link" => String.trim_trailing(@link, "/") <> "?x=1"}
+    ]
+
+    assert Source.validate(albums(twice)) ==
+             {:error, ["photo_sources.icloud.albums.3 is already in the list"]}
   end
 
   test "only the albums that are turned on are shown" do

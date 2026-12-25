@@ -143,7 +143,10 @@ defmodule PictureRail.MixProject do
           # PictureRail.App's GenServer callbacks come from `use Solve`, and
           # Solve.Runtime.init/2 traps exits, so terminate/2 does run on a
           # supervisor shutdown; argus can't see into the library's init.
-          {:shutdown, {PictureRail.App, :terminate, 2}}
+          {:shutdown, {PictureRail.App, :terminate, 2}},
+          # The manager monitors the Solve app (to resubscribe), not the
+          # sources it terminates, so no :DOWN reaches it for those.
+          {:shutdown, {PictureRail.PhotoSource.Manager, :stop, 3}}
         ]
       ]
     ]

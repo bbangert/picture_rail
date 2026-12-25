@@ -464,6 +464,8 @@ behind it, `PictureRail.Uploads.Source` the one with nothing to set up, and
 - `cached?/0` (optional) says it keeps downloaded photos in memory, under
   `PictureRail.Paths.photo_cache_dir/1`. Those sources share the room
   (the `:share` given to `child_spec/1`).
+- `discard/0` (optional) deletes what the source kept, once it is turned
+  off and stopped, so the others get the room.
 
 Then list it, with the sources you keep:
 
