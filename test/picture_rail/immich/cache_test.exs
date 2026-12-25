@@ -376,7 +376,15 @@ defmodule PictureRail.Immich.CacheTest do
     assert jpgs(dir) > 1
 
     assert Cache.discard(dir) == :ok
-    assert File.ls!(dir) == [Path.basename(shown)]
+    assert Enum.sort(File.ls!(dir)) == Enum.sort(["manifest.json", Path.basename(shown)])
+
+    # started there again while it's still on screen: it stays, until it's off
+    {_pid, again} = start_cache(agent, dir, window: 3)
+    assert File.exists?(shown)
+    Cache.release(again, [shown])
+    Cache.stats(again)
+    assert File.exists?(shown)
+    stop_supervised!(again)
     # nothing there, or no such directory: nothing to do
     assert Cache.discard(dir) == :ok
     assert Cache.discard(Path.join(dir, "none")) == :ok
@@ -404,7 +412,12 @@ defmodule PictureRail.Immich.CacheTest do
 
     assert Cache.next(cache, nil, [shown]) == :none
     assert File.exists?(shown)
-    assert Cache.next(cache, nil, []) == :none
+    # another source has the next photo: this one is only told what's shown
+    assert Cache.release(cache, [shown]) == :ok
+    assert %{ready: 0} = Cache.stats(cache)
+    assert File.exists?(shown)
+    Cache.release(cache, [])
+    assert %{ready: 0} = Cache.stats(cache)
     assert jpgs(dir) == 0
   end
 

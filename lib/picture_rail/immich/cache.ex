@@ -239,8 +239,9 @@ defmodule PictureRail.Immich.Cache do
 
   @doc """
   Delete the photos a cache that has stopped left in `dir`, but for those
-  it had handed out last (they may still be on screen; the next cache to
-  start there removes them).
+  it had handed out last: they may still be on screen. Its list of them
+  stays too, so a cache that starts there again knows them and keeps them
+  until they're off the screen.
   """
   @spec discard(Path.t()) :: :ok
   def discard(dir) do
@@ -253,10 +254,25 @@ defmodule PictureRail.Immich.Cache do
       end
 
     with {:ok, files} <- File.ls(dir) do
-      for file <- files, file not in kept, do: File.rm_rf(Path.join(dir, file))
+      for file <- files,
+          file not in ["manifest.json" | kept],
+          do: File.rm_rf(Path.join(dir, file))
     end
 
     :ok
+  end
+
+  @doc """
+  Say what is on screen (`showing`, their paths) without asking for a
+  photo: the files of photos handed out earlier that aren't go.
+  """
+  @spec release(GenServer.server(), [Path.t()]) :: :ok
+  def release(server, showing), do: GenServer.cast(server, {:release, showing})
+
+  @impl GenServer
+  def handle_cast({:release, showing}, state) do
+    released = let_go(state, showing)
+    {:noreply, if(released.kept == state.kept, do: state, else: write_manifest(released))}
   end
 
   @impl GenServer
@@ -268,7 +284,7 @@ defmodule PictureRail.Immich.Cache do
 
   @impl GenServer
   def handle_call({:next, screen, showing}, _from, state) do
-    state = state |> release(showing) |> set_screen(screen)
+    state = state |> let_go(showing) |> set_screen(screen)
 
     case next_ready(state) do
       {entry, rest} ->
@@ -694,7 +710,7 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # What's neither on screen nor handed out last isn't needed any more.
-  defp release(state, showing) do
+  defp let_go(state, showing) do
     {kept, done} =
       Enum.split_with(state.kept, &(&1.path in showing or &1 == state.current))
 

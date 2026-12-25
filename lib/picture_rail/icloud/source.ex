@@ -158,6 +158,9 @@ defmodule PictureRail.ICloud.Source do
   def cached?, do: true
 
   @impl PictureRail.PhotoSource
+  defdelegate release(server, showing), to: Cache
+
+  @impl PictureRail.PhotoSource
   def discard, do: Cache.discard(PictureRail.Paths.photo_cache_dir(type()))
 
   @impl PictureRail.PhotoSource

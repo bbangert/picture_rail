@@ -139,7 +139,14 @@ defmodule PictureRail.PhotoSource do
   """
   @callback discard() :: :ok
 
-  @optional_callbacks status_message: 1, cached?: 0, discard: 0
+  @doc """
+  What is on screen now (`showing`, as `c:next/3` gets it), when another
+  source was asked for the photo: a source that keeps files for the
+  photos it handed out can let go of those no longer shown.
+  """
+  @callback release(server :: GenServer.server(), showing :: [Path.t()]) :: :ok
+
+  @optional_callbacks status_message: 1, cached?: 0, discard: 0, release: 2
 
   @doc "The photo source modules the frame knows."
   @spec sources() :: [module()]
@@ -241,7 +248,8 @@ defmodule PictureRail.PhotoSource do
 
   The source is picked at random, by how many photos each has, so a small
   source next to a large one doesn't come round all the time. When the one
-  picked has nothing ready the others are asked.
+  picked has nothing ready the others are asked. Those that weren't asked
+  are told what's on screen (`c:release/2`).
   """
   @spec next(PictureRail.PhotoFit.screen(), [Path.t()], atom()) :: {:ok, photo()} | :none
   def next(screen, showing, registry \\ @registry) do
@@ -249,12 +257,27 @@ defmodule PictureRail.PhotoSource do
     |> running()
     |> Enum.map(fn {pid, module} -> {{pid, module}, safely(module, pid).photos} end)
     |> by_weight()
-    |> Enum.find_value(:none, fn {pid, module} ->
-      case ask(module, pid, screen, showing) do
-        {:ok, photo} -> {:ok, photo}
-        :none -> nil
-      end
-    end)
+    |> first_photo(screen, showing)
+  end
+
+  defp first_photo([], _screen, _showing), do: :none
+
+  defp first_photo([{pid, module} | rest], screen, showing) do
+    case ask(module, pid, screen, showing) do
+      {:ok, photo} ->
+        for {pid, module} <- rest, do: tell(module, pid, showing)
+        {:ok, photo}
+
+      :none ->
+        first_photo(rest, screen, showing)
+    end
+  end
+
+  defp tell(module, pid, showing) do
+    if function_exported?(module, :release, 2), do: module.release(pid, showing)
+    :ok
+  catch
+    :exit, _reason -> :ok
   end
 
   defp ask(module, pid, screen, showing) do

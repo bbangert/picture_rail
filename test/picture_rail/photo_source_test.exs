@@ -57,6 +57,26 @@ defmodule PictureRail.PhotoSourceTest do
       do: %{status: :connecting, photos: 3, ready: 2, window: 5, downloading?: true}
   end
 
+  # One with no photos of its own yet, that keeps note of what's on screen.
+  defmodule KeepingSource do
+    @behaviour PhotoSource
+
+    defdelegate fields(), to: FakeSource
+    defdelegate validate(config), to: FakeSource
+    defdelegate choices(key, config), to: FakeSource
+    defdelegate check(config), to: FakeSource
+    defdelegate child_spec(opts), to: FakeSource
+
+    def type, do: "keeping"
+    def label, do: "Keeping"
+    def next(_server, _screen, _showing), do: :none
+
+    def stats(_server),
+      do: %{status: :online, photos: 0, ready: 0, window: 1, downloading?: false}
+
+    def release(server, showing), do: Agent.update(server, &Map.put(&1, "released", showing))
+  end
+
   # One that keeps photos in memory, and says what share it was given.
   defmodule CachedSource do
     @behaviour PhotoSource
@@ -207,6 +227,13 @@ defmodule PictureRail.PhotoSourceTest do
              downloading?: true,
              sources: %{"fake" => %{photos: 1}, "other" => %{status: :connecting}}
            } = PhotoSource.stats(registry)
+  end
+
+  test "a source that isn't asked is told what's on screen", %{set: set, registry: registry} do
+    set.(sources([{FakeSource, "a"}, {KeepingSource, "k"}]))
+    assert {:ok, %{id: "a"}} = PhotoSource.next(nil, ["/shown.jpg"], registry)
+    keeping = PhotoSource.running(registry, KeepingSource)
+    assert Agent.get(keeping, & &1["released"]) == ["/shown.jpg"]
   end
 
   test "a source with nothing ready leaves it to the others", %{set: set, registry: registry} do

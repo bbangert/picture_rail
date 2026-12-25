@@ -136,7 +136,7 @@ defmodule PictureRail.Settings.Watcher do
 
   def handle_call({:update, fun}, from, state) when is_function(fun, 1) do
     # as the file is now, not as it was at the last look
-    state = if mtime(state.path) != state.mtime, do: load(state), else: state
+    state = load(state)
 
     case fun.(state.settings) do
       {:ok, sections} when is_map(sections) ->

@@ -152,7 +152,7 @@ defmodule PictureRail.Web.Router do
           test(conn, draft, settings)
 
         _save ->
-          save(conn, section, draft, settings, watcher)
+          save(conn, section, {draft, conn.body_params}, settings, watcher)
       end
     end)
   end
@@ -340,11 +340,19 @@ defmodule PictureRail.Web.Router do
   defp saved_draft(:photo_source, public, type), do: Form.source_draft(public, type)
   defp saved_draft(section, public, _type), do: Setup.draft(section, public)
 
-  defp save(conn, section, draft, settings, watcher) do
+  # The form is laid over the settings as they are when they're written:
+  # what it doesn't hold (an album added meanwhile on its own page) stays.
+  # `draft` is the same from the settings the request found, to show again.
+  defp save(conn, section, {draft, params}, settings, watcher) do
     type = draft[Setup.type_id()]
-    original = saved_draft(section, Settings.public(settings), type)
 
-    case Watcher.update(Setup.values(section, draft, original), watcher) do
+    change = fn now ->
+      public = Settings.public(now)
+      draft = Form.draft(section, params, public)
+      {:ok, Setup.values(section, draft, saved_draft(section, public, draft[Setup.type_id()]))}
+    end
+
+    case Watcher.update(change, watcher) do
       :ok ->
         query = if type, do: "type=#{URI.encode_www_form(type)}&saved=1", else: "saved=1"
         redirect(conn, "/settings/#{Form.slug(section)}?#{query}")
