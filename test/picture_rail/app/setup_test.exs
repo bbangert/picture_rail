@@ -16,6 +16,8 @@ defmodule PictureRail.App.SetupTest do
 
   defp deps(map) do
     {:ok, settings} = Settings.parse(map)
+    # what the settings watcher has, when a save asks it
+    Process.put(:saved_settings, settings)
     configured = %{photo_source: Settings.enabled(settings) != [], home_assistant: false}
     %{settings: %{settings: Settings.public(settings), configured: configured}}
   end
@@ -23,6 +25,7 @@ defmodule PictureRail.App.SetupTest do
   # Runs the work in a task (as the app does) and records what it's given.
   defp callbacks(opts \\ []) do
     test = self()
+    settings = Process.get(:saved_settings, Settings.defaults())
 
     %{
       run: fn fun -> Task.async(fun) end,
@@ -31,9 +34,12 @@ defmodule PictureRail.App.SetupTest do
         Keyword.get(opts, :stored, @immich)
       end,
       save:
-        Keyword.get(opts, :save, fn values ->
-          send(test, {:save, values})
-          :ok
+        Keyword.get(opts, :save, fn change ->
+          # as PictureRail.Settings.Watcher.update/2 runs it
+          with {:ok, values} <- change.(settings) do
+            send(test, {:save, values})
+            :ok
+          end
         end),
       join: fn ssid, password, hidden? ->
         send(test, {:join, ssid, password, hidden?})
@@ -476,6 +482,40 @@ defmodule PictureRail.App.SetupTest do
       assert Controller.add_album({"photo_source", "type"}, state) == state
       # one at a time
       assert Controller.add_album(@albums, adding) == adding
+    end
+
+    test "a list changed elsewhere since isn't written over" do
+      {state, deps} = albums_editor()
+      state = Controller.toggle({"photo_source", "enabled"}, state)
+
+      # an album added on the web page meanwhile
+      {:ok, now} =
+        Settings.parse(%{
+          "photo_sources" => %{
+            "icloud" => %{"links" => "#{@album}one #{@album}two #{@album}three"}
+          }
+        })
+
+      Process.put(:saved_settings, now)
+      refused = Controller.save(nil, state, deps, callbacks()) |> settle()
+      refute_received {:save, _}
+      assert {:error, "The albums were changed elsewhere" <> _} = refused.message
+      # nothing typed is lost
+      assert refused.draft == state.draft
+
+      # from the list as it is now
+      later = deps(%{"photo_sources" => %{"icloud" => now.photo_sources["icloud"].config}})
+      fresh = Controller.discard(nil, refused, later)
+      assert length(fresh.draft[@albums]) == 3
+      saved = Controller.save(nil, fresh, later, callbacks()) |> settle()
+      assert saved.message == {:ok, "Saved"}
+      assert_received {:save, %{"photo_source" => %{"albums" => [_, _, _]}}}
+
+      # and what was just saved is what the next save starts from
+      again = Controller.toggle(album(0, "enabled"), saved)
+
+      assert (Controller.save(nil, again, later, callbacks()) |> settle()).message ==
+               {:ok, "Saved"}
     end
 
     test "a wrong link is marked, until it or the list changes" do

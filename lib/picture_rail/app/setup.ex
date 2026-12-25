@@ -23,7 +23,10 @@ defmodule PictureRail.App.Setup do
     * `:load_choices` - (re)load a choices field's choices (`id`)
     * `:test` - check the photo source with the draft
     * `:save` - write the draft (`PictureRail.Settings.Watcher.update/2`);
-      validation errors land on their fields
+      validation errors land on their fields. A list of albums that was
+      changed elsewhere (the web page) since the draft was made isn't
+      written over: the save is refused, and DISCARD shows the list as it
+      is
     * `:discard` - back to what's saved
     * `:close` - stop editing
     * `:edit` - open the keyboard on a text field (`id`); a secret starts
@@ -124,6 +127,8 @@ defmodule PictureRail.App.Setup do
       picking: nil,
       pick_page: 0,
       before: nil,
+      # the draft as it was made from what's saved
+      base: %{},
       # the album whose screen is open: `{id, albums before, new?}`
       album: nil,
       keyboard: Keyboard.new(),
@@ -178,7 +183,7 @@ defmodule PictureRail.App.Setup do
 
   def join(_payload, state, _deps, _callbacks), do: state
 
-  defp editor(section, draft), do: %{closed() | section: section, draft: draft}
+  defp editor(section, draft), do: %{closed() | section: section, draft: draft, base: draft}
 
   def close(_payload, _state), do: closed()
 
@@ -189,14 +194,16 @@ defmodule PictureRail.App.Setup do
 
   # What's saved of the section being edited: for the photo sources, of the
   # one the draft is about.
-  defp saved(%{section: :photo_source, draft: draft}, deps) do
+  defp saved(state, deps), do: saved_draft(state, public(deps))
+
+  defp saved_draft(%{section: :photo_source, draft: draft}, public) do
     case draft[Setup.type_id()] do
-      type when is_binary(type) -> Setup.draft(:photo_source, public(deps), type)
-      _ -> Setup.draft(:photo_source, public(deps))
+      type when is_binary(type) -> Setup.draft(:photo_source, public, type)
+      _ -> Setup.draft(:photo_source, public)
     end
   end
 
-  defp saved(state, deps), do: Setup.draft(state.section, public(deps))
+  defp saved_draft(state, public), do: Setup.draft(state.section, public)
 
   def set({id, value}, %{editing: id} = state) when is_binary(value) do
     field = Setup.field(state.section, state.draft, id)
@@ -431,9 +438,28 @@ defmodule PictureRail.App.Setup do
 
   def save(_payload, %{section: nil} = state, _deps, _callbacks), do: state
 
-  def save(_payload, state, deps, callbacks) do
-    values = Setup.values(state.section, state.draft, saved(state, deps))
-    %{run(state, :save, fn -> callbacks.save.(values) end, callbacks) | message: nil}
+  # The values are worked out from the settings as they are when they're
+  # written (`change` runs in the settings watcher).
+  def save(_payload, state, _deps, callbacks) do
+    editing = Map.take(state, [:section, :draft, :base])
+
+    change = fn settings ->
+      now = saved_draft(editing, PictureRail.Settings.public(settings))
+
+      if albums(editing, now) == albums(editing, editing.base),
+        do: {:ok, Setup.values(editing.section, editing.draft, now)},
+        else: {:error, ["The albums were changed elsewhere. DISCARD shows them as they are now"]}
+    end
+
+    %{run(state, :save, fn -> callbacks.save.(change) end, callbacks) | message: nil}
+  end
+
+  # The lists of albums the section has, as a draft has them: a draft
+  # holds all of a list, so saving one made from an older list would undo
+  # what was done to the list since.
+  defp albums(%{section: section, draft: draft}, from) do
+    for {name, %Field{type: :albums, key: key}} <- Setup.fields(section, draft),
+        do: from[{name, key}]
   end
 
   def handle_info(message, state), do: task_reply(message, state)
@@ -549,7 +575,7 @@ defmodule PictureRail.App.Setup do
   defp done(:save, :ok, state) do
     # typed secrets are saved: they show as set from here on
     draft = Map.reject(state.draft, fn {_id, value} -> is_struct(value, Setup.Secret) end)
-    %{state | draft: draft, errors: %{}, message: {:ok, "Saved"}}
+    %{state | draft: draft, base: draft, errors: %{}, message: {:ok, "Saved"}}
   end
 
   defp done(:save, {:error, messages}, state) when is_list(messages) do
