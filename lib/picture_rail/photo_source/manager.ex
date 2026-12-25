@@ -1,12 +1,14 @@
 defmodule PictureRail.PhotoSource.Manager do
   @moduledoc """
-  Starts the photo source the settings name, and swaps it when that
-  changes (see `PictureRail.PhotoSource.Supervisor`).
+  Runs the photo sources the settings have turned on, and starts and
+  stops them as that changes (see `PictureRail.PhotoSource.Supervisor`).
 
   Follows the `:settings` controller and reads the settings themselves
-  from `PictureRail.Settings.current/0`. A change within the same source
-  (a new URL, other albums) is left to the source, which follows the
-  settings itself; only a different type, or none, restarts it.
+  from `PictureRail.Settings.current/0`. A change within a source (a new
+  URL, other albums) is left to the source, which follows the settings
+  itself. Sources that keep downloaded photos in memory
+  (`PictureRail.PhotoSource.cached?/1`) share the room there is: one is
+  started again when the number of them changes, with its new share.
   """
   use GenServer
 
@@ -26,31 +28,29 @@ defmodule PictureRail.PhotoSource.Manager do
 
   @impl GenServer
   def init(opts) do
-    registry = Keyword.fetch!(opts, :registry)
-
-    # Restarted alone (`:rest_for_one`, last): the source it started is
-    # still running, under the same registry.
-    running =
-      case PhotoSource.active(registry) do
-        {_pid, module} -> module
-        nil -> nil
-      end
-
     state = %{
-      registry: registry,
+      registry: Keyword.fetch!(opts, :registry),
       sources: Keyword.fetch!(opts, :sources),
       settings_fun: Keyword.get(opts, :settings, &Settings.current/0),
       app: Keyword.get(opts, :app, PictureRail.App),
       app_monitor: nil,
-      running: running
+      # module => {the pid under `sources`, its share}
+      running: %{}
     }
 
     {:ok, state, {:continue, :start}}
   end
 
   @impl GenServer
-  def handle_continue(:start, state),
-    do: {:noreply, state |> subscribe_settings() |> apply_settings()}
+  def handle_continue(:start, state) do
+    # Restarted alone (`:rest_for_one`, last): the sources it started are
+    # still running, and it no longer knows which is which.
+    for {_id, pid, _type, _modules} when is_pid(pid) <-
+          DynamicSupervisor.which_children(state.sources),
+        do: DynamicSupervisor.terminate_child(state.sources, pid)
+
+    {:noreply, state |> subscribe_settings() |> apply_settings()}
+  end
 
   @impl GenServer
   def handle_call(:refresh, _from, state), do: {:reply, :ok, apply_settings(state)}
@@ -83,26 +83,36 @@ defmodule PictureRail.PhotoSource.Manager do
   end
 
   defp apply_settings(state) do
-    case state.settings_fun.().photo_source do
-      %Settings.PhotoSource{module: module} when module == state.running ->
-        state
+    enabled = Settings.enabled(state.settings_fun.())
+    cached = Enum.count(enabled, &PhotoSource.cached?(&1.module))
 
-      %Settings.PhotoSource{module: module, config: config} ->
-        state |> stop() |> start(module, config)
+    wanted =
+      for %Settings.PhotoSource{module: module, config: config} <- enabled, into: %{} do
+        share = if PhotoSource.cached?(module), do: 1 / cached, else: 1.0
+        {module, {config, share}}
+      end
 
-      nil ->
-        stop(state)
-    end
+    state =
+      for {module, {_pid, share}} <- state.running,
+          not match?(%{^module => {_config, ^share}}, wanted),
+          reduce: state,
+          do: (state -> stop(state, module))
+
+    for %Settings.PhotoSource{module: module} <- enabled,
+        {config, share} = wanted[module],
+        not is_map_key(state.running, module),
+        reduce: state,
+        do: (state -> start(state, module, config, share))
   end
 
-  defp start(state, module, config) do
-    name = {:via, Registry, {state.registry, :active, module}}
-    spec = module.child_spec(name: name, config: config)
+  defp start(state, module, config, share) do
+    name = PhotoSource.via(state.registry, module)
+    spec = module.child_spec(name: name, config: config, share: share)
 
     case DynamicSupervisor.start_child(state.sources, spec) do
-      {:ok, _pid} ->
+      {:ok, pid} ->
         Logger.info("Photo source: started #{module.label()}")
-        %{state | running: module}
+        %{state | running: Map.put(state.running, module, {pid, share})}
 
       {:error, reason} ->
         # tried again on the next settings change
@@ -111,20 +121,16 @@ defmodule PictureRail.PhotoSource.Manager do
     end
   end
 
-  defp stop(%{running: nil} = state), do: state
-
-  defp stop(state) do
-    for {_id, pid, _type, _modules} when is_pid(pid) <-
-          DynamicSupervisor.which_children(state.sources),
-        do: DynamicSupervisor.terminate_child(state.sources, pid)
-
-    Logger.info("Photo source: stopped #{state.running.label()}")
+  defp stop(state, module) do
+    {{pid, _share}, running} = Map.pop!(state.running, module)
+    DynamicSupervisor.terminate_child(state.sources, pid)
+    Logger.info("Photo source: stopped #{module.label()}")
 
     # a stopped source reports nothing more: say so, or its last status
     # stays on the screen
     if state.app && Process.whereis(state.app),
-      do: Solve.dispatch(state.app, :photos, :stats, PhotoSource.unconfigured_stats())
+      do: Solve.dispatch(state.app, :photos, :stopped, module.type())
 
-    %{state | running: nil}
+    %{state | running: running}
   end
 end

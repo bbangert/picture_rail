@@ -25,6 +25,9 @@ defmodule PictureRail.View.ConfigTest do
     assert assets.runtime_paths.allowlist == [
              PictureRail.Paths.photo_cache_dir(),
              PictureRail.Paths.uploads_dir(),
+             PictureRail.Paths.photo_cache_dir("immich"),
+             PictureRail.Paths.photo_cache_dir("icloud"),
+             PictureRail.Paths.photo_cache_dir("uploads"),
              Picture.dir(),
              PhotoLook.dir()
            ]

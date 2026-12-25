@@ -11,7 +11,7 @@ defmodule PictureRail.Settings.WatcherTest do
     notify = fn settings, status -> send(test, {:notified, settings, status}) end
     name = :"watcher_#{System.unique_integer([:positive])}"
     opts = Keyword.merge([path: path, name: name, notify: notify, poll_ms: 20], opts)
-    start_supervised!({Watcher, opts})
+    start_supervised!({Watcher, opts}, id: name)
     name
   end
 
@@ -38,7 +38,7 @@ defmodule PictureRail.Settings.WatcherTest do
     watcher = start(path)
 
     assert_receive {:notified, settings, :missing}
-    assert settings.photo_source == nil
+    assert settings.photo_sources == %{}
     refute File.exists?(path)
     assert {_settings, :missing} = Watcher.state(watcher)
   end
@@ -80,23 +80,29 @@ defmodule PictureRail.Settings.WatcherTest do
 
   describe "update/2" do
     @immich %{
-      "type" => "immich",
       "url" => "http://immich",
       "api_key" => "secret-key",
       "album_ids" => ["a1"]
     }
+
+    # A change to the Immich source, as a save names it.
+    defp immich(values), do: %{"photo_source" => Map.put(values, "type", "immich")}
+
+    defp saved(path), do: path |> File.read!() |> Jason.decode!()
 
     test "creates the file, private, pretty-printed, and loads it", %{tmp_dir: dir} do
       path = Path.join([dir, "data", "picture_rail.json"])
       watcher = start(path)
       assert_receive {:notified, _, :missing}
 
-      assert :ok = Watcher.update(%{"photo_source" => @immich}, watcher)
+      assert :ok = Watcher.update(immich(@immich), watcher)
       assert_receive {:notified, settings, :ok}
-      assert settings.photo_source.config["api_key"] == "secret-key"
-      assert Watcher.current(watcher).photo_source.config["album_ids"] == ["a1"]
+      assert settings.photo_sources["immich"].config["api_key"] == "secret-key"
+      assert Watcher.current(watcher).photo_sources["immich"].config["album_ids"] == ["a1"]
       assert mode(path) == 0o600
-      assert File.read!(path) =~ ~s(\n  "photo_source": {\n)
+      assert File.read!(path) =~ ~s(\n  "photo_sources": {\n    "immich": {\n)
+      # the type names the source: it isn't one of its settings
+      assert saved(path) == %{"photo_sources" => %{"immich" => @immich}}
       refute File.exists?(path <> ".tmp")
     end
 
@@ -104,7 +110,11 @@ defmodule PictureRail.Settings.WatcherTest do
       path = Path.join(dir, "picture_rail.json")
 
       write(path, %{
-        "photo_source" => Map.put(@immich, "extra", 1),
+        "photo_sources" => %{
+          "immich" => Map.put(@immich, "extra", 1),
+          "uploads" => %{"enabled" => false},
+          "future" => %{"y" => 1}
+        },
         "home_assistant" => %{"url" => "http://ha", "token" => "secret-token"},
         "future" => %{"x" => true}
       })
@@ -114,22 +124,29 @@ defmodule PictureRail.Settings.WatcherTest do
 
       assert :ok =
                Watcher.update(
-                 %{
-                   "photo_source" => %{"api_key" => "", "album_ids" => ["a2"]},
-                   "home_assistant" => %{"url" => "http://ha/", "token" => nil},
-                   "slideshow" => %{"interval_ms" => 9_000}
-                 },
+                 Map.merge(
+                   immich(%{"api_key" => "", "album_ids" => ["a2"], "enabled" => false}),
+                   %{
+                     "home_assistant" => %{"url" => "http://ha/", "token" => nil},
+                     "slideshow" => %{"interval_ms" => 9_000}
+                   }
+                 ),
                  watcher
                )
 
-      json = path |> File.read!() |> Jason.decode!()
+      json = saved(path)
 
-      assert json["photo_source"] == %{
-               "type" => "immich",
-               "url" => "http://immich",
-               "api_key" => "secret-key",
-               "album_ids" => ["a2"],
-               "extra" => 1
+      # only the source that was named changed; the others are as they were
+      assert json["photo_sources"] == %{
+               "immich" => %{
+                 "enabled" => false,
+                 "url" => "http://immich",
+                 "api_key" => "secret-key",
+                 "album_ids" => ["a2"],
+                 "extra" => 1
+               },
+               "uploads" => %{"enabled" => false},
+               "future" => %{"y" => 1}
              }
 
       assert json["home_assistant"] == %{"url" => "http://ha/", "token" => "secret-token"}
@@ -141,18 +158,17 @@ defmodule PictureRail.Settings.WatcherTest do
     test "a kept secret goes only to the server it was given for", %{tmp_dir: dir} do
       path = Path.join(dir, "picture_rail.json")
 
-      saved = %{
-        "photo_source" => @immich,
+      before = %{
+        "photo_sources" => %{"immich" => @immich},
         "home_assistant" => %{"url" => "https://ha:8123", "token" => "secret-token"}
       }
 
-      write(path, saved)
+      write(path, before)
       watcher = start(path)
       assert_receive {:notified, _, :ok}
 
       # another host, port or scheme, or the certificate check turned off
       for {name, values, key} <- [
-            {"photo_source", %{"url" => "http://attacker", "api_key" => ""}, "api_key"},
             {"home_assistant", %{"url" => "https://ha:8124"}, "token"},
             {"home_assistant", %{"url" => "http://ha:8123", "token" => nil}, "token"},
             {"home_assistant", %{"ssl_verify" => false}, "token"}
@@ -161,20 +177,20 @@ defmodule PictureRail.Settings.WatcherTest do
         assert message == "#{name}.#{key} must be entered again for a new server"
       end
 
-      assert path |> File.read!() |> Jason.decode!() == saved
+      assert Watcher.update(immich(%{"url" => "http://attacker", "api_key" => ""}), watcher) ==
+               {:error, ["photo_sources.immich.api_key must be entered again for a new server"]}
+
+      assert saved(path) == before
 
       # the same server (path and case aside), or the secret given again
       assert :ok = Watcher.update(%{"home_assistant" => %{"url" => "https://HA:8123/x"}}, watcher)
 
       assert :ok =
-               Watcher.update(
-                 %{"photo_source" => %{"url" => "http://new", "api_key" => "new-key"}},
-                 watcher
-               )
+               Watcher.update(immich(%{"url" => "http://new", "api_key" => "new-key"}), watcher)
 
-      json = path |> File.read!() |> Jason.decode!()
+      json = saved(path)
       assert json["home_assistant"]["token"] == "secret-token"
-      assert json["photo_source"]["api_key"] == "new-key"
+      assert json["photo_sources"]["immich"]["api_key"] == "new-key"
     end
 
     test "choosing albums replaces albums picked by name; other saves keep them", %{
@@ -182,7 +198,7 @@ defmodule PictureRail.Settings.WatcherTest do
     } do
       path = Path.join(dir, "picture_rail.json")
       legacy = %{@immich | "album_ids" => []} |> Map.put("album_names", ["Old"])
-      write(path, %{"photo_source" => legacy})
+      write(path, %{"photo_sources" => %{"immich" => legacy}})
       watcher = start(path)
       assert_receive {:notified, _, :ok}
       draft = Setup.draft(:photo_source, Settings.public(Watcher.current(watcher)))
@@ -190,32 +206,32 @@ defmodule PictureRail.Settings.WatcherTest do
       # a new key, the album list not shown (it couldn't load): kept
       keyed = Map.put(draft, {"photo_source", "api_key"}, %PictureRail.Setup.Secret{value: "k2"})
       assert :ok = Watcher.update(Setup.values(:photo_source, keyed, draft), watcher)
-      json = path |> File.read!() |> Jason.decode!()
-      assert json["photo_source"]["album_names"] == ["Old"]
-      assert json["photo_source"]["api_key"] == "k2"
+      json = saved(path)["photo_sources"]["immich"]
+      assert json["album_names"] == ["Old"]
+      assert json["api_key"] == "k2"
 
       # albums chosen: they replace the names
       chosen = Map.put(draft, {"photo_source", "album_ids"}, ["a2"])
       assert :ok = Watcher.update(Setup.values(:photo_source, chosen, draft), watcher)
-      json = path |> File.read!() |> Jason.decode!()
-      refute Map.has_key?(json["photo_source"], "album_names")
-      assert json["photo_source"]["album_ids"] == ["a2"]
+      json = saved(path)["photo_sources"]["immich"]
+      refute Map.has_key?(json, "album_names")
+      assert json["album_ids"] == ["a2"]
     end
 
     test "a null photo_source next to a legacy immich section: the immich one", %{
       tmp_dir: dir
     } do
       path = Path.join(dir, "picture_rail.json")
-      write(path, %{"immich" => Map.delete(@immich, "type"), "photo_source" => nil})
+      write(path, %{"immich" => @immich, "photo_source" => nil})
       watcher = start(path)
       assert_receive {:notified, settings, :ok}
-      assert settings.photo_source.config["api_key"] == "secret-key"
+      assert settings.photo_sources["immich"].config["api_key"] == "secret-key"
 
       assert :ok = Watcher.update(%{"slideshow" => %{"interval_ms" => 8_000}}, watcher)
-      json = path |> File.read!() |> Jason.decode!()
-      assert json["photo_source"]["api_key"] == "secret-key"
-      assert json["photo_source"]["type"] == "immich"
+      json = saved(path)
+      assert json["photo_sources"] == %{"immich" => @immich}
       refute Map.has_key?(json, "immich")
+      refute Map.has_key?(json, "photo_source")
     end
 
     test "a nil section is removed, a nil key goes back to its default", %{tmp_dir: dir} do
@@ -259,11 +275,12 @@ defmodule PictureRail.Settings.WatcherTest do
                  watcher
                )
 
-      assert {:error, ["photo_source.api_key is required"]} =
-               Watcher.update(
-                 %{"photo_source" => %{"type" => "immich", "url" => "http://i"}},
-                 watcher
-               )
+      assert {:error, ["photo_sources.immich.api_key is required"]} =
+               Watcher.update(immich(%{"url" => "http://i"}), watcher)
+
+      # which source isn't said
+      assert {:error, ["photo_source.type is required"]} =
+               Watcher.update(%{"photo_source" => %{"url" => "http://i"}}, watcher)
 
       assert File.read!(path) == before
       refute_receive {:notified, _, _}
@@ -280,16 +297,47 @@ defmodule PictureRail.Settings.WatcherTest do
       assert File.read!(path) == "{oops"
     end
 
-    test "a legacy immich section becomes photo_source", %{tmp_dir: dir} do
-      path = Path.join(dir, "picture_rail.json")
-      write(path, %{"immich" => Map.delete(@immich, "type")})
-      watcher = start(path)
+    test "an older file's photo source moves into photo_sources", %{tmp_dir: dir} do
+      for {older, n} <-
+            Enum.with_index([
+              %{"immich" => @immich},
+              %{"photo_source" => Map.put(@immich, "type", "immich")}
+            ]) do
+        path = Path.join(dir, "picture_rail-#{n}.json")
+        write(path, older)
+        watcher = start(path)
 
-      assert :ok = Watcher.update(%{"cache" => %{"window" => 5}}, watcher)
-      json = path |> File.read!() |> Jason.decode!()
-      refute Map.has_key?(json, "immich")
-      assert json["photo_source"] == @immich
-      assert Watcher.current(watcher).photo_source.config["api_key"] == "secret-key"
+        assert :ok = Watcher.update(%{"cache" => %{"window" => 5}}, watcher)
+
+        assert saved(path) == %{
+                 "photo_sources" => %{"immich" => @immich},
+                 "cache" => %{"window" => 5}
+               }
+
+        assert Watcher.current(watcher).photo_sources["immich"].config["api_key"] == "secret-key"
+      end
+    end
+
+    test "turning another source on leaves the first as it was", %{tmp_dir: dir} do
+      path = Path.join(dir, "picture_rail.json")
+      write(path, %{"photo_source" => Map.put(@immich, "type", "immich")})
+      watcher = start(path)
+      assert_receive {:notified, _, :ok}
+
+      update = %{"photo_source" => %{"type" => "uploads", "enabled" => true}}
+      assert :ok = Watcher.update(update, watcher)
+
+      assert saved(path)["photo_sources"] == %{
+               "immich" => @immich,
+               "uploads" => %{"enabled" => true}
+             }
+
+      assert [%{module: PictureRail.Immich.Source}, %{module: PictureRail.Uploads.Source}] =
+               Settings.enabled(Watcher.current(watcher))
+
+      # and no photo source at all
+      assert :ok = Watcher.update(%{"photo_source" => nil}, watcher)
+      refute Map.has_key?(saved(path), "photo_sources")
     end
 
     test "the template is replaced, not merged", %{tmp_dir: dir} do
@@ -301,14 +349,21 @@ defmodule PictureRail.Settings.WatcherTest do
       assert path |> File.read!() |> Jason.decode!() == %{"cache" => %{"window" => 5}}
     end
 
-    test "another kind of source replaces the old one's settings", %{tmp_dir: dir} do
+    test "a source this version doesn't know is kept, and doesn't get in the way", %{
+      tmp_dir: dir
+    } do
       path = Path.join(dir, "picture_rail.json")
       write(path, %{"photo_source" => Map.put(@immich, "type", "retired")})
       watcher = start(path)
-      assert_receive {:notified, _, {:error, _}}
+      assert_receive {:notified, settings, :ok}
+      assert settings.photo_sources == %{}
 
-      assert {:error, ["photo_source.url is required", "photo_source.api_key is required"]} =
-               Watcher.update(%{"photo_source" => %{"type" => "immich"}}, watcher)
+      assert {:error,
+              ["photo_sources.immich.url is required", "photo_sources.immich.api_key is required"]} =
+               Watcher.update(immich(%{}), watcher)
+
+      assert :ok = Watcher.update(immich(@immich), watcher)
+      assert saved(path)["photo_sources"] == %{"retired" => @immich, "immich" => @immich}
     end
 
     test "a leftover temporary file doesn't get in the way", %{tmp_dir: dir} do

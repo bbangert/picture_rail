@@ -12,8 +12,8 @@ defmodule PictureRail.App.Settings do
     * `:loaded?` - the file was read and validated
     * `:status` - `:ok`, `:missing`, `:template` (not filled in yet) or
       `{:error, messages}` (the previous settings stay in use)
-    * `:configured` - `%{photo_source: boolean, home_assistant: boolean}`
-    * `:photo_source_type` - the photo source's `type` (`"immich"`), or nil
+    * `:configured` - `%{photo_source: boolean, home_assistant: boolean}`:
+      `photo_source` when a photo source is set up and turned on
     * `:settings` - `PictureRail.Settings.public/1` of the settings
     * `:credentials_rev` - bumped when a reload changes a credential, so
       subscribers that read them hear about a new key or token (the
@@ -47,10 +47,9 @@ defmodule PictureRail.App.Settings do
       loaded?: status == :ok,
       status: status,
       configured: %{
-        photo_source: settings.photo_source != nil,
+        photo_source: Settings.enabled(settings) != [],
         home_assistant: settings.home_assistant != nil
       },
-      photo_source_type: settings.photo_source && settings.photo_source.module.type(),
       settings: Settings.public(settings),
       credentials_rev: credentials_rev
     }

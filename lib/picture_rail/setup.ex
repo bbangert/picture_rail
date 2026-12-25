@@ -10,7 +10,9 @@ defmodule PictureRail.Setup do
       (`PictureRail.Network`), with a `"mode"` of `:list` (picking from the
       scan), `:picked` (a listed network: its password) or `:other` (a
       hidden one: name, security, password)
-    * `:photo_source` - the photo source's own fields (`"photo_source"`)
+    * `:photo_source` - one photo source at a time, the one of the
+      draft's type (`type_id/0`): whether it's turned on, and its own
+      fields. They go by the name `"photo_source"` whichever source it is
     * `:home_assistant` - `"home_assistant"`
     * `:display` - "Slideshow & panel": `"slideshow"`, `"cache"`,
       `"panel"` and `"live_photo"`, after `"screen"` on devices with a
@@ -48,7 +50,7 @@ defmodule PictureRail.Setup do
   def label(:home_assistant), do: "Home Assistant"
   def label(:display), do: "Slideshow & panel"
 
-  @doc "The id of the photo source's type in a draft."
+  @doc "The id, in a draft, of the type of the photo source it is about."
   @spec type_id() :: id()
   def type_id, do: {"photo_source", "type"}
 
@@ -83,7 +85,7 @@ defmodule PictureRail.Setup do
   def fields(:photo_source, draft) do
     case source(draft) do
       nil -> []
-      module -> for %Field{ui?: true} = f <- module.fields(), do: {"photo_source", f}
+      module -> for %Field{ui?: true} = f <- PhotoSource.fields(module), do: {"photo_source", f}
     end
   end
 
@@ -183,17 +185,22 @@ defmodule PictureRail.Setup do
 
   @doc """
   A fresh draft of a section from the settings the UI holds
-  (`PictureRail.Settings.public/1`): what's saved, or the defaults.
+  (`PictureRail.Settings.public/1`): what's saved, or the defaults. For
+  `:photo_source` it's about the first source that is turned on, or set up,
+  or the first there is.
   """
   @spec draft(section(), map()) :: draft()
   def draft(:wifi, _public), do: %{wifi_id("mode") => :list}
 
   def draft(:photo_source, public) do
-    stored = public.photo_source || %{}
-    type = Map.get(stored, "type") || hd(PhotoSource.types())
-    with_type = %{type_id() => type}
-    stored = if stored["type"] == type, do: stored, else: %{}
-    Map.merge(with_type, values_of(fields(:photo_source, with_type), stored))
+    types = PhotoSource.types()
+    stored = public.photo_sources
+
+    type =
+      Enum.find(types, &(stored[&1]["enabled"] == true)) ||
+        Enum.find(types, &is_map_key(stored, &1)) || hd(types)
+
+    draft(:photo_source, public, type)
   end
 
   def draft(section, public) do
@@ -203,6 +210,26 @@ defmodule PictureRail.Setup do
     |> Enum.reduce(%{}, fn {name, fields}, draft ->
       Map.merge(draft, values_of(fields, stored(public, name)))
     end)
+  end
+
+  @doc """
+  A fresh draft of the photo source of a `type`. One that isn't set up
+  starts turned on if it has settings to fill in (saving them is what
+  turns it on), and turned off if it has none.
+  """
+  @spec draft(:photo_source, map(), String.t()) :: draft()
+  def draft(:photo_source, public, type) do
+    with_type = %{type_id() => type}
+    stored = public.photo_sources[type]
+    draft = Map.merge(with_type, values_of(fields(:photo_source, with_type), stored || %{}))
+
+    case {stored, source(with_type)} do
+      {nil, module} when module != nil ->
+        Map.put(draft, {"photo_source", "enabled"}, module.fields() != [])
+
+      _ ->
+        draft
+    end
   end
 
   defp stored(public, name) do
@@ -238,13 +265,12 @@ defmodule PictureRail.Setup do
 
   @doc """
   Whether a secret field has a stored value, from the public settings
-  (`"<key>_set?"`). A photo source of another type than the stored one has
-  none.
+  (`"<key>_set?"`): for a photo source, those of the draft's type.
   """
   @spec secret_set?(id(), draft(), map()) :: boolean()
   def secret_set?({"photo_source", key}, draft, public) do
-    stored = public.photo_source || %{}
-    stored["type"] == draft[type_id()] and stored[key <> "_set?"] == true
+    stored = public.photo_sources[draft[type_id()]] || %{}
+    stored[key <> "_set?"] == true
   end
 
   def secret_set?({"wifi", _key}, _draft, _public), do: false
@@ -301,7 +327,7 @@ defmodule PictureRail.Setup do
   defp all_fields(:photo_source, draft) do
     case source(draft) do
       nil -> []
-      module -> for f <- module.fields(), do: {"photo_source", f}
+      module -> for f <- PhotoSource.fields(module), do: {"photo_source", f}
     end
   end
 
@@ -309,15 +335,15 @@ defmodule PictureRail.Setup do
 
   @doc """
   The photo source settings to try a draft with (Test, loading choices):
-  the draft over the stored ones (`PictureRail.Settings.values/2`, with
-  credentials), so a secret that wasn't retyped is the stored one. Another
-  type than the stored one starts from nothing, and a stored secret isn't
-  sent to another server (`PictureRail.Setup.Field.same_server?/3`): that
-  needs it typed again.
+  the draft over the stored ones of its type
+  (`PictureRail.Settings.values/2`, with credentials), so a secret that
+  wasn't retyped is the stored one. A stored secret isn't sent to another
+  server (`PictureRail.Setup.Field.same_server?/3`): that needs it typed
+  again.
   """
   @spec source_config(draft(), map() | nil) :: {:ok, map()} | {:error, String.t()}
   def source_config(draft, stored) do
-    stored = if stored && stored["type"] == draft[type_id()], do: stored, else: %{}
+    stored = stored || %{}
     typed = values(:photo_source, draft)["photo_source"]
     config = Map.merge(stored, typed)
     fields = Enum.map(fields(:photo_source, draft), &elem(&1, 1))
@@ -374,15 +400,17 @@ defmodule PictureRail.Setup do
   Validation messages (`"slideshow.fade_ms must be ..."`) sorted onto the
   fields of a section by their `file_section.key` prefix; the rest are
   returned for the section as a whole. One about a single link has its
-  number in the prefix, from 1 (`"photo_source.links.2 is not ..."`).
+  number in the prefix, from 1 (`"photo_sources.icloud.links.2 is not
+  ..."`: a photo source's are under its type).
   """
   @spec field_errors(section(), draft(), [String.t()]) ::
           {%{(id() | item_id()) => String.t()}, [String.t()]}
   def field_errors(section, draft, messages) do
     ids = Enum.flat_map(fields(section, draft), &ids(&1, draft))
+    type = draft[type_id()]
 
     Enum.reduce(messages, {%{}, []}, fn message, {by_field, rest} ->
-      case on_field(ids, message) do
+      case on_field(ids, type, message) do
         {id, detail} -> {Map.put_new(by_field, id, detail), rest}
         nil -> {by_field, rest ++ [message]}
       end
@@ -398,12 +426,15 @@ defmodule PictureRail.Setup do
 
   defp ids({name, %Field{key: key}}, _draft), do: [{name, key}]
 
-  defp prefix({name, key}), do: "#{name}.#{key} "
-  defp prefix({name, key, index}), do: "#{name}.#{key}.#{index + 1} "
+  defp prefix({name, key}, type), do: "#{file_name(name, type)}.#{key} "
+  defp prefix({name, key, index}, type), do: "#{file_name(name, type)}.#{key}.#{index + 1} "
 
-  defp on_field(ids, message) do
+  defp file_name("photo_source", type), do: "photo_sources.#{type}"
+  defp file_name(name, _type), do: name
+
+  defp on_field(ids, type, message) do
     Enum.find_value(ids, fn id ->
-      prefix = prefix(id)
+      prefix = prefix(id, type)
 
       if String.starts_with?(message, prefix),
         do: {id, String.replace_prefix(message, prefix, "")}

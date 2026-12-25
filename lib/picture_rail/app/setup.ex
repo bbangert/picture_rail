@@ -11,7 +11,8 @@ defmodule PictureRail.App.Setup do
     * `:toggle` - flip a `:toggle` field (`id`)
     * `:step` - `{id, 1 | -1}`: an `:integer`, `:seconds` or `:time` field by a step
     * `:toggle_choice` - `{id, value}`: pick or unpick a choice
-    * `:set_type` - switch the photo source's type (a fresh draft for it)
+    * `:set_type` - show another photo source (a fresh draft of it, from
+      what's saved)
     * `:load_choices` - (re)load a choices field's choices (`id`)
     * `:test` - check the photo source with the draft
     * `:save` - write the draft (`PictureRail.Settings.Watcher.update/2`);
@@ -121,8 +122,8 @@ defmodule PictureRail.App.Setup do
     state = editor(section, Setup.draft(section, public(deps)))
 
     cond do
-      section == :photo_source and configured?(deps, :photo_source) ->
-        load_all_choices(state, callbacks)
+      section == :photo_source ->
+        load_saved_choices(state, deps, callbacks)
 
       section == :wifi ->
         callbacks.wifi_watch.()
@@ -170,10 +171,18 @@ defmodule PictureRail.App.Setup do
   def discard(_payload, %{section: nil} = state, _deps), do: state
 
   def discard(_payload, state, deps),
-    do: %{
-      editor(state.section, Setup.draft(state.section, public(deps)))
-      | choices: state.choices
-    }
+    do: %{editor(state.section, saved(state, deps)) | choices: state.choices}
+
+  # What's saved of the section being edited: for the photo sources, of the
+  # one the draft is about.
+  defp saved(%{section: :photo_source, draft: draft}, deps) do
+    case draft[Setup.type_id()] do
+      type when is_binary(type) -> Setup.draft(:photo_source, public(deps), type)
+      _ -> Setup.draft(:photo_source, public(deps))
+    end
+  end
+
+  defp saved(state, deps), do: Setup.draft(state.section, public(deps))
 
   def set({id, value}, %{editing: id} = state) when is_binary(value) do
     field = Setup.field(state.section, state.draft, id)
@@ -354,9 +363,14 @@ defmodule PictureRail.App.Setup do
 
   defp now, do: System.monotonic_time(:millisecond)
 
-  def set_type(type, %{section: :photo_source}, _deps, callbacks) do
-    state = editor(:photo_source, Setup.draft(:photo_source, %{photo_source: %{"type" => type}}))
-    load_all_choices(state, callbacks)
+  def set_type(type, %{section: :photo_source} = state, deps, callbacks) do
+    if type in PictureRail.PhotoSource.types() do
+      :photo_source
+      |> editor(Setup.draft(:photo_source, public(deps), type))
+      |> load_saved_choices(deps, callbacks)
+    else
+      state
+    end
   end
 
   def set_type(_type, state, _deps, _callbacks), do: state
@@ -382,8 +396,7 @@ defmodule PictureRail.App.Setup do
   def save(_payload, %{section: nil} = state, _deps, _callbacks), do: state
 
   def save(_payload, state, deps, callbacks) do
-    original = Setup.draft(state.section, public(deps))
-    values = Setup.values(state.section, state.draft, original)
+    values = Setup.values(state.section, state.draft, saved(state, deps))
     %{run(state, :save, fn -> callbacks.save.(values) end, callbacks) | message: nil}
   end
 
@@ -429,6 +442,14 @@ defmodule PictureRail.App.Setup do
 
   # -- Tasks --
 
+  # Choices come from the server, with the saved key: there are none to
+  # load for a source that isn't set up yet.
+  defp load_saved_choices(state, deps, callbacks) do
+    if is_map_key(public(deps).photo_sources, state.draft[Setup.type_id()]),
+      do: load_all_choices(state, callbacks),
+      else: state
+  end
+
   defp load_all_choices(state, callbacks) do
     for {name, %Field{type: {:choices, _}} = f} <- Setup.fields(state.section, state.draft),
         reduce: state do
@@ -454,7 +475,9 @@ defmodule PictureRail.App.Setup do
   # the reason there are none (a stored key for another server).
   defp with_source_config(draft, callbacks, fun) do
     fn ->
-      with {:ok, config} <- Setup.source_config(draft, callbacks.stored.("photo_source")),
+      stored = callbacks.stored.({"photo_source", draft[Setup.type_id()]})
+
+      with {:ok, config} <- Setup.source_config(draft, stored),
            do: fun.(config)
     end
   end
@@ -518,11 +541,6 @@ defmodule PictureRail.App.Setup do
   defp public(%{settings: %{settings: public}}), do: public
   defp public(_deps), do: PictureRail.Settings.public(PictureRail.Settings.defaults())
 
-  defp configured?(%{settings: %{configured: configured}}, key),
-    do: Map.get(configured, key, false)
-
-  defp configured?(_deps, _key), do: false
-
   # Joining, or not connected yet: Wi-Fi setup stays up.
   defp wifi_busy?(%{section: :wifi}, %{network: network}),
     do: network.trial != nil or network.status != :connected
@@ -535,7 +553,7 @@ defmodule PictureRail.App.Setup do
       state.section != nil and
         (state.editing != nil or state.pending != %{} or
            wifi_busy?(state, deps) or
-           state.draft != Setup.draft(state.section, public(deps)))
+           state.draft != saved(state, deps))
 
     %{
       section: state.section,

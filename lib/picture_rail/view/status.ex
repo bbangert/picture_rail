@@ -21,8 +21,8 @@ defmodule PictureRail.View.Status do
   def message(_settings, _photos, %{status: :connected}), do: "Tap to set up photos"
   def message(_settings, _photos, _network), do: "Tap to set up Wi-Fi"
 
-  defp photo_message(settings, %{status: status} = photos) do
-    source = source(settings)
+  defp photo_message(_settings, %{status: status} = photos) do
+    source = source(photos)
 
     case status do
       :offline -> "#{if source, do: source.label(), else: "Photos"} offline"
@@ -44,12 +44,13 @@ defmodule PictureRail.View.Status do
     end
   end
 
-  defp source(%{photo_source_type: type}) when is_binary(type) do
+  # The source the status is from (`PictureRail.PhotoSource.combine/1`).
+  defp source(%{source: type}) when is_binary(type) do
     case PhotoSource.module_for(type) do
       {:ok, module} -> module
       :error -> nil
     end
   end
 
-  defp source(_settings), do: nil
+  defp source(_photos), do: nil
 end

@@ -1,12 +1,11 @@
 defmodule PictureRail.PhotoSource.Supervisor do
   @moduledoc """
-  Runs the configured photo source (`PictureRail.PhotoSource`).
+  Runs the photo sources that are turned on (`PictureRail.PhotoSource`).
 
-  Holds the registry the running source is found through (key `:active`,
-  value its module), a dynamic supervisor for the source's process, and
-  `PictureRail.PhotoSource.Manager`, which starts the source of the
-  configured type and swaps it when the type changes or the source is
-  removed from the settings.
+  Holds the registry the running sources are found through
+  (`PictureRail.PhotoSource.via/2`), a dynamic supervisor for their
+  processes, and `PictureRail.PhotoSource.Manager`, which starts and stops
+  them as the settings change.
   """
   use Supervisor
 

@@ -39,7 +39,7 @@ defmodule PictureRail.PhotoSourceTest do
       do: %{status: :online, photos: 1, ready: 1, window: 1, downloading?: false}
   end
 
-  # Another type, so swapping can be seen.
+  # Another type, with more photos, to run beside it.
   defmodule OtherSource do
     @behaviour PhotoSource
 
@@ -49,16 +49,72 @@ defmodule PictureRail.PhotoSourceTest do
     defdelegate check(config), to: FakeSource
     defdelegate child_spec(opts), to: FakeSource
     defdelegate next(server, screen, showing), to: FakeSource
-    defdelegate stats(server), to: FakeSource
 
     def type, do: "other"
     def label, do: "Other"
+
+    def stats(_server),
+      do: %{status: :connecting, photos: 3, ready: 2, window: 5, downloading?: true}
   end
 
-  defp source(module, photo),
-    do: %Settings{
-      photo_source: %Settings.PhotoSource{module: module, config: %{"photo" => photo}}
-    }
+  # One that keeps photos in memory, and says what share it was given.
+  defmodule CachedSource do
+    @behaviour PhotoSource
+
+    defdelegate fields(), to: FakeSource
+    defdelegate validate(config), to: FakeSource
+    defdelegate choices(key, config), to: FakeSource
+    defdelegate check(config), to: FakeSource
+    defdelegate stats(server), to: FakeSource
+
+    def type, do: "cached"
+    def label, do: "Cached"
+    def cached?, do: true
+
+    def child_spec(opts),
+      do: %{
+        id: __MODULE__,
+        start: {Agent, :start_link, [fn -> opts[:share] end, [name: opts[:name]]]}
+      }
+
+    def next(_server, _screen, _showing), do: :none
+  end
+
+  defmodule CachedToo do
+    @behaviour PhotoSource
+
+    defdelegate fields(), to: CachedSource
+    defdelegate validate(config), to: CachedSource
+    defdelegate choices(key, config), to: CachedSource
+    defdelegate check(config), to: CachedSource
+    defdelegate stats(server), to: CachedSource
+    defdelegate child_spec(opts), to: CachedSource
+    defdelegate next(server, screen, showing), to: CachedSource
+    defdelegate cached?(), to: CachedSource
+
+    def type, do: "cached_too"
+    def label, do: "Cached too"
+  end
+
+  # Settings with these sources: `{module, photo}`, or `{module, photo, false}`
+  # for one that is turned off.
+  defp sources(list) do
+    sources =
+      for entry <- list, into: %{} do
+        {module, photo, enabled?} =
+          case entry do
+            {module, photo} -> {module, photo, true}
+            entry -> entry
+          end
+
+        config = %{"photo" => photo, "enabled" => enabled?}
+        {module.type(), %Settings.PhotoSource{module: module, config: config}}
+      end
+
+    %Settings{photo_sources: sources}
+  end
+
+  defp modules(registry), do: for({_pid, module} <- PhotoSource.running(registry), do: module)
 
   setup do
     {:ok, settings} = Agent.start_link(fn -> Settings.defaults() end)
@@ -79,65 +135,146 @@ defmodule PictureRail.PhotoSourceTest do
   end
 
   test "nothing configured: no photo, unconfigured stats", %{registry: registry} do
-    assert PhotoSource.active(registry) == nil
+    assert PhotoSource.running(registry) == []
     assert PhotoSource.next(nil, [], registry) == :none
-    assert PhotoSource.stats(registry) == PhotoSource.unconfigured_stats()
+
+    assert PhotoSource.stats(registry) ==
+             Map.merge(PhotoSource.unconfigured_stats(), %{source: nil, sources: %{}})
   end
 
-  test "starts the configured source and dispatches to it", %{set: set, registry: registry} do
-    set.(source(FakeSource, "a"))
-    assert {pid, FakeSource} = PhotoSource.active(registry)
+  test "starts a source that is turned on and dispatches to it", %{set: set, registry: registry} do
+    set.(sources([{FakeSource, "a"}]))
+    assert [{pid, FakeSource}] = PhotoSource.running(registry)
+    assert PhotoSource.running(registry, FakeSource) == pid
+    assert PhotoSource.running(registry, OtherSource) == nil
     assert {:ok, %{id: "a"}} = PhotoSource.next(nil, [], registry)
-    assert %{status: :online} = PhotoSource.stats(registry)
+    assert %{status: :online, source: "fake"} = PhotoSource.stats(registry)
 
-    # the same type stays running (it follows its settings itself)
-    set.(source(FakeSource, "b"))
-    assert {^pid, FakeSource} = PhotoSource.active(registry)
+    # it stays running when its settings change (it follows them itself)
+    set.(sources([{FakeSource, "b"}]))
+    assert [{^pid, FakeSource}] = PhotoSource.running(registry)
   end
 
-  test "swaps the source when the type changes, stops it when removed", %{
+  test "runs every source that is turned on, and stops one turned off or removed", %{
     set: set,
     registry: registry
   } do
-    set.(source(FakeSource, "a"))
-    {pid, FakeSource} = PhotoSource.active(registry)
+    set.(sources([{FakeSource, "a"}, {OtherSource, "b", false}]))
+    assert modules(registry) == [FakeSource]
+    pid = PhotoSource.running(registry, FakeSource)
     ref = Process.monitor(pid)
 
-    set.(source(OtherSource, "b"))
+    set.(sources([{FakeSource, "a"}, {OtherSource, "b"}]))
+    assert modules(registry) == [FakeSource, OtherSource]
+    # the one that was running was left alone
+    assert PhotoSource.running(registry, FakeSource) == pid
+
+    set.(sources([{FakeSource, "a", false}, {OtherSource, "b"}]))
     assert_receive {:DOWN, ^ref, :process, ^pid, _}
-    assert {_pid, OtherSource} = PhotoSource.active(registry)
+    assert modules(registry) == [OtherSource]
     assert {:ok, %{id: "b"}} = PhotoSource.next(nil, [], registry)
 
     set.(Settings.defaults())
-    assert PhotoSource.active(registry) == nil
+    assert PhotoSource.running(registry) == []
     assert PhotoSource.next(nil, [], registry) == :none
   end
 
-  test "a restarted manager takes over the running source", %{
+  test "photos come from every running source, and their stats are added up", %{
+    set: set,
+    registry: registry
+  } do
+    set.(sources([{FakeSource, "a"}, {OtherSource, "b"}]))
+
+    ids = for _ <- 1..200, {:ok, %{id: id}} = PhotoSource.next(nil, [], registry), do: id
+    assert Enum.sort(Enum.uniq(ids)) == ["a", "b"]
+    # the one with three photos to the other's one comes more often
+    assert Enum.count(ids, &(&1 == "b")) > Enum.count(ids, &(&1 == "a"))
+
+    assert %{
+             status: :online,
+             source: "fake",
+             photos: 4,
+             ready: 3,
+             window: 6,
+             downloading?: true,
+             sources: %{"fake" => %{photos: 1}, "other" => %{status: :connecting}}
+           } = PhotoSource.stats(registry)
+  end
+
+  test "a source with nothing ready leaves it to the others", %{set: set, registry: registry} do
+    set.(sources([{FakeSource, "a"}, {CachedSource, nil}]))
+    for _ <- 1..20, do: assert({:ok, %{id: "a"}} = PhotoSource.next(nil, [], registry))
+  end
+
+  test "sources that keep photos in memory share it", %{set: set, registry: registry} do
+    share = fn module -> registry |> PhotoSource.running(module) |> Agent.get(& &1) end
+
+    set.(sources([{FakeSource, "a"}, {CachedSource, nil}]))
+    assert share.(CachedSource) == 1.0
+    pid = PhotoSource.running(registry, CachedSource)
+
+    # another one: both are started with half
+    set.(sources([{FakeSource, "a"}, {CachedSource, nil}, {CachedToo, nil}]))
+    assert share.(CachedSource) == 0.5
+    assert share.(CachedToo) == 0.5
+    refute Process.alive?(pid)
+
+    set.(sources([{CachedSource, nil, false}, {CachedToo, nil}]))
+    assert share.(CachedToo) == 1.0
+  end
+
+  test "the status is the best there is, and the first source's when none works" do
+    stats = fn status -> %{PhotoSource.unconfigured_stats() | status: status} end
+
+    assert %{status: :online, source: "icloud"} =
+             PhotoSource.combine(%{"immich" => stats.(:offline), "icloud" => stats.(:online)})
+
+    assert %{status: :connecting, source: "uploads"} =
+             PhotoSource.combine(%{
+               "immich" => stats.(:offline),
+               "uploads" => stats.(:connecting)
+             })
+
+    assert %{status: :invalid_key, source: "immich"} =
+             PhotoSource.combine(%{"uploads" => stats.(:empty), "immich" => stats.(:invalid_key)})
+  end
+
+  test "sources are drawn by weight, those without any last" do
+    assert PhotoSource.by_weight([]) == []
+    assert PhotoSource.by_weight([{:a, 0}]) == [:a]
+
+    firsts = for _ <- 1..300, do: hd(PhotoSource.by_weight([{:a, 1}, {:b, 9}, {:c, 0}]))
+    assert :c not in firsts
+    assert Enum.count(firsts, &(&1 == :b)) > Enum.count(firsts, &(&1 == :a))
+    assert List.last(PhotoSource.by_weight([{:c, 0}, {:a, 1}, {:b, 9}])) == :c
+  end
+
+  test "a restarted manager starts the sources again", %{
     set: set,
     registry: registry,
     sup: sup,
     manager: manager
   } do
-    set.(source(FakeSource, "a"))
-    {pid, FakeSource} = PhotoSource.active(registry)
+    set.(sources([{FakeSource, "a"}]))
+    pid = PhotoSource.running(registry, FakeSource)
+    ref = Process.monitor(pid)
 
     manager_pid = Process.whereis(manager)
-    ref = Process.monitor(manager_pid)
     Process.exit(manager_pid, :kill)
-    assert_receive {:DOWN, ^ref, :process, ^manager_pid, :killed}
-    # the supervisor has handled the exit, and started a new one
+    # the supervisor has started a new one, which no longer knows the old
+    # source's process: it's replaced, not run twice
+    assert_receive {:DOWN, ^ref, :process, ^pid, _}
+
     assert {_, new_pid, _, _} =
              List.keyfind(Supervisor.which_children(sup), PhotoSource.Manager, 0)
 
     assert is_pid(new_pid) and new_pid != manager_pid
+    PhotoSource.Supervisor.refresh(sup)
+    assert [{other, FakeSource}] = PhotoSource.running(registry)
+    assert other != pid
 
-    # the same source, kept; then swapped as usual
-    set.(source(FakeSource, "b"))
-    assert {^pid, FakeSource} = PhotoSource.active(registry)
-    set.(source(OtherSource, "c"))
-    assert {_other, OtherSource} = PhotoSource.active(registry)
-    refute Process.alive?(pid)
+    set.(sources([{OtherSource, "c"}]))
+    assert modules(registry) == [OtherSource]
   end
 
   test "module lookup by type" do
@@ -145,5 +282,8 @@ defmodule PictureRail.PhotoSourceTest do
     assert PhotoSource.module_for("nope") == :error
     assert PhotoSource.types() == ["immich", "icloud", "uploads"]
     assert PhotoSource.status_message(FakeSource, :weird) == nil
+    assert [%{key: "enabled", type: :toggle, default: true} | _] = PhotoSource.fields(FakeSource)
+    assert PhotoSource.cached?(PictureRail.Immich.Source)
+    refute PhotoSource.cached?(PictureRail.Uploads.Source)
   end
 end

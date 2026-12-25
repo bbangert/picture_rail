@@ -21,13 +21,15 @@ defmodule PictureRail.View.SetupPage do
   @row_h 84
   @error_h 30
   @choice_h 72
+  # a source's pill has a second line
+  @tab_h 96
   # Every control pill on a Setup page is this wide (the widest label,
   # "NEXT: PHOTOS", fits), and list pills are a column wide, so pills
   # line up as LCARS panels do.
   @control_w 200
   @row_gap 12
-  # The overview's section pills: the widest summary ("Immich · 12 albums
-  # · 12345 photos") fits.
+  # The overview's section pills: the widest summary ("Immich + Uploads ·
+  # 12345 photos") fits.
   @section_w 480
   @section_h 96
   # LCARS.heading/2's height
@@ -50,22 +52,18 @@ defmodule PictureRail.View.SetupPage do
 
   def section_summary(:wifi, _settings, _photos, _network), do: "Not connected"
 
-  def section_summary(:photo_source, %{settings: %{photo_source: %{} = source}}, photos, _) do
-    label =
-      case PhotoSource.module_for(source["type"] || "") do
-        {:ok, module} -> module.label()
-        :error -> source["type"]
-      end
+  def section_summary(:photo_source, %{settings: %{photo_sources: sources}}, photos, _)
+      when map_size(sources) > 0 do
+    case for module <- PhotoSource.sources(), on?(sources, module), do: module.label() do
+      [] ->
+        "Turned off"
 
-    # only a source that has albums (Immich) counts them
-    albums =
-      case Map.get(source, "album_ids") do
-        nil -> []
-        [one] when is_binary(one) -> ["1 album"]
-        ids -> ["#{length(ids)} albums"]
-      end
+      [_, _, _ | _] = labels ->
+        Enum.join(["#{length(labels)} sources" | photo_count(photos)], " · ")
 
-    Enum.join([label] ++ albums ++ photo_count(photos), " · ")
+      labels ->
+        Enum.join([Enum.join(labels, " + ") | photo_count(photos)], " · ")
+    end
   end
 
   def section_summary(:home_assistant, %{settings: %{home_assistant: %{"url" => url}}}, _, _)
@@ -80,6 +78,8 @@ defmodule PictureRail.View.SetupPage do
     do: "Every #{seconds(slideshow.interval_ms)} · fade #{seconds(slideshow.fade_ms)}"
 
   def section_summary(_section, _settings, _photos, _network), do: "Not set up"
+
+  defp on?(sources, module), do: sources[module.type()]["enabled"] == true
 
   defp photo_count(%{status: :online, photos: n}) when n > 0, do: ["#{n} photos"]
   defp photo_count(%{status: :offline}), do: ["offline"]
@@ -555,34 +555,41 @@ defmodule PictureRail.View.SetupPage do
     [heading, {:row, 72, [join, back], heading}] ++ message
   end
 
-  # A row of the known sources, when there's more than one to choose from.
+  # A row of the known sources, when there's more than one: the one being
+  # edited is lit, and each says whether it's turned on (as saved).
   defp source_picker(ctx, %{section: :photo_source, draft: draft}, color) do
     case PhotoSource.sources() do
       [_only] ->
         []
 
       sources ->
-        heading = {:heading, color, "Source"}
+        heading = {:heading, color, "Sources"}
         current = Setup.source(draft)
         per_row = Kernel.max(ctx.cols - 1, 1)
+        saved = ctx.settings.settings.photo_sources
 
         pills =
           for module <- sources do
             LCARS.pill(
               label: String.upcase(module.label()),
+              sub: source_state(saved[module.type()]),
               fill: choice_fill(color, module == current),
-              height: @choice_h,
+              height: @tab_h,
               width: px(column_w(ctx, per_row)),
               attrs: [Event.on_press(event(ctx.setup, :set_type, module.type()))]
             )
           end
 
-        rows = pills |> Enum.chunk_every(per_row) |> Enum.map(&{:row, @choice_h, &1, heading})
+        rows = pills |> Enum.chunk_every(per_row) |> Enum.map(&{:row, @tab_h, &1, heading})
         [heading | rows]
     end
   end
 
   defp source_picker(_ctx, _setup, _color), do: []
+
+  defp source_state(%{"enabled" => true}), do: "On"
+  defp source_state(%{}), do: "Off"
+  defp source_state(nil), do: "Not set up"
 
   defp field_blocks(ctx, {:toggle, id, label, on?, error}, color) do
     control =

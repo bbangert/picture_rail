@@ -202,7 +202,7 @@ defmodule PictureRail.App.SlideshowTest do
       state = Slideshow.tick(%{state | next: nil}, deps, stuck)
       monitor = Process.monitor(state.next.looking.pid)
 
-      other = put_in(deps.settings.settings[:photo_source], %{"type" => "uploads"})
+      other = put_in(deps.settings.settings[:photo_sources], %{"uploads" => %{"enabled" => true}})
       state = Slideshow.tick(state, other, %{stuck | next_photo: fn _, _ -> :none end})
       assert_receive {:DOWN, ^monitor, _, _, :killed}
       assert %{current: %{id: "p1"}, next: nil} = Slideshow.expose(state, other, nil)

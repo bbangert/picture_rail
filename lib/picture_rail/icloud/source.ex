@@ -60,7 +60,7 @@ defmodule PictureRail.ICloud.Source do
     errors =
       for {link, n} <- Enum.with_index(Field.links(links), 1),
           not Regex.match?(@link, link),
-          do: "photo_source.links.#{n} is not an iCloud shared album link"
+          do: "photo_sources.icloud.links.#{n} is not an iCloud shared album link"
 
     if errors == [], do: {:ok, config}, else: {:error, errors}
   end
@@ -103,12 +103,18 @@ defmodule PictureRail.ICloud.Source do
   defp describe(_reason), do: "Unexpected answer from iCloud"
 
   @impl PictureRail.PhotoSource
+  def cached?, do: true
+
+  @impl PictureRail.PhotoSource
   def child_spec(opts) do
     opts
     |> Keyword.fetch!(:name)
     |> Cache.supervised(
       api: Client,
       label: label(),
+      type: type(),
+      dir: PictureRail.Paths.photo_cache_dir(type()),
+      max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0)),
       config: &icloud/1,
       # the client lists only the albums it was given
       select: fn albums, _config -> albums end
@@ -126,16 +132,16 @@ defmodule PictureRail.ICloud.Source do
   def status_message(_status), do: nil
 
   @doc """
-  What the client connects with, from the settings; `nil` when the photo
-  source isn't iCloud.
+  What the client connects with, from the settings; `nil` when iCloud
+  isn't set up, or is turned off.
   """
   @spec icloud(Settings.t()) :: Albums.t() | nil
-  def icloud(%Settings{photo_source: %Settings.PhotoSource{module: __MODULE__, config: config}}) do
-    case ids(config["links"]) do
-      {:ok, ids} -> %Albums{ids: ids}
-      {:error, _message} -> nil
+  def icloud(%Settings{} = settings) do
+    with %Settings.PhotoSource{config: config} <- Settings.enabled(settings, __MODULE__),
+         {:ok, ids} <- ids(config["links"]) do
+      %Albums{ids: ids}
+    else
+      _ -> nil
     end
   end
-
-  def icloud(%Settings{}), do: nil
 end

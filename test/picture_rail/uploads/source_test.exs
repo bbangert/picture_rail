@@ -141,7 +141,7 @@ defmodule PictureRail.Uploads.SourceTest do
     # nothing running: nothing to tell
     assert Source.changed(registry) == :ok
 
-    start(ctx, name: {:via, Registry, {registry, :active, Source}})
+    start(ctx, name: PhotoSource.via(registry, Source))
     assert_receive {:stats, %{photos: 0}}
 
     add(ctx, "new")

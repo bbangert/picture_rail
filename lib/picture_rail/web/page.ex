@@ -33,9 +33,10 @@ defmodule PictureRail.Web.Page do
   end
 
   @doc """
-  A section's form. `assigns`: `:section`, `:inputs`, `:types` (`[{type,
-  label}]`, more than one shows a picker), `:type`, `:message` (`{:ok |
-  :error, text}` or `nil`).
+  A section's form. `assigns`: `:section`, `:inputs`, `:types` (the photo
+  sources, `[{type, label, on?}]`: more than one shows a link to each),
+  `:type` (the source the form is about), `:message` (`{:ok | :error,
+  text}` or `nil`).
   """
   @spec section(String.t(), map()) :: String.t()
   def section(csrf, assigns) do
@@ -207,6 +208,9 @@ defmodule PictureRail.Web.Page do
     .pill.back { background: var(--bluey); }
     .pills { display: flex; flex-direction: column; gap: 12px; }
     .pills .pill { background: var(--sky); text-align: left; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; }
+    .tab { padding: 10px 18px; border-radius: 999px; color: #000; background: #556; text-decoration: none; text-transform: uppercase; letter-spacing: 1px; }
+    .tab.current { background: var(--sky); } .tab span { font-size: 13px; opacity: .75; }
     .message { padding: 12px 16px; border-radius: 12px; background: #1a1a24; }
     .message:empty { margin: 0; padding: 0; }
     .message.ok { color: var(--sky); } .message.error { color: var(--red); }
@@ -277,10 +281,11 @@ defmodule PictureRail.Web.Page do
     <form method="post" action="/settings/<%= h(Form.slug(a.section)) %>">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
     <%!-- what Enter in an input presses: the form's first button --%><button class="default" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
-    <%= if a.section == :photo_source and length(a.types) > 1 do %><div class="field"><label for="type">Source</label>
-    <select id="type" name="type"><%= for {type, label} <- a.types do %><option value="<%= h(type) %>"<%= if type == a.type, do: " selected" %>><%= h(label) %></option><% end %></select>
-    <p class="help">Changing it starts that source afresh when you save.</p></div>
-    <% else %><input type="hidden" name="type" value="<%= h(a.type) %>"><% end %>
+    <%= if a.section == :photo_source and length(a.types) > 1 do %><nav class="tabs" aria-label="Photo sources">
+    <%= for {type, label, on?} <- a.types do %><a class="tab<%= if type == a.type, do: " current" %>" href="/settings/photo_source?type=<%= h(type) %>"<%= if type == a.type, do: ~s( aria-current="page") %>><%= h(label) %> <span><%= if on?, do: "on", else: "off" %></span></a>
+    <% end %></nav>
+    <p class="note lead">The frame shows the photos of every source that is turned on.</p>
+    <% end %><input type="hidden" name="type" value="<%= h(a.type) %>">
     <%= for i <- a.inputs do %><div class="field">
     <%= if labelled?(i) do %><label for="<%= dom_id(i.id) %>"><%= h(i.field.label) %></label><% end %>
     <%= if i.field.type in [{:choices, :multi}, :links] do %><label><%= h(i.field.label) %></label><% end %>
@@ -289,6 +294,7 @@ defmodule PictureRail.Web.Page do
     <%= if i.error do %><p class="error"><%= h(i.error) %></p><% end %>
     </div>
     <% end %>
+    <%= if a.section == :photo_source and a.type == "uploads" do %><p class="note"><a href="/photos">Add or remove uploaded photos</a></p><% end %>
     <div class="buttons">
     <button type="submit" name="action" value="save">Save</button>
     <%= if a.section == :photo_source do %><button class="second" type="submit" name="action" value="test">Test</button><% end %>
@@ -305,7 +311,7 @@ defmodule PictureRail.Web.Page do
     ~S"""
     <h1>Add photos</h1>
     <%= case a.message do %><% {kind, text} -> %><p class="message <%= h(kind) %>"><%= h(text) %></p><% nil -> %><% end %>
-    <%= if not a.active? do %><p class="note lead">The frame shows these when its photo source is Uploads. <a href="/settings/photo_source">Choose the source</a></p><% end %>
+    <%= if not a.active? do %><p class="note lead">The frame shows these when Uploads is turned on. <a href="/settings/photo_source?type=uploads">Turn it on</a></p><% end %>
     <form id="upload" method="post" action="/photos" enctype="multipart/form-data" data-max-edge="<%= h(a.max_edge) %>">
     <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
     <div class="field"><label for="files">Photos</label>

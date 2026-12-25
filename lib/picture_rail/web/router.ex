@@ -9,8 +9,9 @@ defmodule PictureRail.Web.Router do
       with the code filled in; only `POST /pair` checks it, so a link
       preview can't use the code up
     * `GET /settings/:section`, `POST /settings/:section` (`action`
-      `save`, `test` for the photo source, or `add` and `remove:...` for
-      a list of links, which change the form and save nothing)
+      `save`, `test` for a photo source, or `add` and `remove:...` for
+      a list of links, which change the form and save nothing). The photo
+      sources are one section, a source at a time: `type` says which
     * `GET /photos`: the uploaded photos (`PictureRail.Uploads`) and the
       form that adds more; `POST /photos` takes one photo (`photo`, a
       multipart file) from the page's script, which resizes it first;
@@ -119,7 +120,7 @@ defmodule PictureRail.Web.Router do
     with_section(conn, slug, fn section ->
       message = if conn.params["saved"] == "1", do: {:ok, "Saved"}
       settings = Watcher.current(server(conn, :watcher))
-      draft = Setup.draft(section, Settings.public(settings))
+      draft = saved_draft(section, Settings.public(settings), conn.params["type"])
       render_section(conn, 200, section, draft, settings, %{}, message)
     end)
   end
@@ -279,7 +280,7 @@ defmodule PictureRail.Web.Router do
       photos: Uploads.list(uploads_dir(conn)),
       max_photos: Uploads.max_photos(),
       max_edge: max_edge(),
-      active?: match?(%Settings.PhotoSource{module: Uploads.Source}, settings.photo_source),
+      active?: Settings.enabled(settings, Uploads.Source) != nil,
       message: message
     }
 
@@ -327,12 +328,18 @@ defmodule PictureRail.Web.Router do
     end
   end
 
+  # What's saved of a section: of the photo source of `type`, for those.
+  defp saved_draft(:photo_source, public, type), do: Form.source_draft(public, type)
+  defp saved_draft(section, public, _type), do: Setup.draft(section, public)
+
   defp save(conn, section, draft, settings, watcher) do
-    original = Setup.draft(section, Settings.public(settings))
+    type = draft[Setup.type_id()]
+    original = saved_draft(section, Settings.public(settings), type)
 
     case Watcher.update(Setup.values(section, draft, original), watcher) do
       :ok ->
-        redirect(conn, "/settings/#{Form.slug(section)}?saved=1")
+        query = if type, do: "type=#{URI.encode_www_form(type)}&saved=1", else: "saved=1"
+        redirect(conn, "/settings/#{Form.slug(section)}?#{query}")
 
       {:error, messages} ->
         {errors, rest} = Setup.field_errors(section, draft, messages)
@@ -345,7 +352,7 @@ defmodule PictureRail.Web.Router do
   # A link added or taken out: the form again, not saved yet.
   defp edited(conn, section, draft, settings, done) do
     message =
-      if draft == Setup.draft(section, Settings.public(settings)),
+      if draft == saved_draft(section, Settings.public(settings), draft[Setup.type_id()]),
         do: nil,
         else: {:ok, retype(done <> ". Save to keep the change.", draft)}
 
@@ -361,7 +368,7 @@ defmodule PictureRail.Web.Router do
         module ->
           result =
             with {:ok, config} <-
-                   Setup.source_config(draft, Settings.values(settings, "photo_source")),
+                   Setup.source_config(draft, Settings.values(settings, source_name(draft))),
                  do: module.check(config)
 
           case result do
@@ -386,7 +393,7 @@ defmodule PictureRail.Web.Router do
     assigns = %{
       section: section,
       inputs: Form.inputs(section, draft, public, errors, choices(section, draft, settings)),
-      types: for(m <- PhotoSource.sources(), do: {m.type(), m.label()}),
+      types: for(m <- PhotoSource.sources(), do: {m.type(), m.label(), on?(public, m.type())}),
       type: draft[Setup.type_id()],
       message: message
     }
@@ -394,16 +401,18 @@ defmodule PictureRail.Web.Router do
     html(conn, status, Page.section(csrf(), assigns))
   end
 
+  defp on?(public, type), do: public.photo_sources[type]["enabled"] == true
+
   # Choices (albums) come from the saved source: they need its saved
   # credentials, which a form only has when they're pasted again.
   defp choices(:photo_source, draft, settings) do
-    saved = Settings.values(settings, "photo_source")
+    saved = Settings.values(settings, source_name(draft))
     module = Setup.source(draft)
 
     for {name, %Setup.Field{type: {:choices, _}} = f} <- Setup.fields(:photo_source, draft),
         into: %{} do
       result =
-        if module && saved && saved["type"] == module.type(),
+        if module && saved,
           do: module.choices(f.key, saved),
           else: {:error, "Save the connection first, then choose here."}
 
@@ -412,6 +421,8 @@ defmodule PictureRail.Web.Router do
   end
 
   defp choices(_section, _draft, _settings), do: %{}
+
+  defp source_name(draft), do: {"photo_source", draft[Setup.type_id()]}
 
   # -- Plumbing --
 

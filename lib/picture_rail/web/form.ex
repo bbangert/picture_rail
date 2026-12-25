@@ -46,7 +46,7 @@ defmodule PictureRail.Web.Form do
   @doc """
   The draft a posted form makes: what's saved (`public`, from
   `PictureRail.Settings.public/1`), with the shown inputs' values over it.
-  A photo source of another type than the saved one starts afresh.
+  For the photo sources it's about the one the form names (`type`).
   """
   @spec draft(Setup.section(), map(), map()) :: Setup.draft()
   def draft(section, params, public) do
@@ -86,16 +86,20 @@ defmodule PictureRail.Web.Form do
   @spec remove_action(Setup.id(), non_neg_integer()) :: String.t()
   def remove_action(id, index), do: "remove:#{shown_id(id)}:#{index}"
 
-  defp base_draft(:photo_source, params, public) do
-    saved = Setup.draft(:photo_source, public)
-    type = params["type"]
-
-    if is_binary(type) and type in PhotoSource.types() and type != saved[Setup.type_id()],
-      do: Setup.draft(:photo_source, %{photo_source: %{"type" => type}}),
-      else: saved
-  end
+  defp base_draft(:photo_source, params, public), do: source_draft(public, params["type"])
 
   defp base_draft(section, _params, public), do: Setup.draft(section, public)
+
+  @doc """
+  A fresh draft of the photo source of a `type` (a request's `type`): the
+  one `PictureRail.Setup.draft/2` picks when it isn't one the frame knows.
+  """
+  @spec source_draft(map(), term()) :: Setup.draft()
+  def source_draft(public, type) do
+    if is_binary(type) and type in PhotoSource.types(),
+      do: Setup.draft(:photo_source, public, type),
+      else: Setup.draft(:photo_source, public)
+  end
 
   defp map_param(params, key) do
     case Map.get(params, key) do

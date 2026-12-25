@@ -9,7 +9,6 @@ defmodule PictureRail.App.SetupTest do
   @moduletag :tmp_dir
 
   @immich %{
-    "type" => "immich",
     "url" => "https://photos.example.com",
     "api_key" => "secret-key",
     "album_ids" => ["a1"]
@@ -17,7 +16,7 @@ defmodule PictureRail.App.SetupTest do
 
   defp deps(map) do
     {:ok, settings} = Settings.parse(map)
-    configured = %{photo_source: settings.photo_source != nil, home_assistant: false}
+    configured = %{photo_source: Settings.enabled(settings) != [], home_assistant: false}
     %{settings: %{settings: Settings.public(settings), configured: configured}}
   end
 
@@ -88,22 +87,61 @@ defmodule PictureRail.App.SetupTest do
       Req.Test.json(conn, [%{"id" => "a1", "albumName" => "Frame", "assetCount" => 2}])
     end)
 
-    deps = deps(%{"photo_source" => @immich})
+    deps = deps(%{"photo_sources" => %{"immich" => @immich}})
     state = open(:photo_source, deps, callbacks())
     id = {"photo_source", "album_ids"}
     assert state.choices[id] == :loading
     assert exposed(state, deps).busy?
 
     state = settle(state)
-    assert_received {:stored, "photo_source"}
+    assert_received {:stored, {"photo_source", "immich"}}
     assert {:ok, [{"a1", "Frame (2 photos)"}]} = state.choices[id]
 
     state = Controller.toggle_choice({id, "a2"}, state)
     assert state.draft[id] == ["a1", "a2"]
   end
 
+  test "each photo source is edited on its own, and turned on and off" do
+    sources = %{"immich" => @immich, "uploads" => %{"enabled" => false}}
+    deps = deps(%{"photo_sources" => sources})
+    Req.Test.stub(PictureRail.Immich.Source, fn conn -> Req.Test.json(conn, []) end)
+    enabled = {"photo_source", "enabled"}
+
+    # opens on the one that is turned on
+    state = open(:photo_source, deps, callbacks()) |> settle()
+    assert state.draft[{"photo_source", "type"}] == "immich"
+    assert state.draft[enabled] == true
+
+    # another source: what's saved of it, and nothing to load for it
+    uploads = Controller.set_type("uploads", state, deps, callbacks())
+    assert uploads.draft == %{{"photo_source", "type"} => "uploads", enabled => false}
+    assert uploads.pending == %{}
+    refute exposed(uploads, deps).busy?
+
+    on = Controller.toggle(enabled, uploads)
+    assert exposed(on, deps).busy?
+    saved = Controller.save(nil, on, deps, callbacks()) |> settle()
+    assert_received {:save, %{"photo_source" => %{"type" => "uploads", "enabled" => true}}}
+    assert saved.message == {:ok, "Saved"}
+
+    # discarding stays with the source being edited
+    assert Controller.discard(nil, on, deps).draft == uploads.draft
+
+    # one that isn't set up has no saved key to load albums with
+    icloud = Controller.set_type("icloud", state, deps, callbacks())
+    assert icloud.draft[{"photo_source", "type"}] == "icloud"
+    assert icloud.pending == %{}
+
+    # back to the first: its saved settings, not a blank form
+    back = Controller.set_type("immich", uploads, deps, callbacks()) |> settle()
+    assert back.draft[{"photo_source", "url"}] == "https://photos.example.com"
+    assert_received {:stored, {"photo_source", "immich"}}
+
+    assert Controller.set_type("flickr", state, deps, callbacks()) == state
+  end
+
   test "a result for an editor that moved on is dropped" do
-    deps = deps(%{"photo_source" => @immich})
+    deps = deps(%{"photo_sources" => %{"immich" => @immich}})
     Req.Test.stub(PictureRail.Immich.Source, fn conn -> Req.Test.json(conn, []) end)
     _loading = open(:photo_source, deps, callbacks())
     moved_on = open(:display, deps, callbacks())
@@ -117,7 +155,7 @@ defmodule PictureRail.App.SetupTest do
   end
 
   test "save sends only typed secrets, and errors land on their fields" do
-    deps = deps(%{"photo_source" => @immich})
+    deps = deps(%{"photo_sources" => %{"immich" => @immich}})
     state = open(:home_assistant, deps, callbacks())
     state = Controller.set({{"home_assistant", "url"}, "http://ha"}, state)
 
@@ -164,7 +202,7 @@ defmodule PictureRail.App.SetupTest do
   end
 
   test "test runs the source's check with the draft" do
-    deps = deps(%{"photo_source" => @immich})
+    deps = deps(%{"photo_sources" => %{"immich" => @immich}})
 
     Req.Test.stub(PictureRail.Immich.Source, fn conn ->
       conn |> Plug.Conn.put_status(401) |> Req.Test.json(%{})
@@ -192,7 +230,7 @@ defmodule PictureRail.App.SetupTest do
   test "nothing typed stays out of what's exposed" do
     # opening loads the albums: something has to answer
     Req.Test.stub(PictureRail.Immich.Source, fn conn -> Req.Test.json(conn, []) end)
-    deps = deps(%{"photo_source" => @immich})
+    deps = deps(%{"photo_sources" => %{"immich" => @immich}})
     state = %{open(:photo_source, deps, callbacks()) | pending: %{}}
     state = Controller.set({{"photo_source", "api_key"}, %Secret{value: "typed-key"}}, state)
     refute inspect(exposed(state, deps)) =~ "typed-key"
@@ -201,7 +239,7 @@ defmodule PictureRail.App.SetupTest do
 
   describe "the keyboard" do
     setup do
-      deps = deps(%{"photo_source" => @immich})
+      deps = deps(%{"photo_sources" => %{"immich" => @immich}})
       state = %{open(:home_assistant, deps, callbacks()) | pending: %{}}
       %{deps: deps, state: Controller.set({{"home_assistant", "url"}, "http://ha"}, state)}
     end
@@ -381,7 +419,10 @@ defmodule PictureRail.App.SetupTest do
 
     test "a wrong link is marked, until the list changes" do
       {state, deps} = links_editor()
-      save = callbacks(save: fn _ -> {:error, ["photo_source.links.2 is not an album"]} end)
+
+      save =
+        callbacks(save: fn _ -> {:error, ["photo_sources.icloud.links.2 is not an album"]} end)
+
       state = Controller.save(nil, state, deps, save) |> settle()
       assert state.errors == %{link(1) => "is not an album"}
       assert Controller.set({link(1), "x"}, Controller.edit(link(1), state)).errors == %{}

@@ -30,9 +30,13 @@ defmodule PictureRail.Paths do
   @spec old_cache_dir() :: Path.t()
   def old_cache_dir, do: Path.join(data_dir(), "cache")
 
-  @doc "Downloaded photos and Live Photo clips, of whichever source is running."
+  @doc "Downloaded photos and Live Photo clips: a directory in it for each source."
   @spec photo_cache_dir() :: Path.t()
   def photo_cache_dir, do: Path.join(memory_dir(), "photos")
+
+  @doc "The downloaded photos of the photo source of a `type`."
+  @spec photo_cache_dir(String.t()) :: Path.t()
+  def photo_cache_dir(type), do: Path.join(photo_cache_dir(), type)
 
   @doc "Photos uploaded from the settings web page (`PictureRail.Uploads`)."
   @spec uploads_dir() :: Path.t()
@@ -48,5 +52,8 @@ defmodule PictureRail.Paths do
   has to add it, or its photos show as a red cross.
   """
   @spec photo_dirs() :: [Path.t()]
-  def photo_dirs, do: [photo_cache_dir(), uploads_dir()]
+  def photo_dirs do
+    cached = for type <- PictureRail.PhotoSource.types(), do: photo_cache_dir(type)
+    [photo_cache_dir(), uploads_dir() | cached]
+  end
 end

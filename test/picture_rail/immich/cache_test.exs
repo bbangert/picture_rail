@@ -129,13 +129,16 @@ defmodule PictureRail.Immich.CacheTest do
 
   defp settings(window) do
     %Settings{
-      photo_source: %Settings.PhotoSource{
-        module: PictureRail.Immich.Source,
-        config: %{
-          "url" => "http://immich",
-          "api_key" => "k",
-          "album_ids" => ["a1"],
-          "album_names" => []
+      photo_sources: %{
+        "immich" => %Settings.PhotoSource{
+          module: PictureRail.Immich.Source,
+          config: %{
+            "enabled" => true,
+            "url" => "http://immich",
+            "api_key" => "k",
+            "album_ids" => ["a1"],
+            "album_names" => []
+          }
         }
       },
       cache: %{window: window, include_live_photos: true}

@@ -44,9 +44,11 @@ defmodule PictureRail.Immich.Cache do
 
   A manifest next to the photos lists the window, so it survives a restart
   of this process. Files are checked on start (present, non-empty, a JPEG or
-  PNG header); anything else in the directory is removed. The sources share
-  the directory, and the manifest says whose photos they are (`:label`):
-  another's are removed, but for those on screen.
+  PNG header); anything else in the directory is removed. Each source has
+  a directory of its own (`PictureRail.Paths.photo_cache_dir/1`) and its
+  share of the memory (`max_bytes/1`), so two can run side by side. The
+  manifest says whose photos they are (`:label`): another's are removed,
+  but for those on screen.
 
   Every Immich request (connecting, listing albums and photos, downloads)
   runs in a task, so the process only ever does in-memory work and `next/3`
@@ -58,9 +60,9 @@ defmodule PictureRail.Immich.Cache do
 
   It is the process of the Immich photo source (`PictureRail.Immich.Source`)
   and of the iCloud one (`PictureRail.ICloud.Source`), which passes its own
-  `:api`, `:config`, `:select` and `:label`; "Immich" here stands for
-  whichever server it is. `supervised/2` is the child spec both use.
-  Status (reported to the `:photos` controller): `:unconfigured`,
+  `:api`, `:config`, `:select`, `:label` and `:type`; "Immich" here stands
+  for whichever server it is. `supervised/2` is the child spec both use.
+  Status (reported to the `:photos` controller, under `:type`): `:unconfigured`,
   `:connecting`, `:online`, `:offline`, `:invalid_key`,
   `{:missing_permission, message}` or `:no_albums`.
   """
@@ -100,8 +102,17 @@ defmodule PictureRail.Immich.Cache do
     task_sup: PictureRail.TaskSup,
     app: PictureRail.App,
     # names the server in the log
-    label: "Immich"
+    label: "Immich",
+    # the photo source's type: whose stats they are
+    type: "immich"
   ]
+
+  @doc """
+  The most a source's files take when `share` of the memory for downloaded
+  photos is its own (`1.0`: all of it).
+  """
+  @spec max_bytes(number()) :: pos_integer()
+  def max_bytes(share), do: trunc(@defaults[:max_bytes] * share)
 
   # -- API --
 
@@ -136,8 +147,8 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # Next to the cache's name: in its registry, or beside its atom.
-  defp tasks_name({:via, Registry, {registry, _key, _value}}),
-    do: {:via, Registry, {registry, {__MODULE__, :tasks}}}
+  defp tasks_name({:via, Registry, {registry, key, _value}}),
+    do: {:via, Registry, {registry, {__MODULE__, :tasks, key}}}
 
   defp tasks_name(name) when is_atom(name), do: Module.concat(name, Tasks)
 
@@ -184,7 +195,7 @@ defmodule PictureRail.Immich.Cache do
       config_fun: Keyword.get(opts, :config, &Source.immich/1),
       select_fun: Keyword.get(opts, :select, &select_albums/2),
       settings_fun: Keyword.get(opts, :settings, &Settings.current/0),
-      notify: Keyword.get(opts, :notify, &notify_app/1),
+      notify: Keyword.get(opts, :notify, &notify_app(opts[:type], &1)),
       immich: nil,
       window: 25,
       include_live?: true,
@@ -1064,9 +1075,9 @@ defmodule PictureRail.Immich.Cache do
     %{state | timer: nil}
   end
 
-  defp notify_app(stats) do
+  defp notify_app(type, stats) do
     if Process.whereis(PictureRail.App),
-      do: Solve.dispatch(PictureRail.App, :photos, :stats, stats)
+      do: Solve.dispatch(PictureRail.App, :photos, :stats, {type, stats})
 
     :ok
   end

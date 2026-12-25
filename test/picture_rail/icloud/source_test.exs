@@ -176,21 +176,35 @@ defmodule PictureRail.ICloud.SourceTest do
           "https://photos.icloud.com/shared/album/",
           ["nonsense", @link]
         ] do
-      assert {:error, ["photo_source.links.1 is not an iCloud" <> _]} =
+      assert {:error, ["photo_sources.icloud.links.1 is not an iCloud" <> _]} =
                Source.validate(config(links))
     end
 
-    assert {:error, ["photo_source.links.2 is not" <> _, "photo_source.links.3 is not" <> _]} =
+    assert {:error,
+            [
+              "photo_sources.icloud.links.2 is not" <> _,
+              "photo_sources.icloud.links.3 is not" <> _
+            ]} =
              Source.validate(config([@link, "nope", "neither"]))
 
     assert {:error, _} = Source.choices("links", config(@link))
   end
 
   test "the settings file selects it, and the cache gets the albums' ids" do
-    section = %{"type" => "icloud", "links" => "#{@link} #{@link}"}
-    assert {:ok, settings} = Settings.parse(%{"photo_source" => section})
+    section = %{"links" => "#{@link} #{@link}"}
+    assert {:ok, settings} = Settings.parse(%{"photo_sources" => %{"icloud" => section}})
     assert %{ids: [@id]} = Source.icloud(settings)
     assert Source.icloud(%Settings{}) == nil
+
+    # turned off, it has no albums to show
+    off = %{"photo_sources" => %{"icloud" => Map.put(section, "enabled", false)}}
+    assert {:ok, settings} = Settings.parse(off)
+    assert Source.icloud(settings) == nil
+
+    # as files had it when there was one source at a time
+    older = %{"photo_source" => Map.put(section, "type", "icloud")}
+    assert {:ok, settings} = Settings.parse(older)
+    assert %{ids: [@id]} = Source.icloud(settings)
   end
 
   test "the check says what's wrong" do
@@ -217,8 +231,9 @@ defmodule PictureRail.ICloud.SourceTest do
   # -- Listing --
 
   test "album links stay out of what's logged" do
-    source = %Settings.PhotoSource{module: Source, config: %{"links" => [@link]}}
-    albums = Source.icloud(%Settings{photo_source: source})
+    config = %{"links" => [@link], "enabled" => true}
+    source = %Settings.PhotoSource{module: Source, config: config}
+    albums = Source.icloud(%Settings{photo_sources: %{"icloud" => source}})
     assert %{ids: [@id]} = albums
     refute inspect(albums) =~ @id
     refute inspect(source) =~ @id
@@ -327,7 +342,12 @@ defmodule PictureRail.ICloud.SourceTest do
     Req.Test.allow(Source, self(), fn -> GenServer.whereis(name) end)
 
     settings = %Settings{
-      photo_source: %Settings.PhotoSource{module: Source, config: config(@link)},
+      photo_sources: %{
+        "icloud" => %Settings.PhotoSource{
+          module: Source,
+          config: Map.put(config(@link), "enabled", true)
+        }
+      },
       cache: %{window: 5, include_live_photos: true}
     }
 

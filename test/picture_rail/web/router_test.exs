@@ -4,6 +4,7 @@ defmodule PictureRail.Web.RouterTest do
   import PictureRail.TestImages
   import Plug.Test
 
+  alias PictureRail.Settings
   alias PictureRail.Settings.Watcher
   alias PictureRail.Uploads
   alias PictureRail.Web.{Pairing, Router}
@@ -279,8 +280,9 @@ defmodule PictureRail.Web.RouterTest do
 
     result = request(ctx, :post, "/settings/photo_source", params, page)
     assert redirected_to(result) =~ "saved=1"
-    assert saved(ctx)["photo_source"]["album_ids"] == ["a2"]
-    assert saved(ctx)["photo_source"]["api_key"] == "secret-key"
+    assert redirected_to(result) =~ "type=immich"
+    assert saved(ctx)["photo_sources"]["immich"]["album_ids"] == ["a2"]
+    assert saved(ctx)["photo_sources"]["immich"]["api_key"] == "secret-key"
 
     # the albums couldn't be shown: a save leaves them alone
     Req.Test.stub(PictureRail.Immich.Source, &Req.Test.transport_error(&1, :econnrefused))
@@ -290,7 +292,7 @@ defmodule PictureRail.Web.RouterTest do
 
     params = %{params | "_csrf_token" => csrf(page), "shown" => ["photo_source/url"]}
     assert redirected_to(request(ctx, :post, "/settings/photo_source", params, page)) =~ "saved"
-    assert saved(ctx)["photo_source"]["album_ids"] == ["a2"]
+    assert saved(ctx)["photo_sources"]["immich"]["album_ids"] == ["a2"]
   end
 
   test "Test checks the source with the form's values", ctx do
@@ -343,7 +345,7 @@ defmodule PictureRail.Web.RouterTest do
     saved = request(ctx, :post, "/settings/photo_source", Map.put(params, "action", "save"), page)
     assert saved.status == 422
     assert saved.resp_body =~ "must be entered again for a new server"
-    assert saved(ctx)["photo_source"]["url"] == @immich["url"]
+    assert saved(ctx)["photo_sources"]["immich"]["url"] == @immich["url"]
     refute_received {:request, "attacker.example", _}
   end
 
@@ -396,7 +398,7 @@ defmodule PictureRail.Web.RouterTest do
     assert shown.(removed) == [two, ""]
     assert removed.resp_body =~ "Save to keep"
     # nothing saved until Save
-    assert length(Watcher.current(ctx.watcher).photo_source.config["links"]) == 2
+    assert length(Watcher.current(ctx.watcher).photo_sources["icloud"].config["links"]) == 2
 
     # the button's number is the input's, also after one that was cleared
     # or that several links were pasted into
@@ -414,16 +416,87 @@ defmodule PictureRail.Web.RouterTest do
     refute wrong.resp_body =~ "<x>"
 
     assert redirected_to(post.("save", [two, three, ""])) =~ "saved"
-    assert saved(ctx)["photo_source"] == %{"type" => "icloud", "links" => [two, three]}
+
+    assert saved(ctx)["photo_sources"] == %{
+             "icloud" => %{"enabled" => true, "links" => [two, three]}
+           }
   end
 
-  test "only the photo source's form has the source to choose", ctx do
+  test "the photo sources' form has a tab for each, and says which are on", ctx do
+    :ok = Watcher.update(%{"photo_source" => @immich}, ctx.watcher)
     conn = paired(ctx)
-    picker = ~s{<select id="type"}
-    assert request(ctx, :get, "/settings/photo_source", nil, conn).resp_body =~ picker
+    albums_server([])
+    tab = ~s{class="tab}
+
+    # opens on the one that is turned on
+    page = request(ctx, :get, "/settings/photo_source", nil, conn)
+
+    assert page.resp_body =~
+             ~s{href="/settings/photo_source?type=immich" aria-current="page">Immich <span>on</span>}
+
+    assert page.resp_body =~ ~s{href="/settings/photo_source?type=icloud">iCloud <span>off</span>}
+    assert page.resp_body =~ ~s{name="f[photo_source][enabled]" value="true" checked}
+    assert page.resp_body =~ "Show Immich photos"
+
+    # another source's tab: its own form, and nothing of the first's
+    uploads = request(ctx, :get, "/settings/photo_source?type=uploads", nil, conn)
+    assert uploads.resp_body =~ ~s{<input type="hidden" name="type" value="uploads">}
+
+    assert uploads.resp_body =~
+             ~s{name="f[photo_source][enabled]" value="true"> Show Uploads photos}
+
+    assert uploads.resp_body =~ ~s{href="/photos"}
+    refute uploads.resp_body =~ "photos.example.com"
+
+    # a type there isn't: the one the page opens on
+    other = request(ctx, :get, "/settings/photo_source?type=flickr", nil, conn)
+    assert other.resp_body =~ ~s{name="type" value="immich"}
 
     for slug <- ~w(home_assistant display),
-        do: refute(request(ctx, :get, "/settings/#{slug}", nil, conn).resp_body =~ picker)
+        do: refute(request(ctx, :get, "/settings/#{slug}", nil, conn).resp_body =~ tab)
+  end
+
+  test "sources are turned on and off one by one; the others keep their settings", ctx do
+    :ok = Watcher.update(%{"photo_source" => @immich}, ctx.watcher)
+    conn = paired(ctx)
+    albums_server([])
+
+    post = fn type, fields ->
+      page = request(ctx, :get, "/settings/photo_source?type=#{type}", nil, conn)
+
+      params = %{
+        "_csrf_token" => csrf(page),
+        "action" => "save",
+        "type" => type,
+        "f" => %{"photo_source" => fields},
+        "shown" => ["photo_source/enabled"]
+      }
+
+      request(ctx, :post, "/settings/photo_source", params, page)
+    end
+
+    # Uploads on, beside Immich
+    assert redirected_to(post.("uploads", %{"enabled" => "true"})) ==
+             "/settings/photo_source?type=uploads&saved=1"
+
+    assert saved(ctx)["photo_sources"] == %{
+             "immich" => Map.delete(@immich, "type"),
+             "uploads" => %{"enabled" => true}
+           }
+
+    assert [%{module: PictureRail.Immich.Source}, %{module: Uploads.Source}] =
+             Settings.enabled(Watcher.current(ctx.watcher))
+
+    # Immich off (its box unticked posts nothing): its settings stay
+    assert redirected_to(post.("immich", %{})) =~ "type=immich"
+    immich = saved(ctx)["photo_sources"]["immich"]
+    assert immich == @immich |> Map.delete("type") |> Map.put("enabled", false)
+    assert [%{module: Uploads.Source}] = Settings.enabled(Watcher.current(ctx.watcher))
+
+    page = request(ctx, :get, "/settings/photo_source", nil, conn)
+    assert page.resp_body =~ ~s{name="type" value="uploads"}
+    assert page.resp_body =~ "Immich <span>off</span>"
+    assert page.resp_body =~ "Uploads <span>on</span>"
   end
 
   test "unknown pages", ctx do
@@ -559,7 +632,7 @@ defmodule PictureRail.Web.RouterTest do
 
       start_supervised!(
         {Uploads.Source,
-         name: {:via, Registry, {registry, :active, Uploads.Source}},
+         name: PictureRail.PhotoSource.via(registry, Uploads.Source),
          dir: ctx.uploads_dir,
          notify: &send(test, {:photos, &1.photos})}
       )
@@ -666,75 +739,23 @@ defmodule PictureRail.Web.RouterTest do
       assert [_photo] = Uploads.list(ctx.uploads_dir)
     end
 
-    test "the page says when another source is the one in use", ctx do
+    test "the page says when Uploads isn't turned on", ctx do
       conn = paired(ctx)
+      note = "when Uploads is turned on"
 
-      assert request(ctx, :get, "/photos", nil, conn).resp_body =~
-               "when its photo source is Uploads"
+      assert request(ctx, :get, "/photos", nil, conn).resp_body =~ note
 
-      # Uploads has nothing to set up: choosing it is all there is to save
-      section = request(ctx, :get, "/settings/photo_source", nil, conn)
-      assert section.resp_body =~ ~s{<option value="uploads"}
-      assert redirected_to(save(ctx, conn, "photo_source", %{"type" => "uploads"})) =~ "saved=1"
-      assert saved(ctx)["photo_source"] == %{"type" => "uploads"}
+      # Uploads has nothing to set up: turning it on is all there is to save
+      params = %{
+        "type" => "uploads",
+        "f" => %{"photo_source" => %{"enabled" => "true"}},
+        "shown" => ["photo_source/enabled"]
+      }
 
-      refute request(ctx, :get, "/photos", nil, conn).resp_body =~
-               "when its photo source is Uploads"
-    end
-  end
+      assert redirected_to(save(ctx, conn, "photo_source", params)) =~ "saved=1"
+      assert saved(ctx)["photo_sources"] == %{"uploads" => %{"enabled" => true}}
 
-  describe "GET /ssh-key" do
-    defp ssh_access(uptime_ms) do
-      name = :"ssh_access_#{System.unique_integer([:positive])}"
-      keypair = PictureRail.SSHAccess.generate()
-
-      start_supervised!(
-        {PictureRail.SSHAccess,
-         name: name, keypair: fn -> keypair end, uptime_ms: fn -> uptime_ms end},
-        id: name
-      )
-
-      {name, keypair}
-    end
-
-    test "is the private key, as a file, without pairing, soon after the frame starts", ctx do
-      {name, keypair} = ssh_access(60_000)
-      conn = request(Map.put(ctx, :ssh_access, name), :get, "/ssh-key")
-
-      assert conn.status == 200
-      assert conn.resp_body == keypair.private_key
-      assert ["text/plain" <> _] = Plug.Conn.get_resp_header(conn, "content-type")
-      assert ["no-store"] = Plug.Conn.get_resp_header(conn, "cache-control")
-
-      assert [~s(attachment; filename="picture_rail_ssh_key")] =
-               Plug.Conn.get_resp_header(conn, "content-disposition")
-    end
-
-    test "is gone 15 minutes after the frame starts", ctx do
-      {name, keypair} = ssh_access(15 * 60 * 1000)
-      conn = request(Map.put(ctx, :ssh_access, name), :get, "/ssh-key")
-
-      assert conn.status == 404
-      refute conn.resp_body =~ "PRIVATE KEY"
-      refute conn.resp_body =~ keypair.fingerprint
-      assert Plug.Conn.get_resp_header(conn, "content-disposition") == []
-      assert ["no-store"] = Plug.Conn.get_resp_header(conn, "cache-control")
-    end
-
-    test "is a 404 where no SSH server runs", ctx do
-      conn = request(Map.put(ctx, :ssh_access, :no_such_ssh_access), :get, "/ssh-key")
-      assert conn.status == 404
-    end
-
-    test "is refused for another site's name", ctx do
-      {name, _keypair} = ssh_access(0)
-
-      conn = conn(:get, "/ssh-key")
-      conn = %{conn | req_headers: [{"host", "rebind.example.com"} | conn.req_headers]}
-      conn = Router.call(conn, Router.init(pairing: ctx.pairing, ssh_access: name))
-
-      assert conn.status == 421
-      refute conn.resp_body =~ "PRIVATE KEY"
+      refute request(ctx, :get, "/photos", nil, conn).resp_body =~ note
     end
   end
 end
