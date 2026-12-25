@@ -347,6 +347,13 @@ defmodule PictureRail.PhotoSourceTest do
     assert modules(registry) == [OtherSource]
   end
 
+  test "a source counts by its photos, or by those it has ready when it knows of none" do
+    stats = %{status: :offline, photos: 0, ready: 25, window: 25, downloading?: false}
+    assert PhotoSource.weight(stats) == 25
+    assert PhotoSource.weight(%{stats | status: :online, photos: 4000}) == 4000
+    assert PhotoSource.weight(%{stats | ready: 0}) == 0
+  end
+
   test "module lookup by type" do
     assert PhotoSource.module_for("immich") == {:ok, PictureRail.Immich.Source}
     assert PhotoSource.module_for("nope") == :error

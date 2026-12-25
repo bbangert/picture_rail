@@ -257,13 +257,20 @@ defmodule PictureRail.PhotoSource do
   def next(screen, showing, registry \\ @registry) do
     registry
     |> running()
-    |> Enum.map(fn {pid, module} -> {{pid, module}, safely(module, pid).photos} end)
+    |> Enum.map(fn {pid, module} -> {{pid, module}, weight(safely(module, pid))} end)
     |> by_weight()
     |> first_photo(screen, showing, :none)
   end
 
   # `again`: the photo on screen, which a source asked earlier had nothing
   # else than.
+  @doc false
+  # How much a source counts in the draw: its photos, or those it has
+  # ready when it doesn't know its photos (offline since it started, with
+  # photos from before).
+  @spec weight(stats()) :: non_neg_integer()
+  def weight(stats), do: max(stats.photos, Map.get(stats, :ready, 0))
+
   defp first_photo([], _screen, _showing, again), do: again
 
   defp first_photo([{pid, module} | rest], screen, showing, again) do
