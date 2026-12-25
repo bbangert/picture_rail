@@ -127,8 +127,10 @@ defmodule PictureRail.App.Setup do
       picking: nil,
       pick_page: 0,
       before: nil,
-      # the draft as it was made from what's saved
+      # the draft as it was made from what's saved, and the one a save
+      # that hasn't answered yet is writing
       base: %{},
+      submitted: nil,
       # the album whose screen is open: `{id, albums before, new?}`
       album: nil,
       keyboard: Keyboard.new(),
@@ -451,7 +453,8 @@ defmodule PictureRail.App.Setup do
         else: {:error, ["The albums were changed elsewhere. DISCARD shows them as they are now"]}
     end
 
-    %{run(state, :save, fn -> callbacks.save.(change) end, callbacks) | message: nil}
+    state = run(state, :save, fn -> callbacks.save.(change) end, callbacks)
+    %{state | message: nil, submitted: state.draft}
   end
 
   # The lists of albums the section has, as a draft has them: a draft
@@ -575,7 +578,9 @@ defmodule PictureRail.App.Setup do
   defp done(:save, :ok, state) do
     # typed secrets are saved: they show as set from here on
     draft = Map.reject(state.draft, fn {_id, value} -> is_struct(value, Setup.Secret) end)
-    %{state | draft: draft, base: draft, errors: %{}, message: {:ok, "Saved"}}
+    # what was written, not what has been changed since it was sent
+    base = state.submitted || draft
+    %{state | draft: draft, base: base, submitted: nil, errors: %{}, message: {:ok, "Saved"}}
   end
 
   defp done(:save, {:error, messages}, state) when is_list(messages) do

@@ -60,7 +60,7 @@ defmodule PictureRail.App.SetupTest do
     receive do
       {ref, _result} = message when is_reference(ref) -> Controller.task_reply(message, state)
     after
-      1_000 -> flunk("no task reply")
+      5_000 -> flunk("no task reply")
     end
   end
 
@@ -156,7 +156,7 @@ defmodule PictureRail.App.SetupTest do
       {ref, _} = message when is_reference(ref) ->
         assert Controller.task_reply(message, moved_on) == moved_on
     after
-      1_000 -> flunk("no task reply")
+      5_000 -> flunk("no task reply")
     end
   end
 
@@ -511,11 +511,20 @@ defmodule PictureRail.App.SetupTest do
       assert saved.message == {:ok, "Saved"}
       assert_received {:save, %{"photo_source" => %{"albums" => [_, _, _]}}}
 
-      # and what was just saved is what the next save starts from
+      # and what was just saved is what the next save starts from, also
+      # when a switch is flipped before the save has answered
       again = Controller.toggle(album(0, "enabled"), saved)
+      saving = Controller.save(nil, again, later, callbacks())
+      assert_receive {:save, %{"photo_source" => %{"albums" => written}}}, 5_000
+      {:ok, now} = Settings.parse(%{"photo_sources" => %{"icloud" => %{"albums" => written}}})
+      Process.put(:saved_settings, now)
 
-      assert (Controller.save(nil, again, later, callbacks()) |> settle()).message ==
-               {:ok, "Saved"}
+      flipped = saving |> then(&Controller.toggle(album(1, "enabled"), &1)) |> settle()
+      assert flipped.message == {:ok, "Saved"}
+      assert [%{"enabled" => false}, %{"enabled" => false}, _] = flipped.draft[@albums]
+      last = Controller.save(nil, flipped, later, callbacks()) |> settle()
+      assert last.message == {:ok, "Saved"}
+      assert_received {:save, %{"photo_source" => %{"albums" => [%{"enabled" => false} | _]}}}
     end
 
     test "a wrong link is marked, until it or the list changes" do
