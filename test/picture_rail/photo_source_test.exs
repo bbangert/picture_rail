@@ -30,9 +30,10 @@ defmodule PictureRail.PhotoSourceTest do
       }
 
     @impl PhotoSource
-    def next(server, _screen, _showing),
-      do:
-        {:ok, %{id: Agent.get(server, & &1["photo"]), path: "/p", width: 1, height: 1, clip: nil}}
+    def next(server, _screen, _showing) do
+      id = Agent.get(server, & &1["photo"])
+      {:ok, %{id: id, path: "/" <> id, width: 1, height: 1, clip: nil}}
+    end
 
     @impl PhotoSource
     def stats(_server),
@@ -234,6 +235,18 @@ defmodule PictureRail.PhotoSourceTest do
     assert {:ok, %{id: "a"}} = PhotoSource.next(nil, ["/shown.jpg"], registry)
     keeping = PhotoSource.running(registry, KeepingSource)
     assert Agent.get(keeping, & &1["released"]) == ["/shown.jpg"]
+  end
+
+  test "a source with only the photo on screen leaves it to the others", ctx do
+    %{set: set, registry: registry} = ctx
+    set.(sources([{FakeSource, "a"}, {KeepingSource, "k"}]))
+    # no other source has one: the same again
+    assert {:ok, %{id: "a"}} = PhotoSource.next(nil, ["/a"], registry)
+
+    # another has: whichever is asked first, it's that one's
+    set.(sources([{FakeSource, "a"}, {OtherSource, "b"}]))
+    for _ <- 1..20, do: assert({:ok, %{id: "b"}} = PhotoSource.next(nil, ["/a"], registry))
+    for _ <- 1..20, do: assert({:ok, %{id: "a"}} = PhotoSource.next(nil, ["/b"], registry))
   end
 
   test "a source with nothing ready leaves it to the others", %{set: set, registry: registry} do

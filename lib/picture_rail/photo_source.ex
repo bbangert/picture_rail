@@ -248,7 +248,9 @@ defmodule PictureRail.PhotoSource do
 
   The source is picked at random, by how many photos each has, so a small
   source next to a large one doesn't come round all the time. When the one
-  picked has nothing ready the others are asked. Those that weren't asked
+  picked has nothing ready the others are asked, also when all it has is
+  the photo that is on screen already (in `showing`): that one is shown
+  again only when no other source has another. Those that weren't asked
   are told what's on screen (`c:release/2`).
   """
   @spec next(PictureRail.PhotoFit.screen(), [Path.t()], atom()) :: {:ok, photo()} | :none
@@ -257,20 +259,31 @@ defmodule PictureRail.PhotoSource do
     |> running()
     |> Enum.map(fn {pid, module} -> {{pid, module}, safely(module, pid).photos} end)
     |> by_weight()
-    |> first_photo(screen, showing)
+    |> first_photo(screen, showing, :none)
   end
 
-  defp first_photo([], _screen, _showing), do: :none
+  # `again`: the photo on screen, which a source asked earlier had nothing
+  # else than.
+  defp first_photo([], _screen, _showing, again), do: again
 
-  defp first_photo([{pid, module} | rest], screen, showing) do
+  defp first_photo([{pid, module} | rest], screen, showing, again) do
     case ask(module, pid, screen, showing) do
+      {:ok, %{path: path} = photo} when rest != [] ->
+        if path in showing,
+          do: first_photo(rest, screen, showing, {:ok, photo}),
+          else: taken(photo, rest, showing)
+
       {:ok, photo} ->
-        for {pid, module} <- rest, do: tell(module, pid, showing)
         {:ok, photo}
 
       :none ->
-        first_photo(rest, screen, showing)
+        first_photo(rest, screen, showing, again)
     end
+  end
+
+  defp taken(photo, unasked, showing) do
+    for {pid, module} <- unasked, do: tell(module, pid, showing)
+    {:ok, photo}
   end
 
   defp tell(module, pid, showing) do
