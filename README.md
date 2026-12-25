@@ -251,12 +251,15 @@ navigation. Setup has four sections:
   the password on the on-screen keyboard and tap JOIN. The frame tries the
   network for up to 30 seconds and saves it only once it has an address.
   A wrong password, or a network out of reach, puts the previous one back.
-- **Photos**: the photo source and its settings. For Immich, that's the
+- **Photos**: the photo sources, a pill for each, saying whether it's
+  on. Each has its own settings and a switch to show its photos; the
+  frame mixes the photos of every source that is turned on, and one
+  turned off keeps its settings. For Immich, the settings are the
   server URL and the API key, then LOAD lists your albums to choose from.
   TEST checks the connection without saving. For iCloud, it's a list
-  of links to shared albums, each added and removed on its own ([iCloud shared
-  albums](#icloud-shared-albums)), easiest to paste [from a
-  phone](#from-a-phone-or-laptop). Uploads has nothing to set up: choose it, save, and add photos from a phone
+  of shared albums, each with a name, its link and a switch of its own
+  ([iCloud shared albums](#icloud-shared-albums)); the link is easiest to
+  paste [from a phone](#from-a-phone-or-laptop). Uploads has nothing to set up: turn it on, save, and add photos from a phone
   ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
 - **Slideshow & panel**: the photo interval and fade, whether to show
@@ -297,8 +300,8 @@ Assistant connection can be: pair only on a network you trust.
 
 ### Uploading photos
 
-With the photo source set to **Uploads**, the frame shows the photos you
-send it from the settings page. Pair a phone, tablet or laptop as above,
+With **Uploads** turned on, the frame shows the photos you send it from
+the settings page. Pair a phone, tablet or laptop as above,
 open **Uploaded photos**, choose photos and tap Send.
 
 Each photo is resized in the browser to the frame's screen before it's
@@ -311,9 +314,8 @@ each.
 
 A new photo is shown after the one the frame already has ready. Otherwise
 the slideshow goes through every photo once, in a shuffled order, before
-any comes round again. Photos can be uploaded while another source is
-selected; they're shown once the source is Uploads. A Live Photo arrives
-as a still.
+any comes round again. Photos can be uploaded while Uploads is turned
+off; they're shown once it's on. A Live Photo arrives as a still.
 
 Anyone you pair can also change the frame's settings: pairing is for
 people you'd hand the frame to.
@@ -329,11 +331,14 @@ file is logged and the previous settings stay in use.
 
 ```json
 {
-  "photo_source": {
-    "type": "immich",
-    "url": "https://photos.example.com",
-    "api_key": "...",
-    "album_ids": ["8b0c...", "1f2e..."]
+  "photo_sources": {
+    "immich": {
+      "enabled": true,
+      "url": "https://photos.example.com",
+      "api_key": "...",
+      "album_ids": ["8b0c...", "1f2e..."]
+    },
+    "uploads": {"enabled": false}
   },
   "home_assistant": {
     "url": "http://homeassistant.local:8123",
@@ -348,18 +353,30 @@ file is logged and the previous settings stay in use.
 }
 ```
 
-Files from earlier versions have an `"immich"` section (the same keys,
-without `"type"`) instead of `"photo_source"`. It still works, and becomes
-`"photo_source"` the next time the frame saves the settings.
+`photo_sources` has a section for each photo source that is set up. The
+frame shows the photos of every one whose `"enabled"` is `true` (the
+default), mixed: each photo is as likely to come next as any other,
+whichever source it's from. Turn a source off and its settings are kept.
+Immich and iCloud photos are downloaded into memory, which the two share
+when both are on.
+
+Files from earlier versions have one source, as `"photo_source"` with a
+`"type"`, or an `"immich"` section. They still work, and move into
+`"photo_sources"` the next time the frame saves the settings.
 
 Only the credentials are required; everything else has the defaults
-shown. Leave a section out to switch that service off. Picture Rail keeps
+shown. Leave a section out when that service isn't used. Picture Rail keeps
 the file readable only by its owner (mode 0600).
 
-For uploaded photos the photo source is just
-`"photo_source": {"type": "uploads"}`, and for iCloud shared albums
-`{"type": "icloud", "links": ["https://photos.icloud.com/shared/album/..."]}`
-(one string with spaces between the links works too).
+For uploaded photos the section is just `"uploads": {}`, and for iCloud
+shared albums
+`"icloud": {"albums": [{"name": "Summer", "link":
+"https://photos.icloud.com/shared/album/...", "enabled": true}]}`. Only
+the link is required: an album without a name is called "Album 1",
+"Album 2" and so on, and it's shown unless `"enabled"` is `false`. A file
+from an earlier version has `"links"` instead, a list of the links alone:
+each is read as such an album, and the frame writes them as `"albums"`
+the next time the albums are changed.
 
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
@@ -431,8 +448,8 @@ behaviour (`PictureRail.Immich.Source` is the example with a server
 behind it, `PictureRail.Uploads.Source` the one with nothing to set up, and
 `PictureRail.ICloud.Source` one that reuses Immich's photo cache):
 
-- `type/0` is the value of `photo_source.type` that selects it, and
-  `label/0` its name on the Setup page.
+- `type/0` is the name of its section in `photo_sources`, and `label/0`
+  its name on the Setup page.
 - `fields/0` declares its settings as `PictureRail.Setup.Field`s (URL,
   text, secret, toggle, integer, seconds, or choices). The settings file
   is validated against them, and the frame's Setup page and the web page
@@ -443,7 +460,12 @@ behind it, `PictureRail.Uploads.Source` the one with nothing to set up, and
   task.
 - `child_spec/1` starts its process, which fetches and caches photos;
   `next/3` and `stats/1` answer the slideshow and the UI without waiting
-  on the network.
+  on the network. It runs while the source is turned on, beside the others.
+- `cached?/0` (optional) says it keeps downloaded photos in memory, under
+  `PictureRail.Paths.photo_cache_dir/1`. Those sources share the room
+  (the `:share` given to `child_spec/1`).
+- `discard/0` (optional) deletes what the source kept, once it is turned
+  off and stopped, so the others get the room.
 
 Then list it, with the sources you keep:
 
@@ -465,10 +487,15 @@ Link** open it, and copy the link. It looks like
 Account; it checks for new and removed photos every ten minutes, and
 whenever the frame is turned.
 
-The links are a list, on the frame and on the [settings
-page](#from-a-phone-or-laptop): ADD takes one more, and each has its own
-EDIT (on the frame) and REMOVE. SAVE keeps the changes. Several links
-pasted at once, with spaces between, become one entry each.
+The albums are a list, on the frame and on the [settings
+page](#from-a-phone-or-laptop). Each has a name and a switch: the frame
+shows the photos of the albums that are turned on, and one turned off
+keeps its link. ADD ALBUM LINK opens a screen for a new album's name and
+its link; EDIT opens the same for one there is, where it can also be
+removed. Without a name an album is called "Album 1", "Album 2" and so
+on. On the frame, SAVE keeps the changes. On the settings page the
+switches are saved with Save, and an album's own page saves that album
+as soon as you add, change or remove it.
 
 - Anyone who has the link can see the album, and Apple also gives them
   the owner's name and Apple Account email address. Treat the link like a

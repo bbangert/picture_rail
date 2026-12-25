@@ -307,7 +307,7 @@ defmodule PictureRail.App.Slideshow do
   defp panel_visible?(_deps), do: false
 
   # Only to notice a change: album links have no place in this state.
-  defp source(%{settings: %{settings: %{photo_source: source}}}), do: :erlang.phash2(source)
+  defp source(%{settings: %{settings: %{photo_sources: sources}}}), do: :erlang.phash2(sources)
   defp source(_deps), do: nil
 
   defp timings(%{settings: %{settings: %{slideshow: slideshow}}}), do: slideshow

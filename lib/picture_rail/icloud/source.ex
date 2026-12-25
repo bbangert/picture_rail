@@ -2,8 +2,13 @@ defmodule PictureRail.ICloud.Source do
   @moduledoc """
   iCloud shared albums as a photo source (`PictureRail.PhotoSource`):
   photos from albums shared with "Anyone with the Link", given by their
-  links. `PictureRail.ICloud.Client` reads them and
-  `PictureRail.Immich.Cache` keeps the photos, in a directory of its own.
+  links. Each album has a name and can be turned off on its own; the
+  photos come from those turned on. `PictureRail.ICloud.Client` reads them
+  and `PictureRail.Immich.Cache` keeps the photos, in a directory of its
+  own.
+
+  An older settings file has the links alone (`"links"`): each is read as
+  an album, "Album 1", "Album 2" and so on, turned on.
 
   Extra Req options for the client can be set with `config :picture_rail,
   PictureRail.ICloud.Source, req_options: [...]` (tests stub iCloud this
@@ -41,38 +46,85 @@ defmodule PictureRail.ICloud.Source do
   def fields do
     [
       %Field{
-        key: "links",
-        label: "Album links",
+        key: "albums",
+        label: "Albums",
         item: "Album link",
-        type: :links,
-        required?: true,
+        type: :albums,
+        default: [],
         # a link opens its album for anyone
         private?: true,
         help:
           "https://photos.icloud.com/shared/album/..., from an album shared with " <>
             "Anyone with the Link"
+      },
+      %Field{
+        key: "links",
+        label: "Album links",
+        type: :links,
+        ui?: false,
+        superseded_by: "albums",
+        private?: true
       }
     ]
   end
 
   @impl PictureRail.PhotoSource
-  def validate(%{"links" => links} = config) do
-    errors =
-      for {link, n} <- Enum.with_index(Field.links(links), 1),
-          not Regex.match?(@link, link),
-          do: "photo_source.links.#{n} is not an iCloud shared album link"
+  def validate(config) do
+    albums = albums(config)
 
-    if errors == [], do: {:ok, config}, else: {:error, errors}
+    errors =
+      for {%{"link" => link}, n} <- Enum.with_index(albums, 1),
+          problem = link_problem(link, Enum.take(albums, n - 1)),
+          do: "photo_sources.icloud.albums.#{n} #{problem}"
+
+    cond do
+      albums == [] -> {:error, ["photo_sources.icloud.albums is required"]}
+      errors != [] -> {:error, errors}
+      true -> {:ok, config |> Map.delete("links") |> Map.put("albums", albums)}
+    end
+  end
+
+  # An album is in the list once: its switch is its own.
+  defp link_problem(link, earlier) do
+    case Regex.run(@link, link) do
+      [_, id] ->
+        if Enum.any?(earlier, &(album_id(&1["link"]) == id)),
+          do: "is already in the list"
+
+      nil ->
+        "is not an iCloud shared album link"
+    end
+  end
+
+  # The albums, with those an older file gives by their links alone.
+  defp albums(config) do
+    albums = Field.albums(config["albums"])
+    known = MapSet.new(albums, &album_id(&1["link"]))
+
+    older =
+      for link <- Enum.uniq_by(Field.links(config["links"]), &album_id/1),
+          not MapSet.member?(known, album_id(link)),
+          do: %{"link" => link}
+
+    Field.albums(albums ++ older)
+  end
+
+  # What tells an album from another: its id, or the link itself when
+  # it isn't one of an album.
+  defp album_id(link) do
+    case Regex.run(@link, link) do
+      [_, id] -> id
+      nil -> link
+    end
   end
 
   # The albums' ids, from their links.
-  defp ids(links) do
-    links = Field.links(links)
-    ids = for link <- links, [_, id] <- [Regex.run(@link, link)], do: id
+  defp ids(albums) do
+    ids = for %{"link" => link} <- albums, [_, id] <- [Regex.run(@link, link)], do: id
 
     cond do
-      links == [] -> {:error, "No album link"}
-      length(ids) < length(links) -> {:error, "Not an iCloud shared album link"}
+      albums == [] -> {:error, "No album link"}
+      length(ids) < length(albums) -> {:error, "Not an iCloud shared album link"}
       true -> {:ok, Enum.uniq(ids)}
     end
   end
@@ -83,7 +135,7 @@ defmodule PictureRail.ICloud.Source do
   @doc "Whether every album opens without signing in."
   @impl PictureRail.PhotoSource
   def check(config) do
-    with {:ok, ids} <- ids(config["links"]) do
+    with {:ok, ids} <- ids(albums(config)) do
       client = Client.connect(%Albums{ids: ids})
       Enum.find_value(ids, :ok, &problem(client, &1))
     end
@@ -103,12 +155,24 @@ defmodule PictureRail.ICloud.Source do
   defp describe(_reason), do: "Unexpected answer from iCloud"
 
   @impl PictureRail.PhotoSource
+  def cached?, do: true
+
+  @impl PictureRail.PhotoSource
+  defdelegate release(server, showing), to: Cache
+
+  @impl PictureRail.PhotoSource
+  def discard, do: Cache.discard(PictureRail.Paths.photo_cache_dir(type()))
+
+  @impl PictureRail.PhotoSource
   def child_spec(opts) do
     opts
     |> Keyword.fetch!(:name)
     |> Cache.supervised(
       api: Client,
       label: label(),
+      type: type(),
+      dir: PictureRail.Paths.photo_cache_dir(type()),
+      max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0)),
       config: &icloud/1,
       # the client lists only the albums it was given
       select: fn albums, _config -> albums end
@@ -126,16 +190,17 @@ defmodule PictureRail.ICloud.Source do
   def status_message(_status), do: nil
 
   @doc """
-  What the client connects with, from the settings; `nil` when the photo
-  source isn't iCloud.
+  What the client connects with, from the settings: the albums that are
+  turned on. `nil` when iCloud isn't set up, or is turned off, or every
+  album is.
   """
   @spec icloud(Settings.t()) :: Albums.t() | nil
-  def icloud(%Settings{photo_source: %Settings.PhotoSource{module: __MODULE__, config: config}}) do
-    case ids(config["links"]) do
-      {:ok, ids} -> %Albums{ids: ids}
-      {:error, _message} -> nil
+  def icloud(%Settings{} = settings) do
+    with %Settings.PhotoSource{config: config} <- Settings.enabled(settings, __MODULE__),
+         {:ok, ids} <- ids(Enum.filter(albums(config), & &1["enabled"])) do
+      %Albums{ids: ids}
+    else
+      _ -> nil
     end
   end
-
-  def icloud(%Settings{}), do: nil
 end

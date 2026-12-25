@@ -1,12 +1,12 @@
 defmodule PictureRail.PhotoSource.Supervisor do
   @moduledoc """
-  Runs the configured photo source (`PictureRail.PhotoSource`).
+  Runs the photo sources that are turned on (`PictureRail.PhotoSource`).
 
-  Holds the registry the running source is found through (key `:active`,
-  value its module), a dynamic supervisor for the source's process, and
-  `PictureRail.PhotoSource.Manager`, which starts the source of the
-  configured type and swaps it when the type changes or the source is
-  removed from the settings.
+  Holds the registry the running sources are found through
+  (`PictureRail.PhotoSource.via/2`), a supervisor for their processes
+  (each its child under its module, restarted there when it stops by
+  itself), and `PictureRail.PhotoSource.Manager`, which starts and stops
+  them as the settings change.
   """
   use Supervisor
 
@@ -35,13 +35,18 @@ defmodule PictureRail.PhotoSource.Supervisor do
 
     children = [
       {Registry, keys: :unique, name: registry},
-      {DynamicSupervisor, name: sources, strategy: :one_for_one},
+      %{
+        id: sources,
+        type: :supervisor,
+        start: {Supervisor, :start_link, [[], [strategy: :one_for_one, name: sources]]}
+      },
       {Manager, manager_opts}
     ]
 
     # The manager's idea of what's running is only right as long as the
-    # registry and the sources are the ones it started with.
-    Supervisor.init(children, strategy: :rest_for_one)
+    # registry and the sources are the ones it started with, and theirs
+    # as long as it is the manager that started them: they go together.
+    Supervisor.init(children, strategy: :one_for_all)
   end
 
   defp manager(name), do: Module.concat(name, Manager)

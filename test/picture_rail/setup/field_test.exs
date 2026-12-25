@@ -129,6 +129,36 @@ defmodule PictureRail.Setup.FieldTest do
            }
   end
 
+  test "albums: named, or numbered by their place" do
+    fields = [%Field{key: "albums", label: "Albums", type: :albums, default: []}]
+    validate = &Field.validate(fields, "s", %{"albums" => &1})
+    album = &%{"name" => &1, "link" => &2, "enabled" => &3}
+
+    assert validate.([%{"link" => " http://a "}, %{"name" => " Trip ", "link" => "http://b"}]) ==
+             {:ok,
+              %{
+                "albums" => [
+                  album.("Album 1", "http://a", true),
+                  album.("Trip", "http://b", true)
+                ]
+              }}
+
+    # a number another album has as its name is skipped
+    assert [%{"name" => "Album 2"}, %{"name" => "Album 3"}, %{"name" => "Album 4"}] =
+             Field.albums([
+               %{"name" => "Album 2", "link" => "a"},
+               %{"link" => "b", "enabled" => false},
+               %{"name" => "", "link" => "c"}
+             ])
+
+    assert [%{"enabled" => false}] = Field.albums([%{"link" => "b", "enabled" => false}])
+    assert validate.(nil) == {:ok, %{"albums" => []}}
+    assert Field.albums(nil) == []
+
+    for other <- [1, "http://a", ["http://a"], [%{"name" => "x"}], [%{"link" => 1}]],
+        do: assert({:error, ["s.albums must be" <> _]} = validate.(other))
+  end
+
   test "links: a list, or one string taken apart" do
     fields = [%Field{key: "links", label: "Links", type: :links, required?: true}]
     validate = &Field.validate(fields, "s", %{"links" => &1})

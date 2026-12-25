@@ -4,6 +4,7 @@ defmodule PictureRail.Web.RouterTest do
   import PictureRail.TestImages
   import Plug.Test
 
+  alias PictureRail.Settings
   alias PictureRail.Settings.Watcher
   alias PictureRail.Uploads
   alias PictureRail.Web.{Pairing, Router}
@@ -279,8 +280,9 @@ defmodule PictureRail.Web.RouterTest do
 
     result = request(ctx, :post, "/settings/photo_source", params, page)
     assert redirected_to(result) =~ "saved=1"
-    assert saved(ctx)["photo_source"]["album_ids"] == ["a2"]
-    assert saved(ctx)["photo_source"]["api_key"] == "secret-key"
+    assert redirected_to(result) =~ "type=immich"
+    assert saved(ctx)["photo_sources"]["immich"]["album_ids"] == ["a2"]
+    assert saved(ctx)["photo_sources"]["immich"]["api_key"] == "secret-key"
 
     # the albums couldn't be shown: a save leaves them alone
     Req.Test.stub(PictureRail.Immich.Source, &Req.Test.transport_error(&1, :econnrefused))
@@ -290,7 +292,7 @@ defmodule PictureRail.Web.RouterTest do
 
     params = %{params | "_csrf_token" => csrf(page), "shown" => ["photo_source/url"]}
     assert redirected_to(request(ctx, :post, "/settings/photo_source", params, page)) =~ "saved"
-    assert saved(ctx)["photo_source"]["album_ids"] == ["a2"]
+    assert saved(ctx)["photo_sources"]["immich"]["album_ids"] == ["a2"]
   end
 
   test "Test checks the source with the form's values", ctx do
@@ -343,87 +345,254 @@ defmodule PictureRail.Web.RouterTest do
     saved = request(ctx, :post, "/settings/photo_source", Map.put(params, "action", "save"), page)
     assert saved.status == 422
     assert saved.resp_body =~ "must be entered again for a new server"
-    assert saved(ctx)["photo_source"]["url"] == @immich["url"]
+    assert saved(ctx)["photo_sources"]["immich"]["url"] == @immich["url"]
     refute_received {:request, "attacker.example", _}
   end
 
-  test "album links: added and removed one at a time, kept by Save", ctx do
-    album = "https://photos.icloud.com/shared/album/"
-    [one, two, three] = for id <- ~w(one two three), do: album <> id
+  describe "albums" do
+    @album "https://photos.icloud.com/shared/album/"
 
-    :ok =
-      Watcher.update(
-        %{"photo_source" => %{"type" => "icloud", "links" => "#{one} #{two}"}},
-        ctx.watcher
-      )
+    setup ctx do
+      [one, two] = for id <- ~w(one two), do: @album <> id
 
-    conn = paired(ctx)
-    page = request(ctx, :get, "/settings/photo_source", nil, conn)
+      # links alone, as earlier versions saved them
+      :ok =
+        Watcher.update(
+          %{"photo_source" => %{"type" => "icloud", "links" => "#{one} #{two}"}},
+          ctx.watcher
+        )
 
-    post = fn action, links ->
-      request(
-        ctx,
-        :post,
-        "/settings/photo_source",
-        %{
-          "_csrf_token" => csrf(page),
-          "action" => action,
-          "type" => "icloud",
-          "f" => %{"photo_source" => %{"links" => links}},
-          "shown" => ["photo_source/links"]
-        },
-        page
-      )
+      conn = paired(ctx)
+      %{conn: conn, page: request(ctx, :get, "/settings/photo_source", nil, conn)}
     end
 
-    # an input for each, and an empty one to add another
-    shown = fn conn ->
-      for [_, link] <-
-            Regex.scan(~r/name="f\[photo_source\]\[links\]\[\]" value="([^"]*)"/, conn.resp_body),
-          do: link
+    defp albums(ctx), do: Watcher.current(ctx.watcher).photo_sources["icloud"].config["albums"]
+
+    defp post_album(ctx, from, params) do
+      params = Map.merge(%{"_csrf_token" => csrf(from), "type" => "icloud"}, params)
+      request(ctx, :post, "/settings/photo_source/album", params, from)
     end
 
-    assert shown.(page) == [one, two, ""]
-    # Enter saves: the first button of the form isn't a Remove
-    assert [_, "save"] = Regex.run(~r/name="action" value="([^"]+)"/, page.resp_body)
+    test "each has a name and a switch on the source's page, saved with it", ctx do
+      body = ctx.page.resp_body
 
-    added = post.("add", [one, two, three])
-    assert shown.(added) == [one, two, three, ""]
-    assert added.resp_body =~ "Save to keep"
+      assert body =~
+               ~s{name="f[photo_source][albums][0][enabled]" value="true" checked> <span>Album 1<small>}
 
-    assert [_, remove] = Regex.run(~r/value="(remove:[^"]+:0)"/, page.resp_body)
-    removed = post.(remove, [one, two, ""])
-    assert shown.(removed) == [two, ""]
-    assert removed.resp_body =~ "Save to keep"
-    # nothing saved until Save
-    assert length(Watcher.current(ctx.watcher).photo_source.config["links"]) == 2
+      assert body =~ ~s{name="f[photo_source][albums][1][link]" value="#{@album}two"}
 
-    # the button's number is the input's, also after one that was cleared
-    # or that several links were pasted into
-    assert [_, second] = Regex.run(~r/value="(remove:[^"]+:1)"/, page.resp_body)
-    assert shown.(post.(second, ["", two, three, ""])) == [three, ""]
-    assert shown.(post.(second, ["#{one} #{two}", three, ""])) == [one, two, ""]
+      assert body =~
+               ~s{href="/settings/photo_source/album?type=icloud&amp;index=1" aria-label="Edit Album 2"}
 
-    # a button for a link that isn't there
-    assert shown.(post.("remove:photo_source/links:7", [one, two])) == [one, two, ""]
+      assert body =~ ~s{href="/settings/photo_source/album?type=icloud">Add album link</a>}
+      # Enter saves
+      assert [_, "save"] = Regex.run(~r/name="action" value="([^"]+)"/, body)
 
-    wrong = post.("save", [one, "https://example.com/<x>", ""])
-    assert wrong.status == 422
-    assert wrong.resp_body =~ "is not an iCloud shared album link"
-    assert wrong.resp_body =~ "Check the fields marked"
-    refute wrong.resp_body =~ "<x>"
+      # an album added elsewhere since this page was drawn
+      added = request(ctx, :get, "/settings/photo_source/album?type=icloud", nil, ctx.conn)
+      post_album(ctx, added, %{"name" => "Summer", "link" => @album <> "three"})
 
-    assert redirected_to(post.("save", [two, three, ""])) =~ "saved"
-    assert saved(ctx)["photo_source"] == %{"type" => "icloud", "links" => [two, three]}
+      form = %{
+        "_csrf_token" => csrf(ctx.page),
+        "action" => "save",
+        "type" => "icloud",
+        "shown" => ["photo_source/enabled", "photo_source/albums"],
+        "f" => %{
+          "photo_source" => %{
+            "enabled" => "true",
+            "albums" => %{
+              # an unticked box posts nothing
+              "0" => %{"link" => @album <> "one"},
+              "1" => %{"link" => @album <> "two", "enabled" => "true"},
+              # one that isn't saved, and nonsense
+              "2" => %{"link" => @album <> "gone", "name" => "Gone", "enabled" => "true"},
+              "x" => "y"
+            }
+          }
+        }
+      }
+
+      assert redirected_to(request(ctx, :post, "/settings/photo_source", form, ctx.page)) =~
+               "saved"
+
+      assert saved(ctx)["photo_sources"] == %{
+               "icloud" => %{
+                 "enabled" => true,
+                 "albums" => [
+                   %{"name" => "Album 1", "link" => @album <> "one", "enabled" => false},
+                   %{"name" => "Album 2", "link" => @album <> "two", "enabled" => true},
+                   # as it was added: the page that didn't have it leaves it
+                   %{"name" => "Summer", "link" => @album <> "three", "enabled" => true}
+                 ]
+               }
+             }
+
+      page = request(ctx, :get, "/settings/photo_source?type=icloud", nil, ctx.conn)
+      refute page.resp_body =~ ~s{[albums][0][enabled]" value="true" checked}
+      assert page.resp_body =~ ~s{[albums][1][enabled]" value="true" checked}
+    end
+
+    test "Add album link: a page for its name and link, saved from there", ctx do
+      page = request(ctx, :get, "/settings/photo_source/album?type=icloud", nil, ctx.conn)
+      assert page.status == 200
+      assert page.resp_body =~ "<h1>Add album link</h1>"
+      assert page.resp_body =~ ~s{name="name" value=""}
+      assert page.resp_body =~ ~s{name="link" value=""}
+      refute page.resp_body =~ ~s{value="remove"}
+
+      wrong = post_album(ctx, page, %{"name" => "Summer", "link" => "https://example.com/<x>"})
+      assert wrong.status == 422
+      assert wrong.resp_body =~ "is not an iCloud shared album link"
+      assert wrong.resp_body =~ ~s{name="name" value="Summer"}
+      assert wrong.resp_body =~ "<h1>Add album link</h1>"
+      refute wrong.resp_body =~ "<x>"
+      assert length(albums(ctx)) == 2
+
+      added = post_album(ctx, page, %{"name" => " Summer ", "link" => " #{@album}three "})
+      assert redirected_to(added) == "/settings/photo_source?type=icloud&saved=1"
+
+      assert albums(ctx) |> List.last() ==
+               %{"name" => "Summer", "link" => @album <> "three", "enabled" => true}
+
+      # not named: numbered
+      post_album(ctx, page, %{"name" => "", "link" => @album <> "four"})
+      assert %{"name" => "Album 4"} = List.last(albums(ctx))
+      refute is_map_key(saved(ctx)["photo_sources"]["icloud"], "links")
+    end
+
+    test "an album is renamed, given another link, or removed on its page", ctx do
+      page = request(ctx, :get, "/settings/photo_source/album?type=icloud&index=1", nil, ctx.conn)
+      assert page.resp_body =~ ~s{name="name" value="Album 2"}
+      assert page.resp_body =~ ~s{name="link" value="#{@album}two"}
+      assert page.resp_body =~ ~s{name="was" value="#{@album}two"}
+      was = %{"index" => "1", "was" => @album <> "two"}
+
+      renamed =
+        post_album(ctx, page, Map.merge(was, %{"name" => "Trip", "link" => @album <> "2"}))
+
+      assert redirected_to(renamed) =~ "saved"
+
+      assert albums(ctx) == [
+               %{"name" => "Album 1", "link" => @album <> "one", "enabled" => true},
+               %{"name" => "Trip", "link" => @album <> "2", "enabled" => true}
+             ]
+
+      # the page is of an album that has changed since
+      stale = post_album(ctx, page, Map.merge(was, %{"name" => "Other", "link" => @album <> "x"}))
+      assert stale.status == 409
+      assert post_album(ctx, page, Map.put(was, "action", "remove")).status == 409
+      assert length(albums(ctx)) == 2
+
+      now = %{"index" => "1", "was" => @album <> "2", "action" => "remove"}
+      assert redirected_to(post_album(ctx, page, now)) =~ "saved"
+      assert [%{"name" => "Album 1"}] = albums(ctx)
+
+      # the last one stays: the source needs an album
+      last = %{"index" => "0", "was" => @album <> "one", "action" => "remove"}
+      refused = post_album(ctx, page, last)
+      assert refused.status == 422
+      assert refused.resp_body =~ "Turn the source off instead"
+      assert [%{"name" => "Album 1"}] = albums(ctx)
+    end
+
+    test "no such album, or a source without albums: not found; unpaired: no page", ctx do
+      for path <- [
+            "/settings/photo_source/album?type=icloud&index=7",
+            "/settings/photo_source/album?type=icloud&index=x",
+            "/settings/photo_source/album?type=immich",
+            "/settings/photo_source/album?type=nope",
+            "/settings/photo_source/album"
+          ] do
+        assert request(ctx, :get, path, nil, ctx.conn).status == 404
+      end
+
+      assert post_album(ctx, ctx.page, %{"index" => "7", "name" => "x", "link" => "y"}).status ==
+               404
+
+      assert redirected_to(request(ctx, :get, "/settings/photo_source/album?type=icloud")) == "/"
+
+      # a post needs the token
+      params = %{"type" => "icloud", "link" => @album <> "three"}
+      assert request(ctx, :post, "/settings/photo_source/album", params, ctx.conn).status == 403
+      assert length(albums(ctx)) == 2
+    end
   end
 
-  test "only the photo source's form has the source to choose", ctx do
+  test "the photo sources' form has a tab for each, and says which are on", ctx do
+    :ok = Watcher.update(%{"photo_source" => @immich}, ctx.watcher)
     conn = paired(ctx)
-    picker = ~s{<select id="type"}
-    assert request(ctx, :get, "/settings/photo_source", nil, conn).resp_body =~ picker
+    albums_server([])
+    tab = ~s{class="tab}
+
+    # opens on the one that is turned on
+    page = request(ctx, :get, "/settings/photo_source", nil, conn)
+
+    assert page.resp_body =~
+             ~s{href="/settings/photo_source?type=immich" aria-current="page">Immich <span>on</span>}
+
+    assert page.resp_body =~ ~s{href="/settings/photo_source?type=icloud">iCloud <span>off</span>}
+    assert page.resp_body =~ ~s{name="f[photo_source][enabled]" value="true" checked}
+    assert page.resp_body =~ "Show Immich photos"
+
+    # another source's tab: its own form, and nothing of the first's
+    uploads = request(ctx, :get, "/settings/photo_source?type=uploads", nil, conn)
+    assert uploads.resp_body =~ ~s{<input type="hidden" name="type" value="uploads">}
+
+    assert uploads.resp_body =~
+             ~s{name="f[photo_source][enabled]" value="true"> Show Uploads photos}
+
+    assert uploads.resp_body =~ ~s{href="/photos"}
+    refute uploads.resp_body =~ "photos.example.com"
+
+    # a type there isn't: the one the page opens on
+    other = request(ctx, :get, "/settings/photo_source?type=flickr", nil, conn)
+    assert other.resp_body =~ ~s{name="type" value="immich"}
 
     for slug <- ~w(home_assistant display),
-        do: refute(request(ctx, :get, "/settings/#{slug}", nil, conn).resp_body =~ picker)
+        do: refute(request(ctx, :get, "/settings/#{slug}", nil, conn).resp_body =~ tab)
+  end
+
+  test "sources are turned on and off one by one; the others keep their settings", ctx do
+    :ok = Watcher.update(%{"photo_source" => @immich}, ctx.watcher)
+    conn = paired(ctx)
+    albums_server([])
+
+    post = fn type, fields ->
+      page = request(ctx, :get, "/settings/photo_source?type=#{type}", nil, conn)
+
+      params = %{
+        "_csrf_token" => csrf(page),
+        "action" => "save",
+        "type" => type,
+        "f" => %{"photo_source" => fields},
+        "shown" => ["photo_source/enabled"]
+      }
+
+      request(ctx, :post, "/settings/photo_source", params, page)
+    end
+
+    # Uploads on, beside Immich
+    assert redirected_to(post.("uploads", %{"enabled" => "true"})) ==
+             "/settings/photo_source?type=uploads&saved=1"
+
+    assert saved(ctx)["photo_sources"] == %{
+             "immich" => Map.delete(@immich, "type"),
+             "uploads" => %{"enabled" => true}
+           }
+
+    assert [%{module: PictureRail.Immich.Source}, %{module: Uploads.Source}] =
+             Settings.enabled(Watcher.current(ctx.watcher))
+
+    # Immich off (its box unticked posts nothing): its settings stay
+    assert redirected_to(post.("immich", %{})) =~ "type=immich"
+    immich = saved(ctx)["photo_sources"]["immich"]
+    assert immich == @immich |> Map.delete("type") |> Map.put("enabled", false)
+    assert [%{module: Uploads.Source}] = Settings.enabled(Watcher.current(ctx.watcher))
+
+    page = request(ctx, :get, "/settings/photo_source", nil, conn)
+    assert page.resp_body =~ ~s{name="type" value="uploads"}
+    assert page.resp_body =~ "Immich <span>off</span>"
+    assert page.resp_body =~ "Uploads <span>on</span>"
   end
 
   test "unknown pages", ctx do
@@ -559,7 +728,7 @@ defmodule PictureRail.Web.RouterTest do
 
       start_supervised!(
         {Uploads.Source,
-         name: {:via, Registry, {registry, :active, Uploads.Source}},
+         name: PictureRail.PhotoSource.via(registry, Uploads.Source),
          dir: ctx.uploads_dir,
          notify: &send(test, {:photos, &1.photos})}
       )
@@ -666,20 +835,23 @@ defmodule PictureRail.Web.RouterTest do
       assert [_photo] = Uploads.list(ctx.uploads_dir)
     end
 
-    test "the page says when another source is the one in use", ctx do
+    test "the page says when Uploads isn't turned on", ctx do
       conn = paired(ctx)
+      note = "when Uploads is turned on"
 
-      assert request(ctx, :get, "/photos", nil, conn).resp_body =~
-               "when its photo source is Uploads"
+      assert request(ctx, :get, "/photos", nil, conn).resp_body =~ note
 
-      # Uploads has nothing to set up: choosing it is all there is to save
-      section = request(ctx, :get, "/settings/photo_source", nil, conn)
-      assert section.resp_body =~ ~s{<option value="uploads"}
-      assert redirected_to(save(ctx, conn, "photo_source", %{"type" => "uploads"})) =~ "saved=1"
-      assert saved(ctx)["photo_source"] == %{"type" => "uploads"}
+      # Uploads has nothing to set up: turning it on is all there is to save
+      params = %{
+        "type" => "uploads",
+        "f" => %{"photo_source" => %{"enabled" => "true"}},
+        "shown" => ["photo_source/enabled"]
+      }
 
-      refute request(ctx, :get, "/photos", nil, conn).resp_body =~
-               "when its photo source is Uploads"
+      assert redirected_to(save(ctx, conn, "photo_source", params)) =~ "saved=1"
+      assert saved(ctx)["photo_sources"] == %{"uploads" => %{"enabled" => true}}
+
+      refute request(ctx, :get, "/photos", nil, conn).resp_body =~ note
     end
   end
 

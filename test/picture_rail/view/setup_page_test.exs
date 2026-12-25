@@ -12,11 +12,12 @@ defmodule PictureRail.View.SetupPageTest do
   end
 
   @immich %{
-    "photo_source" => %{
-      "type" => "immich",
-      "url" => "https://photos.example.com",
-      "api_key" => "k",
-      "album_ids" => ["a1", "a2", "a3"]
+    "photo_sources" => %{
+      "immich" => %{
+        "url" => "https://photos.example.com",
+        "api_key" => "k",
+        "album_ids" => ["a1", "a2", "a3"]
+      }
     },
     "home_assistant" => %{"url" => "http://homeassistant.local:8123", "token" => "t"},
     "slideshow" => %{"interval_ms" => 10_000, "fade_ms" => 1_250}
@@ -24,10 +25,10 @@ defmodule PictureRail.View.SetupPageTest do
 
   test "section summaries" do
     settings = exposed(@immich)
-    assert SetupPage.section_summary(:photo_source, settings) == "Immich · 3 albums"
+    assert SetupPage.section_summary(:photo_source, settings) == "Immich"
 
     assert SetupPage.section_summary(:photo_source, settings, %{status: :online, photos: 40}) ==
-             "Immich · 3 albums · 40 photos"
+             "Immich · 40 photos"
 
     assert SetupPage.section_summary(:home_assistant, settings) == "homeassistant.local"
     assert SetupPage.section_summary(:display, settings) == "Every 10 s · fade 1.25 s"
@@ -35,8 +36,25 @@ defmodule PictureRail.View.SetupPageTest do
     assert SetupPage.section_summary(:home_assistant, exposed(%{})) == "Not set up"
     assert SetupPage.section_summary(:photo_source, nil) == "Not set up"
 
-    uploads = exposed(%{"photo_source" => %{"type" => "uploads"}})
+    uploads = exposed(%{"photo_sources" => %{"uploads" => %{}}})
     assert SetupPage.section_summary(:photo_source, uploads) == "Uploads"
+
+    # every source that is turned on; none of them, when all are off
+    both = put_in(@immich, ["photo_sources", "uploads"], %{})
+
+    assert SetupPage.section_summary(:photo_source, exposed(both), %{status: :online, photos: 52}) ==
+             "Immich + Uploads · 52 photos"
+
+    all =
+      put_in(both, ["photo_sources", "icloud"], %{
+        "albums" => [%{"link" => "https://photos.icloud.com/shared/album/one"}]
+      })
+
+    assert SetupPage.section_summary(:photo_source, exposed(all), %{status: :online, photos: 52}) ==
+             "3 sources · 52 photos"
+
+    off = exposed(%{"photo_sources" => %{"uploads" => %{"enabled" => false}}})
+    assert SetupPage.section_summary(:photo_source, off, %{status: :unconfigured}) == "Turned off"
 
     assert SetupPage.section_summary(:photo_source, uploads, %{status: :online, photos: 12}) ==
              "Uploads · 12 photos"
@@ -57,6 +75,7 @@ defmodule PictureRail.View.SetupPageTest do
     }
 
     assert SetupPage.field_rows(setup, public, nil) == [
+             {:toggle, {"photo_source", "enabled"}, "Show Immich photos", true, nil},
              {:text, {"photo_source", "url"}, "Server URL", "https://photos.example.com", true,
               "must start with http:// or https://"},
              {:text, {"photo_source", "api_key"}, "API key", "•••• set", true, nil},
@@ -67,7 +86,7 @@ defmodule PictureRail.View.SetupPageTest do
     typed = %{setup | draft: Map.put(draft, {"photo_source", "api_key"}, %Secret{value: "abc"})}
 
     assert {:text, _, _, "•••", true, nil} =
-             typed |> SetupPage.field_rows(public, nil) |> Enum.at(1)
+             typed |> SetupPage.field_rows(public, nil) |> Enum.at(2)
 
     unset = Setup.draft(:home_assistant, exposed(%{}).settings)
 
@@ -178,11 +197,18 @@ defmodule PictureRail.View.SetupPageTest do
     end
   end
 
-  test "a list of links: a row each, with its own error" do
+  test "a list of albums: a row each, with its switch and its own error" do
     album = "https://photos.icloud.com/shared/album/"
-    source = %{"type" => "icloud", "links" => [album <> "one", album <> "two"]}
-    public = exposed(%{"photo_source" => source}).settings
-    {one, two} = {{"photo_source", "links", 0}, {"photo_source", "links", 1}}
+
+    source = %{
+      "albums" => [
+        %{"name" => "Trip", "link" => album <> "one"},
+        %{"link" => album <> "two", "enabled" => false}
+      ]
+    }
+
+    public = exposed(%{"photo_sources" => %{"icloud" => source}}).settings
+    {one, two} = {{"photo_source", "albums", 0}, {"photo_source", "albums", 1}}
 
     setup = %{
       section: :photo_source,
@@ -195,8 +221,12 @@ defmodule PictureRail.View.SetupPageTest do
     }
 
     assert SetupPage.field_rows(setup, public, nil) == [
-             {:links, {"photo_source", "links"}, "Album links", "Album link",
-              [{one, album <> "one", nil}, {two, album <> "two", "is wrong"}], nil}
+             {:toggle, {"photo_source", "enabled"}, "Show iCloud photos", true, nil},
+             {:albums, {"photo_source", "albums"}, "Albums",
+              [
+                {one, "Trip", album <> "one", true, nil},
+                {two, "Album 2", album <> "two", false, "is wrong"}
+              ], nil}
            ]
 
     ctx = %{
@@ -214,14 +244,44 @@ defmodule PictureRail.View.SetupPageTest do
     for ctx <- [ctx, %{ctx | portrait?: false, cols: 4, content_w: 1574}] do
       blocks = SetupPage.blocks(ctx, {:setup, :photo_source})
 
-      [_heading, {:block, h1, _}, {:block, h2, _}, {:block, h1, _} | _] =
-        Enum.drop_while(blocks, &(not match?({:heading, _, "Album links"}, &1)))
+      [_heading, {:block, h1, _}, {:block, h2, _}, {:block, h1, add} | _] =
+        Enum.drop_while(blocks, &(not match?({:heading, _, "Albums"}, &1)))
 
       assert h2 > h1
+      assert inspect(add, limit: :infinity, printable_limit: :infinity) =~ "ADD ALBUM LINK"
     end
 
-    # the keyboard, on one of them
-    editing = %{editing: two, edits: 1, reveal?: false, keyboard: Setup.Keyboard.new()}
+    # an album's own screen: its name and link, in place of the fields
+    link = {"photo_source", "albums", 1, "link"}
+
+    assert SetupPage.album_rows(setup, two) == [
+             {:text, {"photo_source", "albums", 1, "name"}, "Name", "Album 2", true, nil},
+             {:text, link, "Album link", "photos.icloud.com/shared/album/two", true, "is wrong"}
+           ]
+
+    screen = fn setup ->
+      blocks = SetupPage.blocks(%{ctx | setup: setup}, {:setup, :photo_source})
+      {blocks, inspect(blocks, limit: :infinity, printable_limit: :infinity)}
+    end
+
+    {[{:heading, _, "Album 2"} | _], shown} = screen.(Map.put(setup, :album, two))
+    assert shown =~ "DONE" and shown =~ "CANCEL" and shown =~ "REMOVE"
+    refute shown =~ "SAVE\""
+
+    adding =
+      setup
+      |> put_in(
+        [:draft, {"photo_source", "albums"}],
+        setup.draft[{"photo_source", "albums"}] ++ [Setup.new_album()]
+      )
+      |> Map.merge(%{album: {"photo_source", "albums", 2}, album_new?: true})
+
+    {[{:heading, _, "Add album link"} | _], shown} = screen.(adding)
+    assert shown =~ "not set"
+    refute shown =~ "REMOVE"
+
+    # the keyboard, on its link
+    editing = %{editing: link, edits: 1, reveal?: false, keyboard: Setup.Keyboard.new()}
 
     editor =
       SetupPage.editor(%{ctx | setup: Map.merge(setup, editing)} |> Map.put(:size, {800, 1280}))

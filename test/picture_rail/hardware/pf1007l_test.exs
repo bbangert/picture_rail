@@ -53,20 +53,27 @@ defmodule PictureRail.Hardware.PF1007LTest do
       pid = start(dir)
       assert_receive {:reported, :landscape}
 
-      failures = fn ->
-        log = capture_log(fn -> for _ <- 1..3, do: assert(poll(pid) == :landscape) end)
+      # `change` runs inside the capture: the sensor's own next poll can
+      # come at any time after it, and its line counts too
+      failures = fn change ->
+        log =
+          capture_log(fn ->
+            change.()
+            for _ <- 1..3, do: assert(poll(pid) == :landscape)
+          end)
+
         length(String.split(log, "Accelerometer: read failed")) - 1
       end
 
-      File.rm!(Path.join(dir, "in_accel_x_raw"))
-      assert failures.() == 1
-      assert failures.() == 0
+      gone = fn -> File.rm!(Path.join(dir, "in_accel_x_raw")) end
+      nothing = fn -> :ok end
+
+      assert failures.(gone) == 1
+      assert failures.(nothing) == 0
 
       # it works again, and then it doesn't
-      sensor(dir, {-97, 0, 24})
-      assert failures.() == 0
-      File.rm!(Path.join(dir, "in_accel_x_raw"))
-      assert failures.() == 1
+      assert failures.(fn -> sensor(dir, {-97, 0, 24}) end) == 0
+      assert failures.(gone) == 1
       refute_received {:reported, _}
     end
 

@@ -44,9 +44,11 @@ defmodule PictureRail.Immich.Cache do
 
   A manifest next to the photos lists the window, so it survives a restart
   of this process. Files are checked on start (present, non-empty, a JPEG or
-  PNG header); anything else in the directory is removed. The sources share
-  the directory, and the manifest says whose photos they are (`:label`):
-  another's are removed, but for those on screen.
+  PNG header); anything else in the directory is removed. Each source has
+  a directory of its own (`PictureRail.Paths.photo_cache_dir/1`) and its
+  share of the memory (`max_bytes/1`), so two can run side by side. The
+  manifest says whose photos they are (`:label`): another's are removed,
+  but for those on screen.
 
   Every Immich request (connecting, listing albums and photos, downloads)
   runs in a task, so the process only ever does in-memory work and `next/3`
@@ -58,9 +60,9 @@ defmodule PictureRail.Immich.Cache do
 
   It is the process of the Immich photo source (`PictureRail.Immich.Source`)
   and of the iCloud one (`PictureRail.ICloud.Source`), which passes its own
-  `:api`, `:config`, `:select` and `:label`; "Immich" here stands for
-  whichever server it is. `supervised/2` is the child spec both use.
-  Status (reported to the `:photos` controller): `:unconfigured`,
+  `:api`, `:config`, `:select`, `:label` and `:type`; "Immich" here stands
+  for whichever server it is. `supervised/2` is the child spec both use.
+  Status (reported to the `:photos` controller, under `:type`): `:unconfigured`,
   `:connecting`, `:online`, `:offline`, `:invalid_key`,
   `{:missing_permission, message}` or `:no_albums`.
   """
@@ -100,8 +102,17 @@ defmodule PictureRail.Immich.Cache do
     task_sup: PictureRail.TaskSup,
     app: PictureRail.App,
     # names the server in the log
-    label: "Immich"
+    label: "Immich",
+    # the photo source's type: whose stats they are
+    type: "immich"
   ]
+
+  @doc """
+  The most a source's files take when `share` of the memory for downloaded
+  photos is its own (`1.0`: all of it).
+  """
+  @spec max_bytes(number()) :: pos_integer()
+  def max_bytes(share), do: trunc(@defaults[:max_bytes] * share)
 
   # -- API --
 
@@ -136,8 +147,8 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # Next to the cache's name: in its registry, or beside its atom.
-  defp tasks_name({:via, Registry, {registry, _key, _value}}),
-    do: {:via, Registry, {registry, {__MODULE__, :tasks}}}
+  defp tasks_name({:via, Registry, {registry, key, _value}}),
+    do: {:via, Registry, {registry, {__MODULE__, :tasks, key}}}
 
   defp tasks_name(name) when is_atom(name), do: Module.concat(name, Tasks)
 
@@ -184,7 +195,7 @@ defmodule PictureRail.Immich.Cache do
       config_fun: Keyword.get(opts, :config, &Source.immich/1),
       select_fun: Keyword.get(opts, :select, &select_albums/2),
       settings_fun: Keyword.get(opts, :settings, &Settings.current/0),
-      notify: Keyword.get(opts, :notify, &notify_app/1),
+      notify: Keyword.get(opts, :notify, &notify_app(opts[:type], &1)),
       immich: nil,
       window: 25,
       include_live?: true,
@@ -226,6 +237,44 @@ defmodule PictureRail.Immich.Cache do
     {:ok, state, {:continue, :start}}
   end
 
+  @doc """
+  Delete the photos a cache that has stopped left in `dir`, but for those
+  it had handed out last: they may still be on screen. Its list of them
+  stays too, so a cache that starts there again knows them and keeps them
+  until they're off the screen.
+  """
+  @spec discard(Path.t()) :: :ok
+  def discard(dir) do
+    kept =
+      with {:ok, json} <- File.read(Path.join(dir, "manifest.json")),
+           {:ok, %{"kept" => kept}} when is_list(kept) <- Jason.decode(json) do
+        for %{} = entry <- kept, file <- [entry["file"], entry["clip"]], is_binary(file), do: file
+      else
+        _ -> []
+      end
+
+    with {:ok, files} <- File.ls(dir) do
+      for file <- files,
+          file not in ["manifest.json" | kept],
+          do: File.rm_rf(Path.join(dir, file))
+    end
+
+    :ok
+  end
+
+  @doc """
+  Say what is on screen (`showing`, their paths) without asking for a
+  photo: the files of photos handed out earlier that aren't go.
+  """
+  @spec release(GenServer.server(), [Path.t()]) :: :ok
+  def release(server, showing), do: GenServer.cast(server, {:release, showing})
+
+  @impl GenServer
+  def handle_cast({:release, showing}, state) do
+    released = let_go(state, showing)
+    {:noreply, if(released.kept == state.kept, do: state, else: write_manifest(released))}
+  end
+
   @impl GenServer
   def handle_continue(:start, state) do
     File.mkdir_p!(state.dir)
@@ -235,7 +284,7 @@ defmodule PictureRail.Immich.Cache do
 
   @impl GenServer
   def handle_call({:next, screen, showing}, _from, state) do
-    state = state |> release(showing) |> set_screen(screen)
+    state = state |> let_go(showing) |> set_screen(screen)
 
     case next_ready(state) do
       {entry, rest} ->
@@ -349,13 +398,18 @@ defmodule PictureRail.Immich.Cache do
     include_live? = settings.cache.include_live_photos
 
     cond do
-      immich == state.immich ->
+      immich == state.immich and not (immich == nil and photos?(state)) ->
         %{state | window: window, include_live?: include_live?}
         |> trim_window()
         |> maybe_download()
 
+      # also at the start, with photos from before it was turned off
       immich == nil ->
         Logger.info("#{state.opts.label} cache: not configured")
+
+        # nothing of it is to be shown any more: the photos go, but for
+        # those on screen (`kept`, until they're released)
+        waiting = :queue.to_list(state.ready)
 
         cancel_timer(state)
         |> Map.merge(%{
@@ -363,8 +417,16 @@ defmodule PictureRail.Immich.Cache do
           conn: nil,
           gen: state.gen + 1,
           window: window,
-          include_live?: include_live?
+          include_live?: include_live?,
+          album_versions: %{},
+          album_ids: [],
+          index: [],
+          pass: [],
+          ready: :queue.new(),
+          current: nil
         })
+        |> delete_unused(waiting)
+        |> write_manifest()
         |> set_status(:unconfigured)
 
       true ->
@@ -381,10 +443,13 @@ defmodule PictureRail.Immich.Cache do
           paused?: false,
           retry_ms: state.opts.download_retry_ms
         })
+        |> trim_window()
         |> set_status(:connecting)
         |> connect()
     end
   end
+
+  defp photos?(state), do: state.current != nil or not :queue.is_empty(state.ready)
 
   # -- Connecting and listing --
 
@@ -541,11 +606,31 @@ defmodule PictureRail.Immich.Cache do
     {keep, gone} =
       state.ready |> :queue.to_list() |> Enum.split_with(&MapSet.member?(keys, key(&1.asset)))
 
-    %{state | ready: :queue.from_list(keep)} |> delete_unused(gone) |> write_manifest()
+    # the one handed out last isn't handed out again either; its file
+    # stays while it's on screen (`kept`)
+    current =
+      if state.current && MapSet.member?(keys, key(state.current.asset)), do: state.current
+
+    %{state | ready: :queue.from_list(keep), current: current}
+    |> delete_unused(gone)
+    |> write_manifest()
   end
 
+  # No more photos than the window, nor (but for one) than fit the memory
+  # this cache has: it can be less than when they were downloaded.
   defp trim_window(state) do
-    {keep, extra} = state.ready |> :queue.to_list() |> Enum.split(state.window)
+    ready = :queue.to_list(state.ready)
+
+    {keep, _bytes} =
+      ready
+      |> Enum.take(state.window)
+      |> Enum.flat_map_reduce(0, fn entry, bytes ->
+        if bytes < state.opts.max_bytes,
+          do: {[entry], bytes + entry.bytes},
+          else: {[], bytes}
+      end)
+
+    extra = ready -- keep
 
     if extra == [],
       do: state,
@@ -635,7 +720,7 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # What's neither on screen nor handed out last isn't needed any more.
-  defp release(state, showing) do
+  defp let_go(state, showing) do
     {kept, done} =
       Enum.split_with(state.kept, &(&1.path in showing or &1 == state.current))
 
@@ -1064,9 +1149,9 @@ defmodule PictureRail.Immich.Cache do
     %{state | timer: nil}
   end
 
-  defp notify_app(stats) do
+  defp notify_app(type, stats) do
     if Process.whereis(PictureRail.App),
-      do: Solve.dispatch(PictureRail.App, :photos, :stats, stats)
+      do: Solve.dispatch(PictureRail.App, :photos, :stats, {type, stats})
 
     :ok
   end

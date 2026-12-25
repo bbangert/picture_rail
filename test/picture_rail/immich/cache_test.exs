@@ -129,13 +129,16 @@ defmodule PictureRail.Immich.CacheTest do
 
   defp settings(window) do
     %Settings{
-      photo_source: %Settings.PhotoSource{
-        module: PictureRail.Immich.Source,
-        config: %{
-          "url" => "http://immich",
-          "api_key" => "k",
-          "album_ids" => ["a1"],
-          "album_names" => []
+      photo_sources: %{
+        "immich" => %Settings.PhotoSource{
+          module: PictureRail.Immich.Source,
+          config: %{
+            "enabled" => true,
+            "url" => "http://immich",
+            "api_key" => "k",
+            "album_ids" => ["a1"],
+            "album_names" => []
+          }
         }
       },
       cache: %{window: window, include_live_photos: true}
@@ -152,7 +155,7 @@ defmodule PictureRail.Immich.CacheTest do
         api: Fake,
         conn: agent,
         dir: dir,
-        settings: fn -> settings(window) end,
+        settings: Keyword.get(opts, :settings, fn -> settings(window) end),
         notify: &send(test, {:stats, &1}),
         app: nil,
         backoff_initial_ms: 20,
@@ -273,6 +276,27 @@ defmodule PictureRail.Immich.CacheTest do
   defp turn(pid, orientation),
     do: send(pid, Solve.Message.update(nil, :orientation, %{orientation: orientation}))
 
+  test "a photo that left the albums isn't handed out again, the last one either", %{
+    tmp_dir: dir
+  } do
+    agent = Fake.start([asset(1)])
+    {pid, cache} = start_cache(agent, dir)
+    wait_ready(1)
+    {:ok, %{asset: %{id: "p1"}, path: shown}} = Cache.next(cache)
+    # with nothing else, it's shown again
+    assert {:ok, %{asset: %{id: "p1"}}} = Cache.next(cache, nil, [shown])
+
+    # the albums that are left are empty
+    Fake.set(agent, fn s -> %{s | assets: [], album: %{s.album | updated_at: "t1"}} end)
+    send(pid, :poll_albums)
+    await_stats(&(&1.photos == 0))
+
+    assert Cache.next(cache, nil, [shown]) == :none
+    assert File.exists?(shown)
+    assert Cache.next(cache, nil, []) == :none
+    refute File.exists?(shown)
+  end
+
   test "turning the frame checks the albums", %{tmp_dir: dir} do
     agent = Fake.start([asset(1)])
     {pid, cache} = start_cache(agent, dir)
@@ -348,6 +372,94 @@ defmodule PictureRail.Immich.CacheTest do
     # each of the fake photos is 11 bytes: the third one fills it
     {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30)
     assert shown_once_each(cache, 8, fn -> assert jpgs(dir) <= 3 end)
+  end
+
+  test "started again with less room, it keeps only what fits", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 6)
+    wait_ready(6)
+    assert jpgs(dir) == 6
+    stop_supervised!(cache)
+
+    # each is 11 bytes: the third one fills it
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30)
+    assert Cache.stats(cache).ready == 3
+    assert jpgs(dir) == 3
+  end
+
+  test "a stopped cache's photos are discarded, but for the one on screen", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..4, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+    {:ok, %{path: shown}} = Cache.next(cache)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    stop_supervised!(cache)
+    assert jpgs(dir) > 1
+
+    assert Cache.discard(dir) == :ok
+    assert Enum.sort(File.ls!(dir)) == Enum.sort(["manifest.json", Path.basename(shown)])
+
+    # started there again while it's still on screen: it stays, until it's off
+    {_pid, again} = start_cache(agent, dir, window: 3)
+    assert File.exists?(shown)
+    Cache.release(again, [shown])
+    Cache.stats(again)
+    assert File.exists?(shown)
+    stop_supervised!(again)
+    # nothing there, or no such directory: nothing to do
+    assert Cache.discard(dir) == :ok
+    assert Cache.discard(Path.join(dir, "none")) == :ok
+  end
+
+  test "with nothing to show any more, the photos go once they're off the screen", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..4, &asset/1))
+    {:ok, on?} = Agent.start_link(fn -> true end)
+
+    # as when every album of a source is turned off
+    current = fn ->
+      settings = settings(3)
+      if Agent.get(on?, & &1), do: settings, else: %{settings | photo_sources: %{}}
+    end
+
+    {pid, cache} = start_cache(agent, dir, window: 3, settings: current)
+    wait_ready(3)
+    {:ok, %{path: shown}} = Cache.next(cache)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+
+    Agent.update(on?, fn _ -> false end)
+    send(pid, struct(Solve.Message))
+    assert %{status: :unconfigured, ready: 0} = Cache.stats(cache)
+    assert jpgs(dir) == 1 and File.exists?(shown)
+
+    assert Cache.next(cache, nil, [shown]) == :none
+    assert File.exists?(shown)
+    # another source has the next photo: this one is only told what's shown
+    assert Cache.release(cache, [shown]) == :ok
+    assert %{ready: 0} = Cache.stats(cache)
+    assert File.exists?(shown)
+    Cache.release(cache, [])
+    assert %{ready: 0} = Cache.stats(cache)
+    assert jpgs(dir) == 0
+
+    # started with nothing to show, and photos there from before
+    Agent.update(on?, fn _ -> true end)
+    send(pid, struct(Solve.Message))
+
+    assert poll(fn ->
+             stats = Cache.stats(cache)
+             stats.ready == 3 and not stats.downloading?
+           end)
+
+    {:ok, %{path: shown}} = Cache.next(cache)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    stop_supervised!(cache)
+    Agent.update(on?, fn _ -> false end)
+    assert jpgs(dir) > 1
+
+    {_pid, cache} = start_cache(agent, dir, window: 3, settings: current)
+    assert %{status: :unconfigured, ready: 0} = Cache.stats(cache)
+    assert Cache.next(cache, nil, [shown]) == :none
+    assert jpgs(dir) == 1 and File.exists?(shown)
   end
 
   test "photos larger than max_bytes are still shown", %{tmp_dir: dir} do

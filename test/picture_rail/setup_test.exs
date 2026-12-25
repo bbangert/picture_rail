@@ -9,26 +9,27 @@ defmodule PictureRail.SetupTest do
     Settings.public(settings)
   end
 
-  @immich %{
-    "photo_source" => %{
-      "type" => "immich",
-      "url" => "https://photos.example.com",
-      "api_key" => "secret-key",
-      "album_ids" => ["a1"]
-    }
+  @source %{
+    "url" => "https://photos.example.com",
+    "api_key" => "secret-key",
+    "album_ids" => ["a1"]
   }
+
+  @immich %{"photo_sources" => %{"immich" => @source}}
 
   test "a draft holds what's saved, or the defaults, and never a stored secret" do
     draft = Setup.draft(:photo_source, public(@immich))
 
     assert draft == %{
              {"photo_source", "type"} => "immich",
+             {"photo_source", "enabled"} => true,
              {"photo_source", "url"} => "https://photos.example.com",
              {"photo_source", "album_ids"} => ["a1"]
            }
 
     assert Setup.draft(:photo_source, public(%{})) == %{
              {"photo_source", "type"} => "immich",
+             {"photo_source", "enabled"} => true,
              {"photo_source", "url"} => nil,
              {"photo_source", "album_ids"} => []
            }
@@ -44,6 +45,45 @@ defmodule PictureRail.SetupTest do
     assert display[{"panel", "long_press_ms"}] == 500
     # not shown: not in the draft either
     refute Map.has_key?(display, {"live_photo", "pause_ms"})
+  end
+
+  test "a photo source's draft is about one source: the first turned on, or the one asked for" do
+    both = %{
+      "photo_sources" => %{
+        "immich" => Map.put(@source, "enabled", false),
+        "uploads" => %{"enabled" => true}
+      }
+    }
+
+    p = public(both)
+
+    assert Setup.draft(:photo_source, p) == %{
+             {"photo_source", "type"} => "uploads",
+             {"photo_source", "enabled"} => true
+           }
+
+    assert %{{"photo_source", "enabled"} => false, {"photo_source", "album_ids"} => ["a1"]} =
+             Setup.draft(:photo_source, p, "immich")
+
+    # none turned on: the first that is set up
+    off = put_in(both, ["photo_sources", "uploads", "enabled"], false)
+    assert Setup.draft(:photo_source, public(off))[Setup.type_id()] == "immich"
+
+    # one that isn't set up starts turned on when there's something to fill
+    # in, and turned off when saving is all there is to do
+    assert Setup.draft(:photo_source, public(%{}), "icloud") == %{
+             {"photo_source", "type"} => "icloud",
+             {"photo_source", "enabled"} => true,
+             {"photo_source", "albums"} => []
+           }
+
+    assert Setup.draft(:photo_source, public(%{}), "uploads") == %{
+             {"photo_source", "type"} => "uploads",
+             {"photo_source", "enabled"} => false
+           }
+
+    assert [{"photo_source", %{key: "enabled", label: "Show Uploads photos"}}] =
+             Setup.fields(:photo_source, %{Setup.type_id() => "uploads"})
   end
 
   test "secret_set? from the public settings, only for the stored type" do
@@ -66,6 +106,7 @@ defmodule PictureRail.SetupTest do
     assert Setup.values(:photo_source, draft) == %{
              "photo_source" => %{
                "type" => "immich",
+               "enabled" => true,
                "url" => "https://photos.example.com",
                "album_ids" => ["a1"]
              }
@@ -94,7 +135,7 @@ defmodule PictureRail.SetupTest do
 
   test "the config to try a draft with fills in the stored secret, for the same server" do
     draft = Setup.draft(:photo_source, public(@immich))
-    stored = Map.put(@immich["photo_source"], "album_ids", ["old"])
+    stored = Map.put(@source, "album_ids", ["old"])
     assert {:ok, config} = Setup.source_config(draft, stored)
     assert config["api_key"] == "secret-key"
     assert config["album_ids"] == ["a1"]
@@ -110,10 +151,9 @@ defmodule PictureRail.SetupTest do
     assert {:ok, %{"api_key" => "typed", "url" => "http://attacker"}} =
              Setup.source_config(retyped, stored)
 
-    for stored <- [%{"type" => "other", "api_key" => "k"}, nil] do
-      assert {:ok, config} = Setup.source_config(draft, stored)
-      refute Map.has_key?(config, "api_key")
-    end
+    # nothing stored for this source: no key to fill in
+    assert {:ok, config} = Setup.source_config(draft, nil)
+    refute Map.has_key?(config, "api_key")
   end
 
   test "steps stay within the field's bounds" do
@@ -142,6 +182,24 @@ defmodule PictureRail.SetupTest do
                 {"slideshow", "fade_ms"} => "must be shorter than slideshow.interval_ms",
                 {"panel", "timeout_ms"} => "must be a positive integer"
               }, ["the settings file must contain a JSON object"]}
+  end
+
+  test "a photo source's messages are under its type" do
+    draft =
+      Setup.draft(:photo_source, public(%{}), "icloud")
+      |> Map.put({"photo_source", "albums"}, [%{"link" => "a"}, %{"link" => "b"}])
+
+    messages = [
+      "photo_sources.icloud.albums.2 is not an iCloud shared album link",
+      "photo_sources.icloud.enabled must be true or false",
+      "photo_sources.immich.url is required"
+    ]
+
+    assert Setup.field_errors(:photo_source, draft, messages) ==
+             {%{
+                {"photo_source", "albums", 1} => "is not an iCloud shared album link",
+                {"photo_source", "enabled"} => "must be true or false"
+              }, ["photo_sources.immich.url is required"]}
   end
 
   test "secrets in a draft don't show in inspect" do

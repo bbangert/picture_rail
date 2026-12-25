@@ -77,14 +77,13 @@ defmodule PictureRail.Uploads.Source do
 
   @doc """
   Tell the running Uploads source its directory changed (a photo was
-  added or removed). Does nothing when another source, or none, is
-  running.
+  added or removed). Does nothing when it isn't running.
   """
   @spec changed(atom()) :: :ok
   def changed(registry \\ PictureRail.PhotoSource.Registry) do
-    case PhotoSource.active(registry) do
-      {pid, __MODULE__} -> GenServer.cast(pid, :changed)
-      _other -> :ok
+    case PhotoSource.running(registry, __MODULE__) do
+      pid when is_pid(pid) -> GenServer.cast(pid, :changed)
+      nil -> :ok
     end
   end
 
@@ -188,7 +187,7 @@ defmodule PictureRail.Uploads.Source do
 
   defp notify_app(stats) do
     if Process.whereis(PictureRail.App),
-      do: Solve.dispatch(PictureRail.App, :photos, :stats, stats)
+      do: Solve.dispatch(PictureRail.App, :photos, :stats, {type(), stats})
 
     :ok
   end

@@ -11,11 +11,22 @@ defmodule PictureRail.App.Setup do
     * `:toggle` - flip a `:toggle` field (`id`)
     * `:step` - `{id, 1 | -1}`: an `:integer`, `:seconds` or `:time` field by a step
     * `:toggle_choice` - `{id, value}`: pick or unpick a choice
-    * `:set_type` - switch the photo source's type (a fresh draft for it)
+    * `:add_album` - a new album of an `:albums` field (`id`), on a screen
+      of its own with its name and link; `:edit_album` - that screen for
+      one there is (its id); `:album_done` - keep it (a new one left
+      without a link goes; one without a name is called "Album N");
+      `:album_cancel` - put back what was there; `:remove_album` - take
+      the album out (its id). An album's switch is a `:toggle` of its
+      `"enabled"` part
+    * `:set_type` - show another photo source (a fresh draft of it, from
+      what's saved)
     * `:load_choices` - (re)load a choices field's choices (`id`)
     * `:test` - check the photo source with the draft
     * `:save` - write the draft (`PictureRail.Settings.Watcher.update/2`);
-      validation errors land on their fields
+      validation errors land on their fields. A list of albums that was
+      changed elsewhere (the web page) since the draft was made isn't
+      written over: the save is refused, and DISCARD shows the list as it
+      is
     * `:discard` - back to what's saved
     * `:close` - stop editing
     * `:edit` - open the keyboard on a text field (`id`); a secret starts
@@ -51,8 +62,10 @@ defmodule PictureRail.App.Setup do
   tasks (the `:stored` callback), never this state.
 
   Exposes `%{section:, draft:, errors:, message:, choices:, check:,
-  saving?:, joining?:, busy?:, editing:, picking:, pick_page:, keyboard:, reveal?:, edits:}`: `editing` the
-  id the keyboard is open on, `keyboard` its layer and shift, `edits`
+  saving?:, joining?:, busy?:, editing:, picking:, pick_page:, keyboard:, reveal?:, edits:,
+  album:, album_new?:}`: `editing` the
+  id the keyboard is open on, `album` the id of the album whose screen is
+  open (`album_new?`: one being added), `keyboard` its layer and shift, `edits`
   counts keyboard openings (the field is keyed on it, so it mounts
   focused); `errors` by field id, `message` `{:ok | :error,
   text}` for the section, `choices` by field id (`:idle`, `:loading`,
@@ -67,8 +80,11 @@ defmodule PictureRail.App.Setup do
       :toggle,
       :step,
       :toggle_choice,
-      :add_link,
-      :remove_link,
+      :add_album,
+      :edit_album,
+      :album_done,
+      :album_cancel,
+      :remove_album,
       :set_type,
       :load_choices,
       :test,
@@ -111,6 +127,12 @@ defmodule PictureRail.App.Setup do
       picking: nil,
       pick_page: 0,
       before: nil,
+      # the draft as it was made from what's saved, and the one a save
+      # that hasn't answered yet is writing
+      base: %{},
+      submitted: nil,
+      # the album whose screen is open: `{id, albums before, new?}`
+      album: nil,
       keyboard: Keyboard.new(),
       reveal?: false,
       edits: 0
@@ -121,8 +143,8 @@ defmodule PictureRail.App.Setup do
     state = editor(section, Setup.draft(section, public(deps)))
 
     cond do
-      section == :photo_source and configured?(deps, :photo_source) ->
-        load_all_choices(state, callbacks)
+      section == :photo_source ->
+        load_saved_choices(state, deps, callbacks)
 
       section == :wifi ->
         callbacks.wifi_watch.()
@@ -163,17 +185,27 @@ defmodule PictureRail.App.Setup do
 
   def join(_payload, state, _deps, _callbacks), do: state
 
-  defp editor(section, draft), do: %{closed() | section: section, draft: draft}
+  defp editor(section, draft), do: %{closed() | section: section, draft: draft, base: draft}
 
   def close(_payload, _state), do: closed()
 
   def discard(_payload, %{section: nil} = state, _deps), do: state
 
   def discard(_payload, state, deps),
-    do: %{
-      editor(state.section, Setup.draft(state.section, public(deps)))
-      | choices: state.choices
-    }
+    do: %{editor(state.section, saved(state, deps)) | choices: state.choices}
+
+  # What's saved of the section being edited: for the photo sources, of the
+  # one the draft is about.
+  defp saved(state, deps), do: saved_draft(state, public(deps))
+
+  defp saved_draft(%{section: :photo_source, draft: draft}, public) do
+    case draft[Setup.type_id()] do
+      type when is_binary(type) -> Setup.draft(:photo_source, public, type)
+      _ -> Setup.draft(:photo_source, public)
+    end
+  end
+
+  defp saved_draft(state, public), do: Setup.draft(state.section, public)
 
   def set({id, value}, %{editing: id} = state) when is_binary(value) do
     field = Setup.field(state.section, state.draft, id)
@@ -199,36 +231,74 @@ defmodule PictureRail.App.Setup do
 
   def toggle_choice({id, choice}, state), do: change(state, id, &Setup.toggle_choice(&1, choice))
 
-  # A new link, typed on the keyboard; left empty or cancelled, it goes.
-  def add_link(id, %{section: section} = state) when section != nil do
+  # A new album, on a screen of its own; left without a link or cancelled,
+  # it goes.
+  def add_album(id, %{section: section, album: nil} = state) when section != nil do
     case Setup.field(section, state.draft, id) do
-      %Field{type: :links} ->
+      %Field{type: :albums} ->
         {name, key} = id
-        links = state.draft[id] || []
-        adding = change(state, id, fn _old -> links ++ [""] end)
-        %{edit({name, key, length(links)}, adding) | before: {:ok, links}}
+        albums = state.draft[id] || []
+        adding = change(state, id, fn _old -> albums ++ [Setup.new_album()] end)
+        %{adding | album: {{name, key, length(albums)}, albums, true}}
 
       _ ->
         state
     end
   end
 
-  def add_link(_id, state), do: state
+  def add_album(_id, state), do: state
 
-  def remove_link({name, key, index} = item, state) do
+  def edit_album({name, key, _index} = item, %{album: nil} = state) do
+    if state.section && Setup.field(state.section, state.draft, item),
+      do: %{state | album: {item, state.draft[{name, key}], false}},
+      else: state
+  end
+
+  def edit_album(_id, state), do: state
+
+  def album_done(_payload, %{album: {{name, key, index} = item, _before, new?}} = state) do
+    id = {name, key}
+    album = Setup.get(state.draft, item)
+    link = String.trim(album["link"] || "")
+
+    cond do
+      link == "" and new? ->
+        album_cancel(nil, state)
+
+      link == "" ->
+        errors = Map.put(state.errors, {name, key, index, "link"}, "is required")
+        %{state | errors: errors}
+
+      true ->
+        albums = state.draft |> Setup.put(item, %{album | "link" => link}) |> Map.get(id)
+        %{state | draft: Map.put(state.draft, id, Field.albums(albums)), album: nil}
+    end
+  end
+
+  def album_done(_payload, state), do: state
+
+  def album_cancel(_payload, %{album: {item, before, _new?}} = state) do
+    id = Setup.field_id(item)
+    errors = Map.reject(state.errors, fn {error_id, _text} -> tuple_size(error_id) == 4 end)
+    %{state | draft: Map.put(state.draft, id, before), errors: errors, album: nil}
+  end
+
+  def album_cancel(_payload, state), do: state
+
+  def remove_album({name, key, index} = item, state) do
     if state.section && Setup.field(state.section, state.draft, item) do
       id = {name, key}
       state = change(state, id, &List.delete_at(&1, index))
-      %{state | errors: without_links(state.errors, id)}
+      %{state | errors: without_albums(state.errors, id), album: nil}
     else
       state
     end
   end
 
-  def remove_link(_id, state), do: state
+  def remove_album(_id, state), do: state
 
-  # The links' errors go by position, which a change to the list shifts.
-  defp without_links(errors, id),
+  # The albums' errors go by position, which a change to the list shifts.
+  defp without_albums(errors, id),
     do: Map.reject(errors, fn {error_id, _text} -> Setup.field_id(error_id) == id end)
 
   def edit(id, %{section: section} = state) when section != nil do
@@ -297,22 +367,6 @@ defmodule PictureRail.App.Setup do
 
   def kb(:reveal, state), do: reveal(nil, state)
 
-  def kb(:done, %{editing: {name, key, _index}} = state) do
-    id = {name, key}
-    typed = state.draft[id] || []
-    links = Field.links(typed)
-    errors = if links == typed, do: state.errors, else: without_links(state.errors, id)
-
-    %{
-      state
-      | draft: Map.put(state.draft, id, links),
-        errors: errors,
-        editing: nil,
-        before: nil,
-        reveal?: false
-    }
-  end
-
   def kb(:done, state), do: %{state | editing: nil, before: nil, reveal?: false}
 
   def kb(:cancel, %{editing: editing} = state) do
@@ -354,9 +408,14 @@ defmodule PictureRail.App.Setup do
 
   defp now, do: System.monotonic_time(:millisecond)
 
-  def set_type(type, %{section: :photo_source}, _deps, callbacks) do
-    state = editor(:photo_source, Setup.draft(:photo_source, %{photo_source: %{"type" => type}}))
-    load_all_choices(state, callbacks)
+  def set_type(type, %{section: :photo_source} = state, deps, callbacks) do
+    if type in PictureRail.PhotoSource.types() do
+      :photo_source
+      |> editor(Setup.draft(:photo_source, public(deps), type))
+      |> load_saved_choices(deps, callbacks)
+    else
+      state
+    end
   end
 
   def set_type(_type, state, _deps, _callbacks), do: state
@@ -381,10 +440,29 @@ defmodule PictureRail.App.Setup do
 
   def save(_payload, %{section: nil} = state, _deps, _callbacks), do: state
 
-  def save(_payload, state, deps, callbacks) do
-    original = Setup.draft(state.section, public(deps))
-    values = Setup.values(state.section, state.draft, original)
-    %{run(state, :save, fn -> callbacks.save.(values) end, callbacks) | message: nil}
+  # The values are worked out from the settings as they are when they're
+  # written (`change` runs in the settings watcher).
+  def save(_payload, state, _deps, callbacks) do
+    editing = Map.take(state, [:section, :draft, :base])
+
+    change = fn settings ->
+      now = saved_draft(editing, PictureRail.Settings.public(settings))
+
+      if albums(editing, now) == albums(editing, editing.base),
+        do: {:ok, Setup.values(editing.section, editing.draft, now)},
+        else: {:error, ["The albums were changed elsewhere. DISCARD shows them as they are now"]}
+    end
+
+    state = run(state, :save, fn -> callbacks.save.(change) end, callbacks)
+    %{state | message: nil, submitted: state.draft}
+  end
+
+  # The lists of albums the section has, as a draft has them: a draft
+  # holds all of a list, so saving one made from an older list would undo
+  # what was done to the list since.
+  defp albums(%{section: section, draft: draft}, from) do
+    for {name, %Field{type: :albums, key: key}} <- Setup.fields(section, draft),
+        do: from[{name, key}]
   end
 
   def handle_info(message, state), do: task_reply(message, state)
@@ -421,13 +499,23 @@ defmodule PictureRail.App.Setup do
   defp change(state, id, fun) do
     if Setup.field(state.section, state.draft, id) do
       draft = Setup.put(state.draft, id, fun.(Setup.get(state.draft, id)))
-      %{state | draft: draft, errors: Map.delete(state.errors, id), message: nil}
+      # an album's error is about its link
+      errors = state.errors |> Map.delete(id) |> Map.delete(Setup.album_id(id))
+      %{state | draft: draft, errors: errors, message: nil}
     else
       state
     end
   end
 
   # -- Tasks --
+
+  # Choices come from the server, with the saved key: there are none to
+  # load for a source that isn't set up yet.
+  defp load_saved_choices(state, deps, callbacks) do
+    if is_map_key(public(deps).photo_sources, state.draft[Setup.type_id()]),
+      do: load_all_choices(state, callbacks),
+      else: state
+  end
 
   defp load_all_choices(state, callbacks) do
     for {name, %Field{type: {:choices, _}} = f} <- Setup.fields(state.section, state.draft),
@@ -454,7 +542,9 @@ defmodule PictureRail.App.Setup do
   # the reason there are none (a stored key for another server).
   defp with_source_config(draft, callbacks, fun) do
     fn ->
-      with {:ok, config} <- Setup.source_config(draft, callbacks.stored.("photo_source")),
+      stored = callbacks.stored.({"photo_source", draft[Setup.type_id()]})
+
+      with {:ok, config} <- Setup.source_config(draft, stored),
            do: fun.(config)
     end
   end
@@ -488,7 +578,9 @@ defmodule PictureRail.App.Setup do
   defp done(:save, :ok, state) do
     # typed secrets are saved: they show as set from here on
     draft = Map.reject(state.draft, fn {_id, value} -> is_struct(value, Setup.Secret) end)
-    %{state | draft: draft, errors: %{}, message: {:ok, "Saved"}}
+    # what was written, not what has been changed since it was sent
+    base = state.submitted || draft
+    %{state | draft: draft, base: base, submitted: nil, errors: %{}, message: {:ok, "Saved"}}
   end
 
   defp done(:save, {:error, messages}, state) when is_list(messages) do
@@ -518,11 +610,6 @@ defmodule PictureRail.App.Setup do
   defp public(%{settings: %{settings: public}}), do: public
   defp public(_deps), do: PictureRail.Settings.public(PictureRail.Settings.defaults())
 
-  defp configured?(%{settings: %{configured: configured}}, key),
-    do: Map.get(configured, key, false)
-
-  defp configured?(_deps, _key), do: false
-
   # Joining, or not connected yet: Wi-Fi setup stays up.
   defp wifi_busy?(%{section: :wifi}, %{network: network}),
     do: network.trial != nil or network.status != :connected
@@ -535,7 +622,7 @@ defmodule PictureRail.App.Setup do
       state.section != nil and
         (state.editing != nil or state.pending != %{} or
            wifi_busy?(state, deps) or
-           state.draft != Setup.draft(state.section, public(deps)))
+           state.draft != saved(state, deps))
 
     %{
       section: state.section,
@@ -552,7 +639,9 @@ defmodule PictureRail.App.Setup do
       pick_page: state.pick_page,
       keyboard: state.keyboard,
       reveal?: state.reveal?,
-      edits: state.edits
+      edits: state.edits,
+      album: with({id, _before, _new?} <- state.album, do: id),
+      album_new?: match?({_id, _before, true}, state.album)
     }
   end
 end

@@ -19,8 +19,7 @@ defmodule PictureRail.Settings.Watcher do
 
   require Logger
 
-  alias PictureRail.{PhotoSource, PrivateFile, Settings}
-  alias PictureRail.Settings.Sections
+  alias PictureRail.{PrivateFile, Settings}
   alias PictureRail.Setup.{Field, Secret}
 
   @poll_ms 10_000
@@ -68,18 +67,35 @@ defmodule PictureRail.Settings.Watcher do
   value, and so does a secret given as `""` or `nil` (secrets are never
   shown, only replaced), unless the section now points at another server
   (`PictureRail.Setup.Field.same_server?/3`): then it has to be given
-  again. A photo source of a different `"type"` replaces
-  the old one's settings. Keys and sections this version doesn't know are
-  kept, and a legacy `immich` section becomes `photo_source`.
+  again. Keys and sections this version doesn't know are kept.
+
+  `"photo_source"` isn't a section of the file: its values, with a
+  `"type"`, change that one photo source in `photo_sources`, and leave the
+  others alone. A `photo_source` or `immich` section from an older version
+  is moved into `photo_sources` by any update.
 
   The result is validated as a whole: on errors nothing is written and
   they're returned. Otherwise the file is replaced atomically, private
   from the first byte (`PictureRail.PrivateFile`), and loaded. A file that
   isn't valid JSON is never overwritten.
+
+  Instead of the sections, a function works them out from the settings as
+  they are when the change is made (`{:ok, sections}`), or refuses
+  (`{:error, reason}`, which is returned): for a change that depends on
+  what is saved, like one item of a list. It runs in this process, so it
+  must be quick and must not call it.
   """
-  @spec update(%{String.t() => map() | nil}, GenServer.server()) :: :ok | {:error, [String.t()]}
-  def update(sections, server \\ __MODULE__) when is_map(sections),
+  @spec update(
+          %{String.t() => map() | nil} | (Settings.t() -> {:ok, map()} | {:error, term()}),
+          GenServer.server()
+        ) :: :ok | {:error, [String.t()] | term()}
+  def update(sections, server \\ __MODULE__)
+
+  def update(sections, server) when is_map(sections),
     do: GenServer.call(server, {:update, %Secret{value: sections}})
+
+  def update(fun, server) when is_function(fun, 1),
+    do: GenServer.call(server, {:update, fun})
 
   @impl GenServer
   def init(opts) do
@@ -116,6 +132,19 @@ defmodule PictureRail.Settings.Watcher do
       end
 
     {:reply, reply, state}
+  end
+
+  def handle_call({:update, fun}, from, state) when is_function(fun, 1) do
+    # as the file is now, not as it was at the last look
+    state = load(state)
+
+    case fun.(state.settings) do
+      {:ok, sections} when is_map(sections) ->
+        handle_call({:update, %Secret{value: sections}}, from, state)
+
+      {:error, _reason} = refused ->
+        {:reply, refused, state}
+    end
   end
 
   def handle_call({:update, %Secret{value: sections}}, _from, state) do
@@ -201,43 +230,46 @@ defmodule PictureRail.Settings.Watcher do
   end
 
   defp merge(current, sections) do
-    Enum.reduce_while(sections, {:ok, migrate(current)}, fn
-      {name, nil}, {:ok, acc} ->
-        {:cont, {:ok, Map.delete(acc, name)}}
-
-      {name, values}, {:ok, acc} ->
-        case merge_section(name, Map.get(acc, name), values) do
-          {:ok, section} -> {:cont, {:ok, Map.put(acc, name, section)}}
-          error -> {:halt, error}
-        end
+    Enum.reduce(sections, migrate(current), fn
+      section, {:ok, acc} -> merge_into(acc, section)
+      _section, error -> error
     end)
   end
 
-  # Files from before photo sources: `immich` is the Immich photo source,
-  # unless there's a `photo_source` (`null` isn't one, as for the parser).
-  defp migrate(%{"immich" => legacy} = map) do
-    map = Map.delete(map, "immich")
+  defp merge_into(acc, {"photo_source", nil}), do: {:ok, Map.delete(acc, "photo_sources")}
 
-    case map["photo_source"] do
-      nil ->
-        source = if is_map(legacy), do: Map.put(legacy, "type", "immich"), else: legacy
-        Map.put(map, "photo_source", source)
+  defp merge_into(acc, {"photo_source", %{"type" => type} = values}) when is_binary(type) do
+    # `null` in a file edited by hand is none
+    sources = with nil <- acc["photo_sources"], do: %{}
+    values = Map.delete(values, "type")
 
-      _source ->
-        map
+    with {:ok, section} <- merge_section({"photo_source", type}, sources[type], values),
+         do: {:ok, Map.put(acc, "photo_sources", Map.put(sources, type, section))}
+  end
+
+  defp merge_into(_acc, {"photo_source", _values}),
+    do: {:error, ["photo_source.type is required"]}
+
+  defp merge_into(acc, {name, nil}), do: {:ok, Map.delete(acc, name)}
+
+  defp merge_into(acc, {name, values}) do
+    with {:ok, section} <- merge_section(name, Map.get(acc, name), values),
+         do: {:ok, Map.put(acc, name, section)}
+  end
+
+  # Files from when there was one photo source at a time (`photo_source`,
+  # with its type) and from before photo sources (`immich`): what they have
+  # goes into `photo_sources`.
+  defp migrate(map) do
+    with {:ok, sources} <- Settings.source_sections(map) do
+      map = Map.drop(map, ["photo_source", "immich"])
+      {:ok, if(sources == %{}, do: map, else: Map.put(map, "photo_sources", sources))}
     end
   end
 
-  defp migrate(map), do: map
-
-  # Another kind of source: the old one's settings don't apply.
-  defp merge_section("photo_source", %{"type" => type}, %{"type" => new} = values)
-       when new != type,
-       do: merge_section("photo_source", %{}, values)
-
   defp merge_section(name, old, values) do
     old = if is_map(old), do: old, else: %{}
-    fields = fields(name, Map.get(values, "type", Map.get(old, "type")))
+    fields = Settings.fields(name)
     secrets = Field.secret_keys(fields)
 
     merged = put_values(old, values, secrets)
@@ -247,8 +279,11 @@ defmodule PictureRail.Settings.Watcher do
 
     if kept == [] or Field.same_server?(fields, old, merged),
       do: {:ok, merged},
-      else: {:error, for(key <- kept, do: "#{name}.#{key} #{Field.retype()}")}
+      else: {:error, for(key <- kept, do: "#{label(name)}.#{key} #{Field.retype()}")}
   end
+
+  defp label({"photo_source", type}), do: "photo_sources.#{type}"
+  defp label(name), do: name
 
   defp put_values(old, values, secrets) do
     Enum.reduce(values, old, fn {key, value}, acc ->
@@ -258,19 +293,6 @@ defmodule PictureRail.Settings.Watcher do
         true -> Map.put(acc, key, value)
       end
     end)
-  end
-
-  defp fields("photo_source", type) when is_binary(type) do
-    case PhotoSource.module_for(type) do
-      {:ok, module} -> module.fields()
-      :error -> []
-    end
-  end
-
-  defp fields("photo_source", _type), do: []
-
-  defp fields(name, _type) do
-    if name in Sections.names(), do: Sections.fields(name), else: []
   end
 
   defp write(path, map) do

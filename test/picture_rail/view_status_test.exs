@@ -5,9 +5,11 @@ defmodule PictureRail.View.StatusTest do
 
   @configured %{
     status: :ok,
-    configured: %{photo_source: true, home_assistant: true},
-    photo_source_type: "immich"
+    configured: %{photo_source: true, home_assistant: true}
   }
+
+  # The photos controller's map, with the source the status is from.
+  defp photos(stats, source \\ "immich"), do: Map.put(stats, :source, source)
 
   test "settings problems come first, then pointing at Setup" do
     assert Status.message(%{status: {:error, ["x"]}}, nil) == "picture_rail.json has errors"
@@ -17,26 +19,40 @@ defmodule PictureRail.View.StatusTest do
     assert Status.message(unset, nil, %{status: :connected}) == "Tap to set up photos"
   end
 
-  test "then the photo source's status: common ones, then the source's own" do
-    assert Status.message(@configured, %{status: :invalid_key}) == "Immich API key rejected"
+  test "then the photo sources' status: common ones, then the source's own" do
+    assert Status.message(@configured, photos(%{status: :invalid_key})) ==
+             "Immich API key rejected"
 
-    assert Status.message(@configured, %{status: {:missing_permission, "Missing album.read"}}) ==
-             "Missing album.read"
+    assert Status.message(
+             @configured,
+             photos(%{status: {:missing_permission, "Missing album.read"}})
+           ) == "Missing album.read"
 
-    assert Status.message(@configured, %{status: :no_albums}) == "No albums found"
-    assert Status.message(@configured, %{status: :offline}) == "Immich offline"
-    assert Status.message(@configured, %{status: :online, photos: 0}) == "No photos to show"
-    assert Status.message(@configured, %{status: :online, photos: 5}) == "Loading photos"
-    assert Status.message(@configured, %{status: :connecting, photos: 0}) == "Loading photos"
-    assert Status.message(@configured, %{status: :something_new}) == "Loading photos"
+    assert Status.message(@configured, photos(%{status: :no_albums})) == "No albums found"
+    assert Status.message(@configured, photos(%{status: :offline})) == "Immich offline"
+
+    assert Status.message(@configured, photos(%{status: :online, photos: 0})) ==
+             "No photos to show"
+
+    assert Status.message(@configured, photos(%{status: :online, photos: 5})) == "Loading photos"
+
+    assert Status.message(@configured, photos(%{status: :connecting, photos: 0})) ==
+             "Loading photos"
+
+    assert Status.message(@configured, photos(%{status: :something_new})) == "Loading photos"
     assert Status.message(@configured, nil) == "Loading photos"
 
-    uploads = %{@configured | photo_source_type: "uploads"}
-    assert Status.message(uploads, %{status: :empty, photos: 0}) =~ "No photos yet"
-    assert Status.message(uploads, %{status: :online, photos: 3}) == "Loading photos"
+    assert Status.message(@configured, photos(%{status: :empty, photos: 0}, "uploads")) =~
+             "No photos yet"
 
-    unknown = %{@configured | photo_source_type: "retired"}
-    assert Status.message(unknown, %{status: :offline}) == "Photos offline"
-    assert Status.message(unknown, %{status: :invalid_key}) == "Loading photos"
+    assert Status.message(@configured, photos(%{status: :online, photos: 3}, "uploads")) ==
+             "Loading photos"
+
+    # none running yet, or one this version doesn't know
+    assert Status.message(@configured, photos(%{status: :offline}, nil)) == "Photos offline"
+    assert Status.message(@configured, photos(%{status: :offline}, "retired")) == "Photos offline"
+
+    assert Status.message(@configured, photos(%{status: :invalid_key}, "retired")) ==
+             "Loading photos"
   end
 end

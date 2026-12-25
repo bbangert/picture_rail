@@ -34,19 +34,21 @@ defmodule PictureRail.App.SettingsTest do
     refute inspect(Controller.expose(rotated, %{}, nil)) =~ "two"
   end
 
-  test "a new photo source key bumps the revision too, and the type is exposed" do
-    immich = fn key ->
-      {:ok, s} =
-        Settings.parse(%{
-          "photo_source" => %{"type" => "immich", "url" => "http://immich", "api_key" => key}
-        })
-
+  test "a new photo source key bumps the revision too; one turned on counts as set up" do
+    immich = fn key, enabled? ->
+      source = %{"url" => "http://immich", "api_key" => key, "enabled" => enabled?}
+      {:ok, s} = Settings.parse(%{"photo_sources" => %{"immich" => source}})
       s
     end
 
+    off = Controller.loaded({immich.("one", false), :ok}, {Settings.defaults(), :missing, 0})
+    assert %{configured: %{photo_source: false}} = Controller.expose(off, %{}, nil)
+
+    immich = &immich.(&1, true)
     state = Controller.loaded({immich.("one"), :ok}, {Settings.defaults(), :missing, 0})
     exposed = Controller.expose(state, %{}, nil)
-    assert %{photo_source_type: "immich", configured: %{photo_source: true}} = exposed
+    assert %{configured: %{photo_source: true}} = exposed
+    assert exposed.settings.photo_sources["immich"]["enabled"]
 
     rotated = Controller.loaded({immich.("two"), :ok}, state)
     assert Controller.expose(rotated, %{}, nil).credentials_rev == exposed.credentials_rev + 1

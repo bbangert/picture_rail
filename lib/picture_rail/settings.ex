@@ -3,16 +3,19 @@ defmodule PictureRail.Settings do
   The settings file (`PictureRail.Paths.settings_file/0`), parsed and
   validated.
 
-  Everything but the credentials has a default. A missing `photo_source`
-  or `home_assistant` section means that service isn't configured (the
-  slideshow or panel says so); a section that is there must be complete.
-  Each section is validated against its `PictureRail.Setup.Field`
-  declarations: `PictureRail.Settings.Sections` for the built-in ones, the
-  photo source's own (`PictureRail.PhotoSource`) for `photo_source`.
+  Everything but the credentials has a default. A missing `home_assistant`
+  section, or a photo source missing from `photo_sources`, means it isn't
+  configured (the slideshow or panel says so); a section that is there must
+  be complete. Each section is validated against its
+  `PictureRail.Setup.Field` declarations: `PictureRail.Settings.Sections`
+  for the built-in ones, a photo source's own (`PictureRail.PhotoSource`)
+  for its part of `photo_sources`, which has the sources by type. Each has
+  `"enabled"`: the slideshow shows the photos of those turned on.
 
-  Files written before photo sources existed have an `immich` section
-  instead of `photo_source`; it is read as an Immich photo source (and
-  renamed when the settings are next saved, see
+  Files written when the frame had one source at a time have a
+  `photo_source` section with a `"type"`, and older ones an `immich`
+  section. Either is read as that source, turned on (and moved into
+  `photo_sources` when the settings are next saved, see
   `PictureRail.Settings.Watcher.update/2`).
 
   The credentials are kept in `PictureRail.Settings.PhotoSource` and
@@ -55,9 +58,9 @@ defmodule PictureRail.Settings do
 
   defmodule PhotoSource do
     @moduledoc """
-    The photo source in use: its module (a `PictureRail.PhotoSource`) and
-    its validated settings (string keys, without `"type"`). `inspect/1`
-    leaves out the fields the module declares secret or private.
+    A photo source that is set up: its module (a `PictureRail.PhotoSource`)
+    and its validated settings (string keys, `"enabled"` among them).
+    `inspect/1` leaves out the fields the module declares secret or private.
     """
     @enforce_keys [:module, :config]
     defstruct [:module, :config]
@@ -81,7 +84,7 @@ defmodule PictureRail.Settings do
     end
   end
 
-  defstruct photo_source: nil,
+  defstruct photo_sources: %{},
             home_assistant: nil,
             screen: Sections.defaults("screen"),
             slideshow: Sections.defaults("slideshow"),
@@ -90,7 +93,7 @@ defmodule PictureRail.Settings do
             live_photo: Sections.defaults("live_photo")
 
   @type t :: %__MODULE__{
-          photo_source: PhotoSource.t() | nil,
+          photo_sources: %{String.t() => PhotoSource.t()},
           home_assistant: HomeAssistant.t() | nil,
           screen: %{
             brightness: pos_integer(),
@@ -151,7 +154,7 @@ defmodule PictureRail.Settings do
   @doc "Validate a decoded settings map (string keys)."
   @spec parse(map()) :: {:ok, t()} | {:error, [String.t()]}
   def parse(map) when is_map(map) do
-    for key <- Map.keys(map) -- ["photo_source", "immich" | Sections.names()] do
+    for key <- Map.keys(map) -- ["photo_sources", "photo_source", "immich" | Sections.names()] do
       Logger.warning("Settings: ignoring unknown section #{inspect(key)}")
     end
 
@@ -161,7 +164,7 @@ defmodule PictureRail.Settings do
       end
 
     {fields, errors} =
-      [photo_source: photo_source(map), home_assistant: home_assistant(map)]
+      [photo_sources: photo_sources(map), home_assistant: home_assistant(map)]
       |> Kernel.++(timings)
       |> Enum.reduce({[], []}, fn
         {key, {:ok, value}}, {fields, errors} -> {[{key, value} | fields], errors}
@@ -194,42 +197,71 @@ defmodule PictureRail.Settings do
 
   defp schedule_check(_fields), do: []
 
-  defp photo_source(map) do
-    case {Map.get(map, "photo_source"), Map.get(map, "immich")} do
-      {nil, nil} ->
-        {:ok, nil}
+  @doc """
+  The `photo_sources` section of a decoded settings file, by type: its
+  own, or what an older file's `photo_source` or `immich` section stands
+  for. `{:error, messages}` when it can't be told what that is.
+  """
+  @spec source_sections(map()) :: {:ok, %{String.t() => term()}} | {:error, [String.t()]}
+  def source_sections(map) do
+    case {Map.get(map, "photo_sources"), Map.get(map, "photo_source"), Map.get(map, "immich")} do
+      {nil, nil, nil} ->
+        {:ok, %{}}
 
-      {nil, legacy} ->
-        source(legacy, "immich", PictureRail.Immich.Source)
+      {nil, nil, legacy} ->
+        {:ok, %{"immich" => legacy}}
 
-      {section, legacy} ->
-        if legacy != nil,
-          do: Logger.warning("Settings: both photo_source and immich are set; using photo_source")
+      {nil, %{"type" => type} = section, _legacy} when is_binary(type) ->
+        {:ok, %{type => Map.delete(section, "type")}}
 
-        typed_source(section)
+      {nil, %{}, _legacy} ->
+        {:error, ["photo_source.type is required"]}
+
+      {nil, _section, _legacy} ->
+        {:error, ["photo_source must be an object"]}
+
+      {%{} = sections, _section, _legacy} ->
+        {:ok, sections}
+
+      {_sections, _section, _legacy} ->
+        {:error, ["photo_sources must be an object"]}
     end
   end
 
-  defp typed_source(%{"type" => type} = section) do
-    with true <- is_binary(type),
-         {:ok, module} <- Sources.module_for(type) do
-      source(Map.delete(section, "type"), "photo_source", module)
-    else
-      _ -> {:error, ["photo_source.type must be one of: #{Enum.join(Sources.types(), ", ")}"]}
+  defp photo_sources(map) do
+    older = for key <- ["photo_source", "immich"], map[key] != nil, do: key
+
+    if map["photo_sources"] != nil and older != [],
+      do: Logger.warning("Settings: photo_sources is set; ignoring #{Enum.join(older, ", ")}")
+
+    with {:ok, sections} <- source_sections(map) do
+      parsed = for {type, section} <- sections, do: {type, typed_source(type, section)}
+      errors = for {_type, {:error, errors}} <- parsed, error <- errors, do: error
+      sources = for {type, {:ok, source}} <- parsed, into: %{}, do: {type, source}
+      if errors == [], do: {:ok, sources}, else: {:error, errors}
     end
   end
 
-  defp typed_source(%{}), do: {:error, ["photo_source.type is required"]}
-  defp typed_source(_section), do: {:error, ["photo_source must be an object"]}
+  # A source this version doesn't know (one of a newer version's) is left
+  # alone, as an unknown section is.
+  defp typed_source(type, section) do
+    name = "photo_sources.#{type}"
 
-  defp source(%{} = section, name, module) do
-    with {:ok, values} <- Field.validate(module.fields(), name, section),
-         {:ok, config} <- module.validate(values) do
-      {:ok, %PhotoSource{module: module, config: config}}
+    case Sources.module_for(type) do
+      {:ok, _module} when not is_map(section) ->
+        {:error, ["#{name} must be an object"]}
+
+      {:ok, module} ->
+        with {:ok, values} <- Field.validate(Sources.fields(module), name, section),
+             {:ok, config} <- module.validate(values) do
+          {:ok, %PhotoSource{module: module, config: config}}
+        end
+
+      :error ->
+        Logger.warning("Settings: ignoring unknown photo source #{inspect(type)}")
+        :unknown
     end
   end
-
-  defp source(_section, name, _module), do: {:error, ["#{name} must be an object"]}
 
   # A credential section: absent (or null) means not configured.
   defp home_assistant(map) do
@@ -271,16 +303,17 @@ defmodule PictureRail.Settings do
   end
 
   @doc """
-  The values of one section (`"photo_source"`, `"home_assistant"` or a
-  timing section) with string keys, as the settings file has them,
-  credentials included; `nil` for a section that isn't configured. The
-  photo source's include its `"type"`.
+  The values of one section (`{"photo_source", type}`, `"home_assistant"`
+  or a timing section) with string keys, as the settings file has them,
+  credentials included; `nil` for a section that isn't configured.
   """
-  @spec values(t(), String.t()) :: map() | nil
-  def values(%__MODULE__{photo_source: nil}, "photo_source"), do: nil
-
-  def values(%__MODULE__{photo_source: %PhotoSource{} = source}, "photo_source"),
-    do: Map.put(source.config, "type", source.module.type())
+  @spec values(t(), String.t() | {String.t(), String.t()}) :: map() | nil
+  def values(%__MODULE__{photo_sources: sources}, {"photo_source", type}) do
+    case sources[type] do
+      %PhotoSource{config: config} -> config
+      nil -> nil
+    end
+  end
 
   def values(%__MODULE__{home_assistant: nil}, "home_assistant"), do: nil
 
@@ -294,46 +327,78 @@ defmodule PictureRail.Settings do
   end
 
   @doc """
-  The fields of a section of these settings: the photo source's own for
-  `"photo_source"` (none when no source is set up).
+  The fields of a section: a photo source's for `{"photo_source", type}`.
+  None for a type, or a section, the frame doesn't know.
   """
-  @spec fields(t(), String.t()) :: [Field.t()]
-  def fields(%__MODULE__{photo_source: %PhotoSource{module: module}}, "photo_source"),
-    do: module.fields()
-
-  def fields(%__MODULE__{}, "photo_source"), do: []
-  def fields(%__MODULE__{}, name), do: Sections.fields(name)
-
-  @doc """
-  Every credential (the secret fields of the photo source and Home
-  Assistant), so a change to any of them can be noticed.
-  """
-  @spec credentials(t()) :: %{String.t() => map()}
-  def credentials(%__MODULE__{} = settings) do
-    for name <- ["photo_source", "home_assistant"], into: %{} do
-      values = values(settings, name) || %{}
-      {name, Map.take(values, Field.secret_keys(fields(settings, name)))}
+  @spec fields(String.t() | {String.t(), String.t()}) :: [Field.t()]
+  def fields({"photo_source", type}) do
+    case Sources.module_for(type) do
+      {:ok, module} -> Sources.fields(module)
+      :error -> []
     end
   end
 
+  def fields(name), do: if(name in Sections.names(), do: Sections.fields(name), else: [])
+
+  @doc """
+  The photo source of `module`, when it is set up and turned on; `nil`
+  otherwise.
+  """
+  @spec enabled(t(), module()) :: PhotoSource.t() | nil
+  def enabled(%__MODULE__{photo_sources: sources}, module) do
+    case sources[module.type()] do
+      %PhotoSource{config: %{"enabled" => true}} = source -> source
+      _other -> nil
+    end
+  end
+
+  @doc "The photo sources that are set up and turned on, in the order of the known ones."
+  @spec enabled(t()) :: [PhotoSource.t()]
+  def enabled(%__MODULE__{photo_sources: sources}) do
+    for {type, %PhotoSource{config: %{"enabled" => true}} = source} <-
+          Enum.sort_by(sources, fn {type, _source} -> Sources.place(type) end),
+        is_binary(type),
+        do: source
+  end
+
+  @doc """
+  Every credential (the secret fields of the photo sources and Home
+  Assistant), so a change to any of them can be noticed.
+  """
+  @spec credentials(t()) :: %{(String.t() | {String.t(), String.t()}) => map()}
+  def credentials(%__MODULE__{} = settings) do
+    for name <- source_names(settings) ++ ["home_assistant"], into: %{} do
+      values = values(settings, name) || %{}
+      {name, Map.take(values, Field.secret_keys(fields(name)))}
+    end
+  end
+
+  defp source_names(%__MODULE__{photo_sources: sources}),
+    do: for(type <- Enum.sort(Map.keys(sources)), do: {"photo_source", type})
+
   @doc """
   A copy with the credentials replaced by whether they are set
-  (`"api_key_set?" => true`), for state that the UI holds. The
-  `photo_source` and `home_assistant` sections have string keys, as their
-  fields do; the timing sections are as in `t:t/0`.
+  (`"api_key_set?" => true`), for state that the UI holds. `photo_sources`
+  (by type) and `home_assistant` have string keys, as their fields do; the
+  timing sections are as in `t:t/0`.
   """
   @spec public(t()) :: map()
   def public(%__MODULE__{} = settings) do
+    sources =
+      for {"photo_source", type} = name <- source_names(settings), into: %{} do
+        {type, public_section(settings, name)}
+      end
+
     settings
     |> Map.from_struct()
-    |> Map.put(:photo_source, public_section(settings, "photo_source"))
+    |> Map.put(:photo_sources, sources)
     |> Map.put(:home_assistant, public_section(settings, "home_assistant"))
   end
 
   defp public_section(settings, name) do
     case values(settings, name) do
       nil -> nil
-      values -> Field.public(fields(settings, name), values)
+      values -> Field.public(fields(name), values)
     end
   end
 
@@ -351,7 +416,8 @@ defmodule PictureRail.Settings do
 
   @doc """
   Change one section of the settings file (`nil` removes it) and load the
-  result. See `PictureRail.Settings.Watcher.update/2`.
+  result. `"photo_source"` with a `"type"` changes that photo source. See
+  `PictureRail.Settings.Watcher.update/2`.
   """
   @spec update(String.t(), map() | nil) :: :ok | {:error, [String.t()]}
   def update(section, values), do: Watcher.update(%{section => values})

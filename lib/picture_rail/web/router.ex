@@ -9,8 +9,12 @@ defmodule PictureRail.Web.Router do
       with the code filled in; only `POST /pair` checks it, so a link
       preview can't use the code up
     * `GET /settings/:section`, `POST /settings/:section` (`action`
-      `save`, `test` for the photo source, or `add` and `remove:...` for
-      a list of links, which change the form and save nothing)
+      `save`, or `test` for a photo source). The photo sources are one
+      section, a source at a time: `type` says which
+    * `GET /settings/photo_source/album?type=` (and `index=` for one
+      there is): the page an album of a source is added or changed on;
+      `POST /settings/photo_source/album` saves it, or with `action`
+      `remove` takes it out, and nothing else of the source changes
     * `GET /photos`: the uploaded photos (`PictureRail.Uploads`) and the
       form that adds more; `POST /photos` takes one photo (`photo`, a
       multipart file) from the page's script, which resizes it first;
@@ -115,11 +119,24 @@ defmodule PictureRail.Web.Router do
     conn |> configure_session(drop: true) |> redirect("/")
   end
 
+  get "/settings/photo_source/album" do
+    with_album(conn, conn.params, fn page -> render_album(conn, 200, page, page.album) end)
+  end
+
+  post "/settings/photo_source/album" do
+    params = conn.body_params
+
+    with_album(conn, params, fn page ->
+      done = if params["action"] == "remove" and page.index != :new, do: :removed, else: :put
+      save_album(conn, page, params, done)
+    end)
+  end
+
   get "/settings/:slug" do
     with_section(conn, slug, fn section ->
       message = if conn.params["saved"] == "1", do: {:ok, "Saved"}
       settings = Watcher.current(server(conn, :watcher))
-      draft = Setup.draft(section, Settings.public(settings))
+      draft = saved_draft(section, Settings.public(settings), conn.params["type"])
       render_section(conn, 200, section, draft, settings, %{}, message)
     end)
   end
@@ -134,16 +151,8 @@ defmodule PictureRail.Web.Router do
         "test" when section == :photo_source ->
           test(conn, draft, settings)
 
-        "add" ->
-          edited(conn, section, draft, settings, "Added")
-
-        "remove:" <> _ = remove ->
-          params = Form.remove(conn.body_params, remove)
-          draft = Form.draft(section, params, Settings.public(settings))
-          edited(conn, section, draft, settings, "Removed")
-
         _save ->
-          save(conn, section, draft, settings, watcher)
+          save(conn, section, {draft, conn.body_params}, settings, watcher)
       end
     end)
   end
@@ -279,7 +288,7 @@ defmodule PictureRail.Web.Router do
       photos: Uploads.list(uploads_dir(conn)),
       max_photos: Uploads.max_photos(),
       max_edge: max_edge(),
-      active?: match?(%Settings.PhotoSource{module: Uploads.Source}, settings.photo_source),
+      active?: Settings.enabled(settings, Uploads.Source) != nil,
       message: message
     }
 
@@ -327,12 +336,26 @@ defmodule PictureRail.Web.Router do
     end
   end
 
-  defp save(conn, section, draft, settings, watcher) do
-    original = Setup.draft(section, Settings.public(settings))
+  # What's saved of a section: of the photo source of `type`, for those.
+  defp saved_draft(:photo_source, public, type), do: Form.source_draft(public, type)
+  defp saved_draft(section, public, _type), do: Setup.draft(section, public)
 
-    case Watcher.update(Setup.values(section, draft, original), watcher) do
+  # The form is laid over the settings as they are when they're written:
+  # what it doesn't hold (an album added meanwhile on its own page) stays.
+  # `draft` is the same from the settings the request found, to show again.
+  defp save(conn, section, {draft, params}, settings, watcher) do
+    type = draft[Setup.type_id()]
+
+    change = fn now ->
+      public = Settings.public(now)
+      draft = Form.draft(section, params, public)
+      {:ok, Setup.values(section, draft, saved_draft(section, public, draft[Setup.type_id()]))}
+    end
+
+    case Watcher.update(change, watcher) do
       :ok ->
-        redirect(conn, "/settings/#{Form.slug(section)}?saved=1")
+        query = if type, do: "type=#{URI.encode_www_form(type)}&saved=1", else: "saved=1"
+        redirect(conn, "/settings/#{Form.slug(section)}?#{query}")
 
       {:error, messages} ->
         {errors, rest} = Setup.field_errors(section, draft, messages)
@@ -342,14 +365,120 @@ defmodule PictureRail.Web.Router do
     end
   end
 
-  # A link added or taken out: the form again, not saved yet.
-  defp edited(conn, section, draft, settings, done) do
-    message =
-      if draft == Setup.draft(section, Settings.public(settings)),
-        do: nil,
-        else: {:ok, retype(done <> ". Save to keep the change.", draft)}
+  # -- An album's own page --
 
-    render_section(conn, 200, section, draft, settings, %{}, message)
+  # `fun` on what the request is about (`album_page/2`), from the settings
+  # as they are saved.
+  defp with_album(conn, params, fun) do
+    if paired?(conn) do
+      case album_page(Watcher.current(server(conn, :watcher)), params) do
+        {:ok, page} -> fun.(page)
+        :error -> html(conn, 404, Page.message("Not found", "There's no such album."))
+      end
+    else
+      redirect(conn, "/")
+    end
+  end
+
+  # What a request for an album's page is about: the saved `draft` of the
+  # source it names, the `id` and `field` of that source's albums, and the
+  # album it means, as saved, by its `index` (`:new` and an empty one, for
+  # none).
+  defp album_page(settings, params) do
+    type = params["type"]
+
+    with true <- is_binary(type) and type in PhotoSource.types(),
+         draft = Setup.draft(:photo_source, Settings.public(settings), type),
+         {id, field} <- Form.albums_field(draft),
+         {:ok, index, album} <- Form.album(draft, id, params["index"]) do
+      {:ok, %{draft: draft, id: id, field: field, index: index, album: album}}
+    else
+      _ -> :error
+    end
+  end
+
+  # The albums of the page's source with its album put among them from the
+  # form (`:put`), or `:removed`: `{:ok, draft}`, or `:stale` when the
+  # album at that place is another one by now.
+  defp edit_album(%{draft: draft, id: id, index: index} = page, params, done) do
+    cond do
+      index != :new and page.album["link"] != params["was"] -> :stale
+      done == :removed -> {:ok, Form.delete_album(draft, id, index)}
+      true -> {:ok, Form.put_album(draft, id, index, params)}
+    end
+  end
+
+  # Saves the change to the page's album. It's worked out from the settings
+  # as they are when they're written, so that of two changes made at once
+  # neither undoes the other.
+  defp save_album(conn, page, params, done) do
+    type = URI.encode_www_form(page.draft[Setup.type_id()])
+
+    change = fn settings ->
+      with {:ok, now} <- album_page(settings, params),
+           {:ok, edited} <- edit_album(now, params, done) do
+        {:ok, Setup.values(:photo_source, edited, now.draft)}
+      else
+        _ -> {:error, :stale}
+      end
+    end
+
+    case Watcher.update(change, server(conn, :watcher)) do
+      :ok ->
+        redirect(conn, "/settings/photo_source?type=#{type}&saved=1")
+
+      {:error, :stale} ->
+        message = "The albums changed meanwhile. Go back and try again."
+        html(conn, 409, Page.message("Try again", message))
+
+      {:error, messages} ->
+        # what was refused, to show it again
+        case edit_album(page, params, done) do
+          {:ok, edited} ->
+            errors = Setup.field_errors(:photo_source, edited, messages)
+            album_refused(conn, page, edited, done, errors)
+
+          :stale ->
+            html(conn, 409, Page.message("Try again", "The albums changed meanwhile."))
+        end
+    end
+  end
+
+  defp album_refused(conn, %{id: id}, edited, :removed, {errors, rest}) do
+    text =
+      if edited[id] == [],
+        do: "it's the only one, and the source needs one. Turn the source off instead",
+        else: Enum.join(Map.values(errors) ++ rest, "; ")
+
+    html(conn, 422, Page.message("Not removed", "The album is still there: #{text}."))
+  end
+
+  # The page again, with what was typed.
+  defp album_refused(conn, %{id: {name, key}} = page, edited, :put, {errors, rest}) do
+    albums = edited[{name, key}]
+    at = if page.index == :new, do: length(albums) - 1, else: page.index
+    {error, others} = Map.pop(errors, {name, key, at})
+    others = rest ++ Map.values(others)
+    message = if others == [], do: nil, else: {:error, Enum.join(others, "; ")}
+    render_album(conn, 422, page, Enum.at(albums, at), error, message)
+  end
+
+  # `shown` is the album the inputs show; the page also posts the link
+  # the saved one has, to tell on the post that it's still that album.
+  defp render_album(conn, status, page, shown, error \\ nil, message \\ nil) do
+    assigns = %{
+      type: page.draft[Setup.type_id()],
+      label: page.field.item || page.field.label,
+      help: page.field.help,
+      index: page.index,
+      name: shown["name"],
+      link: shown["link"],
+      was: page.album["link"],
+      error: error,
+      message: message
+    }
+
+    html(conn, status, Page.album(csrf(), assigns))
   end
 
   defp test(conn, draft, settings) do
@@ -361,7 +490,7 @@ defmodule PictureRail.Web.Router do
         module ->
           result =
             with {:ok, config} <-
-                   Setup.source_config(draft, Settings.values(settings, "photo_source")),
+                   Setup.source_config(draft, Settings.values(settings, source_name(draft))),
                  do: module.check(config)
 
           case result do
@@ -386,7 +515,7 @@ defmodule PictureRail.Web.Router do
     assigns = %{
       section: section,
       inputs: Form.inputs(section, draft, public, errors, choices(section, draft, settings)),
-      types: for(m <- PhotoSource.sources(), do: {m.type(), m.label()}),
+      types: for(m <- PhotoSource.sources(), do: {m.type(), m.label(), on?(public, m.type())}),
       type: draft[Setup.type_id()],
       message: message
     }
@@ -394,16 +523,18 @@ defmodule PictureRail.Web.Router do
     html(conn, status, Page.section(csrf(), assigns))
   end
 
+  defp on?(public, type), do: public.photo_sources[type]["enabled"] == true
+
   # Choices (albums) come from the saved source: they need its saved
   # credentials, which a form only has when they're pasted again.
   defp choices(:photo_source, draft, settings) do
-    saved = Settings.values(settings, "photo_source")
+    saved = Settings.values(settings, source_name(draft))
     module = Setup.source(draft)
 
     for {name, %Setup.Field{type: {:choices, _}} = f} <- Setup.fields(:photo_source, draft),
         into: %{} do
       result =
-        if module && saved && saved["type"] == module.type(),
+        if module && saved,
           do: module.choices(f.key, saved),
           else: {:error, "Save the connection first, then choose here."}
 
@@ -412,6 +543,8 @@ defmodule PictureRail.Web.Router do
   end
 
   defp choices(_section, _draft, _settings), do: %{}
+
+  defp source_name(draft), do: {"photo_source", draft[Setup.type_id()]}
 
   # -- Plumbing --
 

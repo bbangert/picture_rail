@@ -21,13 +21,17 @@ defmodule PictureRail.View.SetupPage do
   @row_h 84
   @error_h 30
   @choice_h 72
+  # a source's pill has a second line
+  @tab_h 96
   # Every control pill on a Setup page is this wide (the widest label,
   # "NEXT: PHOTOS", fits), and list pills are a column wide, so pills
   # line up as LCARS panels do.
   @control_w 200
+  # "ADD ALBUM LINK" needs more
+  @add_w 280
   @row_gap 12
-  # The overview's section pills: the widest summary ("Immich · 12 albums
-  # · 12345 photos") fits.
+  # The overview's section pills: the widest summary ("Immich + Uploads ·
+  # 12345 photos") fits.
   @section_w 480
   @section_h 96
   # LCARS.heading/2's height
@@ -50,22 +54,18 @@ defmodule PictureRail.View.SetupPage do
 
   def section_summary(:wifi, _settings, _photos, _network), do: "Not connected"
 
-  def section_summary(:photo_source, %{settings: %{photo_source: %{} = source}}, photos, _) do
-    label =
-      case PhotoSource.module_for(source["type"] || "") do
-        {:ok, module} -> module.label()
-        :error -> source["type"]
-      end
+  def section_summary(:photo_source, %{settings: %{photo_sources: sources}}, photos, _)
+      when map_size(sources) > 0 do
+    case for module <- PhotoSource.sources(), on?(sources, module), do: module.label() do
+      [] ->
+        "Turned off"
 
-    # only a source that has albums (Immich) counts them
-    albums =
-      case Map.get(source, "album_ids") do
-        nil -> []
-        [one] when is_binary(one) -> ["1 album"]
-        ids -> ["#{length(ids)} albums"]
-      end
+      [_, _, _ | _] = labels ->
+        Enum.join(["#{length(labels)} sources" | photo_count(photos)], " · ")
 
-    Enum.join([label] ++ albums ++ photo_count(photos), " · ")
+      labels ->
+        Enum.join([Enum.join(labels, " + ") | photo_count(photos)], " · ")
+    end
   end
 
   def section_summary(:home_assistant, %{settings: %{home_assistant: %{"url" => url}}}, _, _)
@@ -80,6 +80,8 @@ defmodule PictureRail.View.SetupPage do
     do: "Every #{seconds(slideshow.interval_ms)} · fade #{seconds(slideshow.fade_ms)}"
 
   def section_summary(_section, _settings, _photos, _network), do: "Not set up"
+
+  defp on?(sources, module), do: sources[module.type()]["enabled"] == true
 
   defp photo_count(%{status: :online, photos: n}) when n > 0, do: ["#{n} photos"]
   defp photo_count(%{status: :offline}), do: ["offline"]
@@ -102,8 +104,8 @@ defmodule PictureRail.View.SetupPage do
       (`picker_blocks/3`), `text` `nil` when there's none
     * `{:choices, id, label, choices, selected, error}` - `choices` as the
       controller has them (`:idle`, `:loading`, `{:ok, list}`, `{:error, text}`)
-    * `{:links, id, label, item, links, error}` - `links` as `{item_id,
-      link, error}`, `item` the label of one
+    * `{:albums, id, label, albums, error}` - `albums` as `{item_id,
+      name, link, on?, error}`
   """
   @spec field_rows(map(), map(), map() | nil) :: [tuple()]
   def field_rows(%{section: section, draft: draft} = setup, public, _photos) do
@@ -148,19 +150,44 @@ defmodule PictureRail.View.SetupPage do
   defp field_row(%Field{type: {:choices, _}} = f, id, value, error, setup, _draft, _public),
     do: {:choices, id, f.label, Map.get(setup.choices, id, :idle), value || [], error}
 
-  defp field_row(%Field{type: :links} = f, {name, key} = id, value, error, setup, _, _) do
-    links =
-      for {link, index} <- Enum.with_index(value || []) do
+  defp field_row(%Field{type: :albums} = f, {name, key} = id, value, error, setup, _, _) do
+    albums =
+      for {album, index} <- Enum.with_index(value || []) do
         item_id = {name, key, index}
-        {item_id, link, Map.get(setup.errors, item_id)}
+
+        {item_id, album["name"], album["link"], album["enabled"] == true,
+         Map.get(setup.errors, item_id)}
       end
 
-    {:links, id, f.label, f.item || f.label, links, error}
+    {:albums, id, f.label, albums, error}
   end
 
   defp field_row(%Field{} = f, id, value, error, _setup, _draft, _public) do
     text = if value in [nil, ""], do: nil, else: value
     {:text, id, f.label, text, text != nil, error}
+  end
+
+  @doc """
+  The rows of the screen an album is added or edited on (`item`, its id):
+  its name and its link, as `field_rows/3` gives text fields.
+  """
+  @spec album_rows(map(), Setup.item_id()) :: [tuple()]
+  def album_rows(%{section: section, draft: draft} = setup, {name, key, index} = item) do
+    for part <- ["name", "link"],
+        id = {name, key, index, part},
+        %Field{} = f = Setup.field(section, draft, id) do
+      # an album's error is about its link
+      error = setup.errors[id] || (part == "link" && setup.errors[item]) || nil
+
+      text =
+        case Setup.get(draft, id) do
+          value when value in [nil, ""] -> nil
+          value when part == "link" -> link_text(value, 38)
+          value -> value
+        end
+
+      {:text, id, f.label, text, text != nil, error}
+    end
   end
 
   @doc """
@@ -255,8 +282,54 @@ defmodule PictureRail.View.SetupPage do
          %Field{label: label} <- Setup.field(section, setup.draft, id) do
       picker_blocks(ctx, {label, region, Setup.get(setup.draft, id)}, color)
     else
-      _ -> field_section_blocks(ctx, setup, color)
+      _ ->
+        case Map.get(setup, :album) do
+          nil -> field_section_blocks(ctx, setup, color)
+          item -> album_blocks(ctx, setup, item, color)
+        end
     end
+  end
+
+  # An album's own screen, in place of the section's fields: its name and
+  # link, and what to do with it. The section's SAVE keeps it.
+  defp album_blocks(ctx, setup, item, color) do
+    new? = Map.get(setup, :album_new?, false)
+
+    title =
+      case Setup.get(setup.draft, item) do
+        _album when new? -> "Add album link"
+        %{"name" => name} when name != "" -> LCARS.fit(name, 30)
+        _album -> "Album"
+      end
+
+    pill = fn label, hex, press ->
+      LCARS.pill(
+        label: label,
+        color: Theme.hex(hex),
+        height: 72,
+        width: px(@control_w),
+        attrs: [Event.on_press(press)]
+      )
+    end
+
+    remove =
+      if new?, do: [], else: [pill.("REMOVE", :mauve, event(setup, :remove_album, item))]
+
+    pills =
+      [
+        pill.("DONE", :orange, event(setup, :album_done)),
+        pill.("CANCEL", :mauve, event(setup, :album_cancel))
+      ] ++ remove
+
+    done = {:heading, Theme.hex(:orange), "Done?"}
+
+    [{:heading, color, title}] ++
+      Enum.flat_map(album_rows(setup, item), &field_blocks(ctx, &1, color)) ++
+      [
+        done,
+        {:row, 72, pills, done},
+        {:block, 50, message_element("Then SAVE keeps the change", :sky)}
+      ]
   end
 
   defp field_section_blocks(ctx, setup, color) do
@@ -555,34 +628,41 @@ defmodule PictureRail.View.SetupPage do
     [heading, {:row, 72, [join, back], heading}] ++ message
   end
 
-  # A row of the known sources, when there's more than one to choose from.
+  # A row of the known sources, when there's more than one: the one being
+  # edited is lit, and each says whether it's turned on (as saved).
   defp source_picker(ctx, %{section: :photo_source, draft: draft}, color) do
     case PhotoSource.sources() do
       [_only] ->
         []
 
       sources ->
-        heading = {:heading, color, "Source"}
+        heading = {:heading, color, "Sources"}
         current = Setup.source(draft)
         per_row = Kernel.max(ctx.cols - 1, 1)
+        saved = ctx.settings.settings.photo_sources
 
         pills =
           for module <- sources do
             LCARS.pill(
               label: String.upcase(module.label()),
+              sub: source_state(saved[module.type()]),
               fill: choice_fill(color, module == current),
-              height: @choice_h,
+              height: @tab_h,
               width: px(column_w(ctx, per_row)),
               attrs: [Event.on_press(event(ctx.setup, :set_type, module.type()))]
             )
           end
 
-        rows = pills |> Enum.chunk_every(per_row) |> Enum.map(&{:row, @choice_h, &1, heading})
+        rows = pills |> Enum.chunk_every(per_row) |> Enum.map(&{:row, @tab_h, &1, heading})
         [heading | rows]
     end
   end
 
   defp source_picker(_ctx, _setup, _color), do: []
+
+  defp source_state(%{"enabled" => true}), do: "On"
+  defp source_state(%{}), do: "Off"
+  defp source_state(nil), do: "Not set up"
 
   defp field_blocks(ctx, {:toggle, id, label, on?, error}, color) do
     control =
@@ -684,67 +764,58 @@ defmodule PictureRail.View.SetupPage do
     [heading] ++ rows ++ [status]
   end
 
-  # a row per link, then one to add another
-  defp field_blocks(ctx, {:links, id, label, item, links, error}, color) do
-    # what's left of the row beside its two pills, at about 14 px a character
-    chars = Kernel.max(trunc((ctx.content_w - 2 * @control_w - 2 * 16) / 14), 16)
+  # a row per album, with its switch, then one to add another
+  defp field_blocks(ctx, {:albums, id, label, albums, error}, color) do
+    # what's left of the row beside its two pills, at about 12 px a character
+    chars = Kernel.max(trunc((ctx.content_w - 2 * @control_w - 2 * 16) / 12), 16)
 
     rows =
-      for {item_id, link, link_error} <- links do
+      for {{name, key, index} = item_id, album, link, on?, album_error} <- albums do
         text =
-          el(
-            [
-              width(fill()),
-              center_y(),
-              Font.family("Noto Sans"),
-              Font.size(Theme.size(:label)),
-              Font.color(Theme.color(:white))
-            ],
-            text(link_text(link, chars))
+          column([width(fill()), center_y(), spacing(2), Font.family("Noto Sans")], [
+            el(
+              [Font.size(Theme.size(:label)), Font.color(Theme.color(:white))],
+              text(LCARS.fit(album, 30))
+            ),
+            el(
+              [Font.size(Theme.size(:small)), Font.color(Theme.color(:grey))],
+              text(link_text(link, chars))
+            )
+          ])
+
+        switch =
+          LCARS.pill(
+            label: if(on?, do: "ON", else: "OFF"),
+            fill: choice_fill(color, on?),
+            height: 64,
+            width: px(@control_w),
+            attrs: [Event.on_press(event(ctx.setup, :toggle, {name, key, index, "enabled"}))]
           )
 
-        row_block(
-          text,
-          [link_pill(ctx, :edit, item_id), link_pill(ctx, :remove, item_id)],
-          link_error
-        )
+        edit =
+          LCARS.pill(
+            label: "EDIT",
+            color: Theme.hex(:bluey),
+            height: 64,
+            width: px(@control_w),
+            attrs: [Event.on_press(event(ctx.setup, :edit_album, item_id))]
+          )
+
+        row_block(text, [switch, edit], album_error)
       end
 
     add =
       LCARS.pill(
-        label: "ADD",
+        label: "ADD ALBUM LINK",
         color: color,
         height: 64,
-        width: px(@control_w),
-        attrs: [Event.on_press(event(ctx.setup, :add_link, id))]
+        width: px(@add_w),
+        attrs: [Event.on_press(event(ctx.setup, :add_album, id))]
       )
 
-    add_label =
-      if links == [],
-        do: "No #{String.downcase(label)} yet",
-        else: "Another #{String.downcase(item)}"
+    add_label = if albums == [], do: "No albums yet", else: "Another album"
 
     [{:heading, color, label}] ++ rows ++ [field_row_block(add_label, [add], error, :sky)]
-  end
-
-  defp link_pill(ctx, :edit, item_id) do
-    LCARS.pill(
-      label: "EDIT",
-      color: Theme.hex(:bluey),
-      height: 64,
-      width: px(@control_w),
-      attrs: [Event.on_press(event(ctx.setup, :edit, item_id))]
-    )
-  end
-
-  defp link_pill(ctx, :remove, item_id) do
-    LCARS.pill(
-      label: "REMOVE",
-      color: Theme.hex(:mauve),
-      height: 64,
-      width: px(@control_w),
-      attrs: [Event.on_press(event(ctx.setup, :remove_link, item_id))]
-    )
   end
 
   defp choice_pills({:ok, list}, setup, id, selected, color, w) do

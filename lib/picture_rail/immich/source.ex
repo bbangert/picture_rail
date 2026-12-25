@@ -115,7 +115,24 @@ defmodule PictureRail.Immich.Source do
   defp describe(_other), do: "Unexpected answer from the server"
 
   @impl PictureRail.PhotoSource
-  def child_spec(opts), do: opts |> Keyword.fetch!(:name) |> Cache.supervised()
+  def cached?, do: true
+
+  @impl PictureRail.PhotoSource
+  defdelegate release(server, showing), to: Cache
+
+  @impl PictureRail.PhotoSource
+  def discard, do: Cache.discard(PictureRail.Paths.photo_cache_dir(type()))
+
+  @impl PictureRail.PhotoSource
+  def child_spec(opts) do
+    opts
+    |> Keyword.fetch!(:name)
+    |> Cache.supervised(
+      type: type(),
+      dir: PictureRail.Paths.photo_cache_dir(type()),
+      max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0))
+    )
+  end
 
   @impl PictureRail.PhotoSource
   defdelegate next(server, screen, showing), to: Cache, as: :next_photo
@@ -131,17 +148,21 @@ defmodule PictureRail.Immich.Source do
 
   @doc """
   The Immich settings the client and cache use, from the settings' photo
-  source; `nil` when the photo source isn't Immich (or isn't set up).
+  sources; `nil` when Immich isn't set up, or is turned off.
   """
   @spec immich(Settings.t()) :: Settings.Immich.t() | nil
-  def immich(%Settings{photo_source: %Settings.PhotoSource{module: __MODULE__, config: config}}) do
-    %Settings.Immich{
-      url: config["url"],
-      api_key: config["api_key"],
-      album_ids: config["album_ids"],
-      album_names: config["album_names"]
-    }
-  end
+  def immich(%Settings{} = settings) do
+    case Settings.enabled(settings, __MODULE__) do
+      %Settings.PhotoSource{config: config} ->
+        %Settings.Immich{
+          url: config["url"],
+          api_key: config["api_key"],
+          album_ids: config["album_ids"],
+          album_names: config["album_names"]
+        }
 
-  def immich(%Settings{}), do: nil
+      nil ->
+        nil
+    end
+  end
 end
