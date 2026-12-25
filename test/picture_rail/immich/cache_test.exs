@@ -276,6 +276,27 @@ defmodule PictureRail.Immich.CacheTest do
   defp turn(pid, orientation),
     do: send(pid, Solve.Message.update(nil, :orientation, %{orientation: orientation}))
 
+  test "a photo that left the albums isn't handed out again, the last one either", %{
+    tmp_dir: dir
+  } do
+    agent = Fake.start([asset(1)])
+    {pid, cache} = start_cache(agent, dir)
+    wait_ready(1)
+    {:ok, %{asset: %{id: "p1"}, path: shown}} = Cache.next(cache)
+    # with nothing else, it's shown again
+    assert {:ok, %{asset: %{id: "p1"}}} = Cache.next(cache, nil, [shown])
+
+    # the albums that are left are empty
+    Fake.set(agent, fn s -> %{s | assets: [], album: %{s.album | updated_at: "t1"}} end)
+    send(pid, :poll_albums)
+    await_stats(&(&1.photos == 0))
+
+    assert Cache.next(cache, nil, [shown]) == :none
+    assert File.exists?(shown)
+    assert Cache.next(cache, nil, []) == :none
+    refute File.exists?(shown)
+  end
+
   test "turning the frame checks the albums", %{tmp_dir: dir} do
     agent = Fake.start([asset(1)])
     {pid, cache} = start_cache(agent, dir)
@@ -419,6 +440,26 @@ defmodule PictureRail.Immich.CacheTest do
     Cache.release(cache, [])
     assert %{ready: 0} = Cache.stats(cache)
     assert jpgs(dir) == 0
+
+    # started with nothing to show, and photos there from before
+    Agent.update(on?, fn _ -> true end)
+    send(pid, struct(Solve.Message))
+
+    assert poll(fn ->
+             stats = Cache.stats(cache)
+             stats.ready == 3 and not stats.downloading?
+           end)
+
+    {:ok, %{path: shown}} = Cache.next(cache)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    stop_supervised!(cache)
+    Agent.update(on?, fn _ -> false end)
+    assert jpgs(dir) > 1
+
+    {_pid, cache} = start_cache(agent, dir, window: 3, settings: current)
+    assert %{status: :unconfigured, ready: 0} = Cache.stats(cache)
+    assert Cache.next(cache, nil, [shown]) == :none
+    assert jpgs(dir) == 1 and File.exists?(shown)
   end
 
   test "photos larger than max_bytes are still shown", %{tmp_dir: dir} do

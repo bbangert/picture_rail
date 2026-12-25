@@ -398,11 +398,12 @@ defmodule PictureRail.Immich.Cache do
     include_live? = settings.cache.include_live_photos
 
     cond do
-      immich == state.immich ->
+      immich == state.immich and not (immich == nil and photos?(state)) ->
         %{state | window: window, include_live?: include_live?}
         |> trim_window()
         |> maybe_download()
 
+      # also at the start, with photos from before it was turned off
       immich == nil ->
         Logger.info("#{state.opts.label} cache: not configured")
 
@@ -447,6 +448,8 @@ defmodule PictureRail.Immich.Cache do
         |> connect()
     end
   end
+
+  defp photos?(state), do: state.current != nil or not :queue.is_empty(state.ready)
 
   # -- Connecting and listing --
 
@@ -603,7 +606,14 @@ defmodule PictureRail.Immich.Cache do
     {keep, gone} =
       state.ready |> :queue.to_list() |> Enum.split_with(&MapSet.member?(keys, key(&1.asset)))
 
-    %{state | ready: :queue.from_list(keep)} |> delete_unused(gone) |> write_manifest()
+    # the one handed out last isn't handed out again either; its file
+    # stays while it's on screen (`kept`)
+    current =
+      if state.current && MapSet.member?(keys, key(state.current.asset)), do: state.current
+
+    %{state | ready: :queue.from_list(keep), current: current}
+    |> delete_unused(gone)
+    |> write_manifest()
   end
 
   # No more photos than the window, nor (but for one) than fit the memory
