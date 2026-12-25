@@ -9,9 +9,12 @@ defmodule PictureRail.Web.Router do
       with the code filled in; only `POST /pair` checks it, so a link
       preview can't use the code up
     * `GET /settings/:section`, `POST /settings/:section` (`action`
-      `save`, `test` for a photo source, or `add` and `remove:...` for
-      a list of links, which change the form and save nothing). The photo
-      sources are one section, a source at a time: `type` says which
+      `save`, or `test` for a photo source). The photo sources are one
+      section, a source at a time: `type` says which
+    * `GET /settings/photo_source/album?type=` (and `index=` for one
+      there is): the page an album of a source is added or changed on;
+      `POST /settings/photo_source/album` saves it, or with `action`
+      `remove` takes it out, and nothing else of the source changes
     * `GET /photos`: the uploaded photos (`PictureRail.Uploads`) and the
       form that adds more; `POST /photos` takes one photo (`photo`, a
       multipart file) from the page's script, which resizes it first;
@@ -116,6 +119,29 @@ defmodule PictureRail.Web.Router do
     conn |> configure_session(drop: true) |> redirect("/")
   end
 
+  get "/settings/photo_source/album" do
+    with_album(conn, conn.params, fn page -> render_album(conn, 200, page, page.album) end)
+  end
+
+  post "/settings/photo_source/album" do
+    params = conn.body_params
+
+    with_album(conn, params, fn %{draft: draft, id: id, index: index} = page ->
+      cond do
+        # another device changed the albums since the page was drawn
+        index != :new and page.album["link"] != params["was"] ->
+          message = "The albums changed meanwhile. Go back and try again."
+          html(conn, 409, Page.message("Try again", message))
+
+        params["action"] == "remove" and index != :new ->
+          save_album(conn, page, Form.delete_album(draft, id, index), :removed)
+
+        true ->
+          save_album(conn, page, Form.put_album(draft, id, index, params), :put)
+      end
+    end)
+  end
+
   get "/settings/:slug" do
     with_section(conn, slug, fn section ->
       message = if conn.params["saved"] == "1", do: {:ok, "Saved"}
@@ -134,14 +160,6 @@ defmodule PictureRail.Web.Router do
       case conn.body_params["action"] do
         "test" when section == :photo_source ->
           test(conn, draft, settings)
-
-        "add" ->
-          edited(conn, section, draft, settings, "Added")
-
-        "remove:" <> _ = remove ->
-          params = Form.remove(conn.body_params, remove)
-          draft = Form.draft(section, params, Settings.public(settings))
-          edited(conn, section, draft, settings, "Removed")
 
         _save ->
           save(conn, section, draft, settings, watcher)
@@ -349,14 +367,79 @@ defmodule PictureRail.Web.Router do
     end
   end
 
-  # A link added or taken out: the form again, not saved yet.
-  defp edited(conn, section, draft, settings, done) do
-    message =
-      if draft == saved_draft(section, Settings.public(settings), draft[Setup.type_id()]),
-        do: nil,
-        else: {:ok, retype(done <> ". Save to keep the change.", draft)}
+  # -- An album's own page --
 
-    render_section(conn, 200, section, draft, settings, %{}, message)
+  # `fun` on what the request is about: the saved `draft` of the source it
+  # names, the `id` and `field` of that source's albums, and the album it
+  # means, as saved, by its `index` (`:new` and an empty one, for none).
+  defp with_album(conn, params, fun) do
+    if paired?(conn) do
+      settings = Watcher.current(server(conn, :watcher))
+      type = params["type"]
+
+      with true <- is_binary(type) and type in PhotoSource.types(),
+           draft = Setup.draft(:photo_source, Settings.public(settings), type),
+           {id, field} <- Form.albums_field(draft),
+           {:ok, index, album} <- Form.album(draft, id, params["index"]) do
+        fun.(%{draft: draft, id: id, field: field, index: index, album: album})
+      else
+        _ -> html(conn, 404, Page.message("Not found", "There's no such album."))
+      end
+    else
+      redirect(conn, "/")
+    end
+  end
+
+  # Saves the source with its albums as `edited` has them: with the page's
+  # album `:put` among them, or `:removed`.
+  defp save_album(conn, %{draft: draft} = page, edited, done) do
+    type = URI.encode_www_form(draft[Setup.type_id()])
+
+    case Watcher.update(Setup.values(:photo_source, edited, draft), server(conn, :watcher)) do
+      :ok ->
+        redirect(conn, "/settings/photo_source?type=#{type}&saved=1")
+
+      {:error, messages} ->
+        errors = Setup.field_errors(:photo_source, edited, messages)
+        album_refused(conn, page, edited, done, errors)
+    end
+  end
+
+  defp album_refused(conn, %{id: id}, edited, :removed, {errors, rest}) do
+    text =
+      if edited[id] == [],
+        do: "it's the only one, and the source needs one. Turn the source off instead",
+        else: Enum.join(Map.values(errors) ++ rest, "; ")
+
+    html(conn, 422, Page.message("Not removed", "The album is still there: #{text}."))
+  end
+
+  # The page again, with what was typed.
+  defp album_refused(conn, %{id: {name, key}} = page, edited, :put, {errors, rest}) do
+    albums = edited[{name, key}]
+    at = if page.index == :new, do: length(albums) - 1, else: page.index
+    {error, others} = Map.pop(errors, {name, key, at})
+    others = rest ++ Map.values(others)
+    message = if others == [], do: nil, else: {:error, Enum.join(others, "; ")}
+    render_album(conn, 422, page, Enum.at(albums, at), error, message)
+  end
+
+  # `shown` is the album the inputs show; the page also posts the link
+  # the saved one has, to tell on the post that it's still that album.
+  defp render_album(conn, status, page, shown, error \\ nil, message \\ nil) do
+    assigns = %{
+      type: page.draft[Setup.type_id()],
+      label: page.field.item || page.field.label,
+      help: page.field.help,
+      index: page.index,
+      name: shown["name"],
+      link: shown["link"],
+      was: page.album["link"],
+      error: error,
+      message: message
+    }
+
+    html(conn, status, Page.album(csrf(), assigns))
   end
 
   defp test(conn, draft, settings) do

@@ -257,9 +257,9 @@ navigation. Setup has four sections:
   turned off keeps its settings. For Immich, the settings are the
   server URL and the API key, then LOAD lists your albums to choose from.
   TEST checks the connection without saving. For iCloud, it's a list
-  of links to shared albums, each added and removed on its own ([iCloud shared
-  albums](#icloud-shared-albums)), easiest to paste [from a
-  phone](#from-a-phone-or-laptop). Uploads has nothing to set up: turn it on, save, and add photos from a phone
+  of shared albums, each with a name, its link and a switch of its own
+  ([iCloud shared albums](#icloud-shared-albums)); the link is easiest to
+  paste [from a phone](#from-a-phone-or-laptop). Uploads has nothing to set up: turn it on, save, and add photos from a phone
   ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
 - **Slideshow & panel**: the photo interval and fade, whether to show
@@ -370,8 +370,13 @@ the file readable only by its owner (mode 0600).
 
 For uploaded photos the section is just `"uploads": {}`, and for iCloud
 shared albums
-`"icloud": {"links": ["https://photos.icloud.com/shared/album/..."]}`
-(one string with spaces between the links works too).
+`"icloud": {"albums": [{"name": "Summer", "link":
+"https://photos.icloud.com/shared/album/...", "enabled": true}]}`. Only
+the link is required: an album without a name is called "Album 1",
+"Album 2" and so on, and it's shown unless `"enabled"` is `false`. A file
+from an earlier version has `"links"` instead, a list of the links alone:
+each is read as such an album, and the frame writes them as `"albums"`
+the next time the albums are changed.
 
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
@@ -480,10 +485,15 @@ Link** open it, and copy the link. It looks like
 Account; it checks for new and removed photos every ten minutes, and
 whenever the frame is turned.
 
-The links are a list, on the frame and on the [settings
-page](#from-a-phone-or-laptop): ADD takes one more, and each has its own
-EDIT (on the frame) and REMOVE. SAVE keeps the changes. Several links
-pasted at once, with spaces between, become one entry each.
+The albums are a list, on the frame and on the [settings
+page](#from-a-phone-or-laptop). Each has a name and a switch: the frame
+shows the photos of the albums that are turned on, and one turned off
+keeps its link. ADD ALBUM LINK opens a screen for a new album's name and
+its link; EDIT opens the same for one there is, where it can also be
+removed. Without a name an album is called "Album 1", "Album 2" and so
+on. On the frame, SAVE keeps the changes. On the settings page the
+switches are saved with Save, and an album's own page saves that album
+as soon as you add, change or remove it.
 
 - Anyone who has the link can see the album, and Apple also gives them
   the owner's name and Apple Account email address. Treat the link like a

@@ -150,10 +150,70 @@ defmodule PictureRail.ICloud.SourceTest do
 
   # -- Settings --
 
+  defp albums(list), do: %{"albums" => list}
+
+  test "takes albums, each with a name and a switch of its own" do
+    other = "https://photos.icloud.com/shared/album/#{@other}"
+    given = albums([%{"name" => "Trip", "link" => @link, "enabled" => false}, %{"link" => other}])
+
+    assert {:ok, section} = Field.validate(Source.fields(), "photo_source", given)
+
+    # one without a name gets a number, and is on
+    assert section["albums"] == [
+             %{"name" => "Trip", "link" => @link, "enabled" => false},
+             %{"name" => "Album 2", "link" => other, "enabled" => true}
+           ]
+
+    assert Source.validate(section) == {:ok, section}
+
+    assert {:error, ["photo_sources.icloud.albums.2 is not an iCloud" <> _]} =
+             Source.validate(albums([%{"link" => @link}, %{"name" => "x", "link" => "nope"}]))
+
+    for wrong <- ["text", [@link], [%{"name" => "No link"}], [%{"link" => @link, "enabled" => 1}]] do
+      assert {:error, ["photo_source.albums must be a list of albums" <> _]} =
+               Field.validate(Source.fields(), "photo_source", albums(wrong))
+    end
+
+    assert Source.validate(albums([])) == {:error, ["photo_sources.icloud.albums is required"]}
+  end
+
+  test "only the albums that are turned on are shown" do
+    other = "https://photos.icloud.com/shared/album/#{@other}"
+    list = [%{"link" => @link, "enabled" => false}, %{"link" => other}]
+    assert {:ok, settings} = Settings.parse(%{"photo_sources" => %{"icloud" => albums(list)}})
+    assert %{ids: [@other]} = Source.icloud(settings)
+
+    none = for album <- list, do: Map.put(album, "enabled", false)
+    assert {:ok, settings} = Settings.parse(%{"photo_sources" => %{"icloud" => albums(none)}})
+    assert Source.icloud(settings) == nil
+  end
+
+  test "links alone, from an earlier version, are albums numbered in turn" do
+    other = "https://photos.icloud.com/shared/album/#{@other}"
+
+    assert {:ok, section} =
+             Field.validate(Source.fields(), "photo_source", config([@link, other]))
+
+    assert {:ok, read} = Source.validate(section)
+
+    assert read == %{
+             "albums" => [
+               %{"name" => "Album 1", "link" => @link, "enabled" => true},
+               %{"name" => "Album 2", "link" => other, "enabled" => true}
+             ]
+           }
+
+    # saved since without the links being taken out: each is there once
+    both = Map.merge(section, albums([%{"name" => "Trip", "link" => @link, "enabled" => false}]))
+
+    assert {:ok, %{"albums" => [%{"name" => "Trip", "enabled" => false}, %{"name" => "Album 2"}]}} =
+             Source.validate(both)
+  end
+
   test "takes one or more album links, and nothing else" do
     assert {:ok, section} = Field.validate(Source.fields(), "photo_source", config(@link))
     assert section["links"] == [@link]
-    assert Source.validate(section) == {:ok, section}
+    assert {:ok, %{"albums" => [%{"link" => @link}]}} = Source.validate(section)
 
     for links <- [
           [@link, "https://photos.icloud.com/shared/album/#{@other}"],
@@ -165,8 +225,8 @@ defmodule PictureRail.ICloud.SourceTest do
     end
 
     for nothing <- [" ", [], [""]] do
-      assert Field.validate(Source.fields(), "photo_source", config(nothing)) ==
-               {:error, ["photo_source.links is required"]}
+      assert {:ok, section} = Field.validate(Source.fields(), "photo_source", config(nothing))
+      assert Source.validate(section) == {:error, ["photo_sources.icloud.albums is required"]}
     end
 
     for links <- [
@@ -176,14 +236,14 @@ defmodule PictureRail.ICloud.SourceTest do
           "https://photos.icloud.com/shared/album/",
           ["nonsense", @link]
         ] do
-      assert {:error, ["photo_sources.icloud.links.1 is not an iCloud" <> _]} =
+      assert {:error, ["photo_sources.icloud.albums.1 is not an iCloud" <> _]} =
                Source.validate(config(links))
     end
 
     assert {:error,
             [
-              "photo_sources.icloud.links.2 is not" <> _,
-              "photo_sources.icloud.links.3 is not" <> _
+              "photo_sources.icloud.albums.2 is not" <> _,
+              "photo_sources.icloud.albums.3 is not" <> _
             ]} =
              Source.validate(config([@link, "nope", "neither"]))
 
@@ -219,6 +279,11 @@ defmodule PictureRail.ICloud.SourceTest do
     serve(%{@id => []}, private: [@id])
     assert {:error, "The album isn't shared" <> _} = Source.check(config(@link))
 
+    # as the Setup page and the web page try it, turned off or not
+    serve(%{@id => []})
+    assert Source.check(albums([%{"link" => @link, "enabled" => false}])) == :ok
+    assert {:error, "No album" <> _} = Source.check(albums([]))
+
     serve(%{}, down: :transport)
     assert Source.check(config(@link)) == {:error, "Can't reach iCloud"}
   end
@@ -231,7 +296,7 @@ defmodule PictureRail.ICloud.SourceTest do
   # -- Listing --
 
   test "album links stay out of what's logged" do
-    config = %{"links" => [@link], "enabled" => true}
+    config = %{"albums" => [%{"name" => "Trip", "link" => @link}], "enabled" => true}
     source = %Settings.PhotoSource{module: Source, config: config}
     albums = Source.icloud(%Settings{photo_sources: %{"icloud" => source}})
     assert %{ids: [@id]} = albums

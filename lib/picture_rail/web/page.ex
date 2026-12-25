@@ -11,6 +11,7 @@ defmodule PictureRail.Web.Page do
   require EEx
 
   alias PictureRail.Setup
+  alias PictureRail.View.SetupPage
   alias PictureRail.Web.Form
 
   @doc "Escape text for HTML (content and attribute values)."
@@ -53,6 +54,19 @@ defmodule PictureRail.Web.Page do
   """
   @spec photos(String.t(), map()) :: String.t()
   def photos(csrf, assigns), do: layout("Photos", photos_body(csrf, assigns))
+
+  @doc """
+  The page an album is added or changed on. `assigns`: `:type` (the photo
+  source), `:label` (what a link is called), `:help`, `:index` (`:new` for
+  one to add), `:name`, `:link`, `:was` (the link it had, to tell it's
+  still the same album when the page is posted), `:error` (about the
+  link) and `:message`.
+  """
+  @spec album(String.t(), map()) :: String.t()
+  def album(csrf, assigns) do
+    title = if assigns.index == :new, do: "Add #{String.downcase(assigns.label)}", else: "Album"
+    layout(title, album_body(csrf, Map.put(assigns, :title, title)))
+  end
 
   @doc "A plain page with a message (not found, and the like)."
   @spec message(String.t(), String.t()) :: String.t()
@@ -123,18 +137,26 @@ defmodule PictureRail.Web.Page do
       shown(i.id)
   end
 
-  # An input per link with its Remove button, and an empty one to add.
-  defp input(%{field: %{type: :links} = f} = i) do
-    links =
-      for {link, index} <- Enum.with_index(i.value) do
-        error = if text = i.errors[index], do: ~s{<p class="error">#{h(text)}</p>}, else: ""
+  # A row per album: its switch (saved with the form) and the way to its
+  # own page; then the way to the page that adds one.
+  defp input(%{field: %{type: :albums} = f} = i) do
+    page = "/settings/photo_source/album?type=#{h(URI.encode_www_form(i.type || ""))}"
 
-        ~s{<div class="link">#{link_input(i, link, "#{f.item} #{index + 1}", "")}} <>
-          ~s{<button class="second" type="submit" name="action" value="#{h(Form.remove_action(i.id, index))}" aria-label="Remove #{h(f.item)} #{index + 1}">Remove</button></div>#{error}}
+    albums =
+      for {album, index} <- Enum.with_index(i.value) do
+        error = if text = i.errors[index], do: ~s{<p class="error">#{h(text)}</p>}, else: ""
+        checked = if album["enabled"], do: " checked", else: ""
+        name = "#{name(i.id)}[#{index}]"
+
+        ~s{<div class="album"><label class="toggle"><input type="checkbox" name="#{name}[enabled]" value="true"#{checked}> <span>#{h(album["name"])}<small>#{h(link_text(album["link"]))}</small></span></label>} <>
+          ~s{<input type="hidden" name="#{name}[name]" value="#{h(album["name"])}"><input type="hidden" name="#{name}[link]" value="#{h(album["link"])}">} <>
+          ~s{<a class="pill small" href="#{page}&amp;index=#{index}" aria-label="Edit #{h(album["name"])}">Edit</a></div>#{error}}
       end
 
-    ~s{#{links}<div class="link">#{link_input(i, "", "New #{f.item}", "Add a link")}} <>
-      ~s{<button type="submit" name="action" value="add">Add</button></div>} <> shown(i.id)
+    none = if i.value == [], do: ~s{<p class="note">No albums yet.</p>}, else: ""
+
+    ~s{#{albums}#{none}<p><a class="pill" href="#{page}">Add #{h(String.downcase(f.item))}</a></p>} <>
+      shown(i.id)
   end
 
   defp input(%{field: f} = i) do
@@ -144,9 +166,8 @@ defmodule PictureRail.Web.Page do
       shown(i.id)
   end
 
-  defp link_input(i, link, label, placeholder) do
-    ~s{<input type="text" inputmode="url" name="#{name(i.id)}[]" value="#{h(link)}" aria-label="#{h(label)}" placeholder="#{placeholder}" autocapitalize="none" autocorrect="off" spellcheck="false">}
-  end
+  # the end of a link is what tells it from another
+  defp link_text(link), do: SetupPage.link_text(link || "", 34)
 
   defp choice(i, {value, label}) do
     checked = if value in i.value, do: " checked", else: ""
@@ -162,7 +183,7 @@ defmodule PictureRail.Web.Page do
   defp dom_id({section, key}), do: h("f-#{section}-#{key}")
   defp shown(id), do: ~s{<input type="hidden" name="shown[]" value="#{h(Form.shown_id(id))}">}
 
-  defp labelled?(%{field: %{type: type}}), do: type not in [:toggle, {:choices, :multi}, :links]
+  defp labelled?(%{field: %{type: type}}), do: type not in [:toggle, {:choices, :multi}, :albums]
 
   defp count(1), do: "1 photo"
   defp count(n), do: "#{n} photos"
@@ -199,8 +220,9 @@ defmodule PictureRail.Web.Page do
     .toggle, .choice { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
     .toggle input, .choice input { width: 24px; height: 24px; accent-color: var(--orange); }
     .choices { max-height: 50vh; overflow: auto; border: 2px solid #333; border-radius: 12px; padding: 4px 12px; }
-    .link { display: flex; gap: 10px; margin-bottom: 10px; } .link input { flex: 1; min-width: 0; text-overflow: ellipsis; }
-    .link button { min-width: 6.5em; padding: 12px 18px; font-size: 16px; }
+    .album { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .album .toggle { flex: 1; min-width: 0; }
+    .album small { display: block; color: #bbb; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .album span { min-width: 0; } .pill.small { min-width: 6.5em; padding: 12px 18px; font-size: 16px; background: var(--bluey); }
     .default { position: absolute; width: 1px; height: 1px; min-width: 0; padding: 0; opacity: 0; pointer-events: none; }
     .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
     button, .pill { min-width: 9em; padding: 14px 24px; border: 0; border-radius: 999px; font: inherit; font-size: 18px; text-transform: uppercase; letter-spacing: 1px; color: #000; background: var(--orange); text-align: right; text-decoration: none; display: inline-block; }
@@ -288,7 +310,7 @@ defmodule PictureRail.Web.Page do
     <% end %><input type="hidden" name="type" value="<%= h(a.type) %>">
     <%= for i <- a.inputs do %><div class="field">
     <%= if labelled?(i) do %><label for="<%= dom_id(i.id) %>"><%= h(i.field.label) %></label><% end %>
-    <%= if i.field.type in [{:choices, :multi}, :links] do %><label><%= h(i.field.label) %></label><% end %>
+    <%= if i.field.type in [{:choices, :multi}, :albums] do %><label><%= h(i.field.label) %></label><% end %>
     <%= input(i) %>
     <%= if i.field.help do %><p class="help"><%= h(i.field.help) %></p><% end %>
     <%= if i.error do %><p class="error"><%= h(i.error) %></p><% end %>
@@ -299,6 +321,33 @@ defmodule PictureRail.Web.Page do
     <button type="submit" name="action" value="save">Save</button>
     <%= if a.section == :photo_source do %><button class="second" type="submit" name="action" value="test">Test</button><% end %>
     <a class="pill back" href="/">Back</a>
+    </div>
+    </form>
+    """,
+    [:csrf, :a]
+  )
+
+  EEx.function_from_string(
+    :defp,
+    :album_body,
+    ~S"""
+    <h1><%= h(a.title) %></h1>
+    <%= case a.message do %><% {kind, text} -> %><p class="message <%= h(kind) %>"><%= h(text) %></p><% nil -> %><% end %>
+    <form method="post" action="/settings/photo_source/album">
+    <input type="hidden" name="_csrf_token" value="<%= h(csrf) %>">
+    <input type="hidden" name="type" value="<%= h(a.type) %>">
+    <%= if a.index != :new do %><input type="hidden" name="index" value="<%= h(a.index) %>"><input type="hidden" name="was" value="<%= h(a.was) %>"><% end %>
+    <div class="field"><label for="album-name">Name</label>
+    <input type="text" id="album-name" name="name" value="<%= h(a.name) %>" maxlength="40" placeholder="Album <%= if a.index == :new, do: "name", else: a.index + 1 %>">
+    <p class="help">What to call this album. Left empty, it gets a number.</p></div>
+    <div class="field"><label for="album-link"><%= h(a.label) %></label>
+    <input type="text" inputmode="url" id="album-link" name="link" value="<%= h(a.link) %>" required autocapitalize="none" autocorrect="off" spellcheck="false">
+    <%= if a.help do %><p class="help"><%= h(a.help) %></p><% end %>
+    <%= if a.error do %><p class="error"><%= h(a.error) %></p><% end %></div>
+    <div class="buttons">
+    <button type="submit" name="action" value="save"><%= if a.index == :new, do: "Add", else: "Save" %></button>
+    <%= if a.index != :new do %><button class="second" type="submit" name="action" value="remove" formnovalidate>Remove</button><% end %>
+    <a class="pill back" href="/settings/photo_source?type=<%= h(a.type) %>">Back</a>
     </div>
     </form>
     """,

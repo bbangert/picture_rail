@@ -11,6 +11,13 @@ defmodule PictureRail.App.Setup do
     * `:toggle` - flip a `:toggle` field (`id`)
     * `:step` - `{id, 1 | -1}`: an `:integer`, `:seconds` or `:time` field by a step
     * `:toggle_choice` - `{id, value}`: pick or unpick a choice
+    * `:add_album` - a new album of an `:albums` field (`id`), on a screen
+      of its own with its name and link; `:edit_album` - that screen for
+      one there is (its id); `:album_done` - keep it (a new one left
+      without a link goes; one without a name is called "Album N");
+      `:album_cancel` - put back what was there; `:remove_album` - take
+      the album out (its id). An album's switch is a `:toggle` of its
+      `"enabled"` part
     * `:set_type` - show another photo source (a fresh draft of it, from
       what's saved)
     * `:load_choices` - (re)load a choices field's choices (`id`)
@@ -52,8 +59,10 @@ defmodule PictureRail.App.Setup do
   tasks (the `:stored` callback), never this state.
 
   Exposes `%{section:, draft:, errors:, message:, choices:, check:,
-  saving?:, joining?:, busy?:, editing:, picking:, pick_page:, keyboard:, reveal?:, edits:}`: `editing` the
-  id the keyboard is open on, `keyboard` its layer and shift, `edits`
+  saving?:, joining?:, busy?:, editing:, picking:, pick_page:, keyboard:, reveal?:, edits:,
+  album:, album_new?:}`: `editing` the
+  id the keyboard is open on, `album` the id of the album whose screen is
+  open (`album_new?`: one being added), `keyboard` its layer and shift, `edits`
   counts keyboard openings (the field is keyed on it, so it mounts
   focused); `errors` by field id, `message` `{:ok | :error,
   text}` for the section, `choices` by field id (`:idle`, `:loading`,
@@ -68,8 +77,11 @@ defmodule PictureRail.App.Setup do
       :toggle,
       :step,
       :toggle_choice,
-      :add_link,
-      :remove_link,
+      :add_album,
+      :edit_album,
+      :album_done,
+      :album_cancel,
+      :remove_album,
       :set_type,
       :load_choices,
       :test,
@@ -112,6 +124,8 @@ defmodule PictureRail.App.Setup do
       picking: nil,
       pick_page: 0,
       before: nil,
+      # the album whose screen is open: `{id, albums before, new?}`
+      album: nil,
       keyboard: Keyboard.new(),
       reveal?: false,
       edits: 0
@@ -208,36 +222,74 @@ defmodule PictureRail.App.Setup do
 
   def toggle_choice({id, choice}, state), do: change(state, id, &Setup.toggle_choice(&1, choice))
 
-  # A new link, typed on the keyboard; left empty or cancelled, it goes.
-  def add_link(id, %{section: section} = state) when section != nil do
+  # A new album, on a screen of its own; left without a link or cancelled,
+  # it goes.
+  def add_album(id, %{section: section, album: nil} = state) when section != nil do
     case Setup.field(section, state.draft, id) do
-      %Field{type: :links} ->
+      %Field{type: :albums} ->
         {name, key} = id
-        links = state.draft[id] || []
-        adding = change(state, id, fn _old -> links ++ [""] end)
-        %{edit({name, key, length(links)}, adding) | before: {:ok, links}}
+        albums = state.draft[id] || []
+        adding = change(state, id, fn _old -> albums ++ [Setup.new_album()] end)
+        %{adding | album: {{name, key, length(albums)}, albums, true}}
 
       _ ->
         state
     end
   end
 
-  def add_link(_id, state), do: state
+  def add_album(_id, state), do: state
 
-  def remove_link({name, key, index} = item, state) do
+  def edit_album({name, key, _index} = item, %{album: nil} = state) do
+    if state.section && Setup.field(state.section, state.draft, item),
+      do: %{state | album: {item, state.draft[{name, key}], false}},
+      else: state
+  end
+
+  def edit_album(_id, state), do: state
+
+  def album_done(_payload, %{album: {{name, key, index} = item, _before, new?}} = state) do
+    id = {name, key}
+    album = Setup.get(state.draft, item)
+    link = String.trim(album["link"] || "")
+
+    cond do
+      link == "" and new? ->
+        album_cancel(nil, state)
+
+      link == "" ->
+        errors = Map.put(state.errors, {name, key, index, "link"}, "is required")
+        %{state | errors: errors}
+
+      true ->
+        albums = state.draft |> Setup.put(item, %{album | "link" => link}) |> Map.get(id)
+        %{state | draft: Map.put(state.draft, id, Field.albums(albums)), album: nil}
+    end
+  end
+
+  def album_done(_payload, state), do: state
+
+  def album_cancel(_payload, %{album: {item, before, _new?}} = state) do
+    id = Setup.field_id(item)
+    errors = Map.reject(state.errors, fn {error_id, _text} -> tuple_size(error_id) == 4 end)
+    %{state | draft: Map.put(state.draft, id, before), errors: errors, album: nil}
+  end
+
+  def album_cancel(_payload, state), do: state
+
+  def remove_album({name, key, index} = item, state) do
     if state.section && Setup.field(state.section, state.draft, item) do
       id = {name, key}
       state = change(state, id, &List.delete_at(&1, index))
-      %{state | errors: without_links(state.errors, id)}
+      %{state | errors: without_albums(state.errors, id), album: nil}
     else
       state
     end
   end
 
-  def remove_link(_id, state), do: state
+  def remove_album(_id, state), do: state
 
-  # The links' errors go by position, which a change to the list shifts.
-  defp without_links(errors, id),
+  # The albums' errors go by position, which a change to the list shifts.
+  defp without_albums(errors, id),
     do: Map.reject(errors, fn {error_id, _text} -> Setup.field_id(error_id) == id end)
 
   def edit(id, %{section: section} = state) when section != nil do
@@ -305,22 +357,6 @@ defmodule PictureRail.App.Setup do
   def kb({:layer, layer}, state), do: %{state | keyboard: Keyboard.layer(state.keyboard, layer)}
 
   def kb(:reveal, state), do: reveal(nil, state)
-
-  def kb(:done, %{editing: {name, key, _index}} = state) do
-    id = {name, key}
-    typed = state.draft[id] || []
-    links = Field.links(typed)
-    errors = if links == typed, do: state.errors, else: without_links(state.errors, id)
-
-    %{
-      state
-      | draft: Map.put(state.draft, id, links),
-        errors: errors,
-        editing: nil,
-        before: nil,
-        reveal?: false
-    }
-  end
 
   def kb(:done, state), do: %{state | editing: nil, before: nil, reveal?: false}
 
@@ -434,7 +470,9 @@ defmodule PictureRail.App.Setup do
   defp change(state, id, fun) do
     if Setup.field(state.section, state.draft, id) do
       draft = Setup.put(state.draft, id, fun.(Setup.get(state.draft, id)))
-      %{state | draft: draft, errors: Map.delete(state.errors, id), message: nil}
+      # an album's error is about its link
+      errors = state.errors |> Map.delete(id) |> Map.delete(Setup.album_id(id))
+      %{state | draft: draft, errors: errors, message: nil}
     else
       state
     end
@@ -570,7 +608,9 @@ defmodule PictureRail.App.Setup do
       pick_page: state.pick_page,
       keyboard: state.keyboard,
       reveal?: state.reveal?,
-      edits: state.edits
+      edits: state.edits,
+      album: with({id, _before, _new?} <- state.album, do: id),
+      album_new?: match?({_id, _before, true}, state.album)
     }
   end
 end

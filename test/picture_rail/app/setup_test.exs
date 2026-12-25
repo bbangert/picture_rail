@@ -365,68 +365,131 @@ defmodule PictureRail.App.SetupTest do
     end
   end
 
-  describe "a list of links" do
-    @links {"photo_source", "links"}
+  describe "a list of albums" do
+    @albums {"photo_source", "albums"}
     @album "https://photos.icloud.com/shared/album/"
 
-    # saved as one string, as earlier versions did
-    defp links_editor do
+    # saved as links alone, as earlier versions did
+    defp albums_editor do
       source = %{"type" => "icloud", "links" => "#{@album}one #{@album}two"}
       deps = deps(%{"photo_source" => source})
       {open(:photo_source, deps, callbacks()), deps}
     end
 
-    defp link(index), do: {"photo_source", "links", index}
+    defp album(index), do: {"photo_source", "albums", index}
+    defp album(index, part), do: {"photo_source", "albums", index, part}
+    defp album(name, link, on?), do: %{"name" => name, "link" => @album <> link, "enabled" => on?}
 
-    test "each is edited and removed on its own" do
-      {state, deps} = links_editor()
-      assert state.draft[@links] == [@album <> "one", @album <> "two"]
+    test "links from an earlier version are albums, numbered until named" do
+      {state, deps} = albums_editor()
+
+      assert state.draft[@albums] == [
+               album("Album 1", "one", true),
+               album("Album 2", "two", true)
+             ]
+
       refute exposed(state, deps).busy?
+      assert exposed(state, deps).album == nil
+    end
 
-      state = Controller.edit(link(1), state)
-      assert state.editing == link(1)
-      state = Controller.set({link(1), @album <> "three"}, state)
-      assert Controller.kb(:cancel, state).draft[@links] == [@album <> "one", @album <> "two"]
+    test "each has a switch of its own" do
+      {state, deps} = albums_editor()
+      state = Controller.toggle(album(1, "enabled"), state)
 
+      assert state.draft[@albums] == [
+               album("Album 1", "one", true),
+               album("Album 2", "two", false)
+             ]
+
+      assert exposed(state, deps).busy?
+      assert Controller.toggle(album(2, "enabled"), state) == state
+
+      _ = Controller.save(nil, state, deps, callbacks()) |> settle()
+      assert_received {:save, %{"photo_source" => saved}}
+      assert [%{"enabled" => true}, %{"enabled" => false}] = saved["albums"]
+      # the links alone are of no use any more
+      assert saved["links"] == nil and is_map_key(saved, "links")
+    end
+
+    test "each is named, changed and removed on a screen of its own" do
+      {state, deps} = albums_editor()
+      state = Controller.edit_album(album(1), state)
+      assert %{album: {"photo_source", "albums", 1}, album_new?: false} = exposed(state, deps)
+
+      state = Controller.edit(album(1, "name"), state)
+      assert state.editing == album(1, "name")
+      state = Controller.set({album(1, "name"), "Summer"}, state)
       state = Controller.kb(:done, state)
       assert state.editing == nil
-      assert state.draft[@links] == [@album <> "one", @album <> "three"]
 
-      state = Controller.remove_link(link(0), state)
-      assert state.draft[@links] == [@album <> "three"]
-      assert exposed(state, deps).busy?
+      typing = Controller.set({album(1, "link"), "x"}, Controller.edit(album(1, "link"), state))
+      assert Controller.kb(:cancel, typing).draft == state.draft
 
-      # no such link
-      assert Controller.remove_link(link(1), state) == state
-      assert Controller.edit(link(1), state) == state
-      assert Controller.discard(nil, state, deps).draft[@links] |> length() == 2
+      cancelled = Controller.album_cancel(nil, state)
+      assert cancelled.album == nil
+      assert cancelled.draft[@albums] |> Enum.map(& &1["name"]) == ["Album 1", "Album 2"]
+
+      done = Controller.album_done(nil, state)
+      assert done.album == nil
+      assert done.draft[@albums] == [album("Album 1", "one", true), album("Summer", "two", true)]
+
+      # without a link it isn't an album
+      emptied =
+        Controller.set({album(1, "link"), " "}, state) |> then(&Controller.album_done(nil, &1))
+
+      assert emptied.album != nil
+      assert emptied.errors == %{album(1, "link") => "is required"}
+
+      removed = Controller.remove_album(album(0), Controller.edit_album(album(0), done))
+      assert removed.album == nil
+      assert removed.draft[@albums] == [album("Summer", "two", true)]
+
+      # no such album
+      assert Controller.remove_album(album(1), removed) == removed
+      assert Controller.edit_album(album(1), removed) == removed
+      assert Controller.edit(album(1, "name"), removed) == removed
+      assert Controller.discard(nil, removed, deps).draft[@albums] |> length() == 2
     end
 
-    test "one is added by typing it; nothing typed adds nothing" do
-      {state, _deps} = links_editor()
+    test "one is added on that screen, with a name and a link" do
+      {state, deps} = albums_editor()
       before = state.draft
-      adding = Controller.add_link(@links, state)
-      assert adding.editing == link(2)
-      assert Controller.kb(:cancel, adding).draft == before
-      assert Controller.kb(:done, adding).draft == before
+      adding = Controller.add_album(@albums, state)
+      assert %{album: {"photo_source", "albums", 2}, album_new?: true} = exposed(adding, deps)
+      assert adding.editing == nil
 
-      added = Controller.kb(:done, Controller.set({link(2), " #{@album}new "}, adding))
-      assert List.last(added.draft[@links]) == @album <> "new"
-      assert length(added.draft[@links]) == 3
+      # nothing typed adds nothing
+      assert Controller.album_cancel(nil, adding).draft == before
+      assert Controller.album_done(nil, adding).draft == before
+      assert Controller.album_done(nil, adding).album == nil
 
-      assert Controller.add_link({"photo_source", "type"}, state) == state
+      linked = Controller.set({album(2, "link"), " #{@album}new "}, adding)
+      added = Controller.album_done(nil, linked)
+      # not named: the next number
+      assert List.last(added.draft[@albums]) == album("Album 3", "new", true)
+
+      named = Controller.set({album(2, "name"), "Winter"}, linked)
+
+      assert List.last(Controller.album_done(nil, named).draft[@albums]) ==
+               album("Winter", "new", true)
+
+      assert Controller.add_album({"photo_source", "type"}, state) == state
+      # one at a time
+      assert Controller.add_album(@albums, adding) == adding
     end
 
-    test "a wrong link is marked, until the list changes" do
-      {state, deps} = links_editor()
+    test "a wrong link is marked, until it or the list changes" do
+      {state, deps} = albums_editor()
 
       save =
-        callbacks(save: fn _ -> {:error, ["photo_sources.icloud.links.2 is not an album"]} end)
+        callbacks(save: fn _ -> {:error, ["photo_sources.icloud.albums.2 is not an album"]} end)
 
       state = Controller.save(nil, state, deps, save) |> settle()
-      assert state.errors == %{link(1) => "is not an album"}
-      assert Controller.set({link(1), "x"}, Controller.edit(link(1), state)).errors == %{}
-      assert Controller.remove_link(link(0), state).errors == %{}
+      assert state.errors == %{album(1) => "is not an album"}
+      assert Controller.set({album(1, "link"), "x"}, state).errors == %{}
+      assert Controller.remove_album(album(0), state).errors == %{}
+      # another album's switch leaves it
+      assert Controller.toggle(album(0, "enabled"), state).errors == state.errors
     end
   end
 end

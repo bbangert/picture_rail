@@ -74,7 +74,7 @@ defmodule PictureRail.SetupTest do
     assert Setup.draft(:photo_source, public(%{}), "icloud") == %{
              {"photo_source", "type"} => "icloud",
              {"photo_source", "enabled"} => true,
-             {"photo_source", "links"} => []
+             {"photo_source", "albums"} => []
            }
 
     assert Setup.draft(:photo_source, public(%{}), "uploads") == %{
@@ -187,17 +187,17 @@ defmodule PictureRail.SetupTest do
   test "a photo source's messages are under its type" do
     draft =
       Setup.draft(:photo_source, public(%{}), "icloud")
-      |> Map.put({"photo_source", "links"}, ["a", "b"])
+      |> Map.put({"photo_source", "albums"}, [%{"link" => "a"}, %{"link" => "b"}])
 
     messages = [
-      "photo_sources.icloud.links.2 is not an iCloud shared album link",
+      "photo_sources.icloud.albums.2 is not an iCloud shared album link",
       "photo_sources.icloud.enabled must be true or false",
       "photo_sources.immich.url is required"
     ]
 
     assert Setup.field_errors(:photo_source, draft, messages) ==
              {%{
-                {"photo_source", "links", 1} => "is not an iCloud shared album link",
+                {"photo_source", "albums", 1} => "is not an iCloud shared album link",
                 {"photo_source", "enabled"} => "must be true or false"
               }, ["photo_sources.immich.url is required"]}
   end

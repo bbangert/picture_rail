@@ -10,9 +10,10 @@ defmodule PictureRail.Web.Form do
   checkbox (which posts nothing) reads as off, while an album list that
   couldn't be loaded, and so wasn't drawn, leaves the saved albums alone.
 
-  A list of links is an input per link and an empty one for another. Its
-  Add and Remove buttons post the form with an `action` (`"add"`,
-  `"remove:<shown id>:<index>"`) that changes the form, not what's saved.
+  A list of albums posts each one's switch, with its name and link along
+  (`f[<file section>][<key>][<index>][name]`, `[link]`, `[enabled]`). An
+  album is added, changed and removed on a page of its own, which saves
+  just that (`put_album/4`, `delete_album/3`).
 
   A secret is never put back into a page: its input is always empty, and
   left empty it keeps the saved one.
@@ -62,29 +63,57 @@ defmodule PictureRail.Web.Form do
   end
 
   @doc """
-  The posted form without the input a Remove button (its `action`) is
-  beside. It's taken out before a draft is made of the form: a draft has no
-  empty links, and takes apart those pasted into one input, so its numbers
-  can be others than the inputs'.
+  The id of the `:albums` field of the photo source a draft is about, with
+  the field, or `nil` when it has none.
   """
-  @spec remove(map(), String.t()) :: map()
-  def remove(params, "remove:" <> action) do
-    form = map_param(params, "f")
+  @spec albums_field(Setup.draft()) :: {Setup.id(), Field.t()} | nil
+  def albums_field(draft) do
+    Enum.find_value(Setup.fields(:photo_source, draft), fn
+      {name, %Field{type: :albums} = f} -> {{name, f.key}, f}
+      _ -> nil
+    end)
+  end
 
-    with [id, index] <- String.split(action, ":"),
-         [name, key] <- String.split(id, "/"),
-         {index, ""} when index >= 0 <- Integer.parse(index),
-         %{^key => links} = fields when is_list(links) <- map_param(form, name) do
-      fields = Map.put(fields, key, List.delete_at(links, index))
-      Map.put(params, "f", Map.put(form, name, fields))
+  @doc """
+  The album a request means by its `index` (a string, from 0) in a draft's
+  albums: `{:ok, index, album}`, `{:ok, :new, album}` for none given (an
+  album to add), or `:error` for one that isn't there.
+  """
+  @spec album(Setup.draft(), Setup.id(), term()) ::
+          {:ok, non_neg_integer() | :new, map()} | :error
+  def album(_draft, _id, index) when index in [nil, ""], do: {:ok, :new, Setup.new_album()}
+
+  def album(draft, id, index) when is_binary(index) do
+    with {index, ""} when index >= 0 <- Integer.parse(index),
+         %{} = album <- Enum.at(draft[id] || [], index) do
+      {:ok, index, album}
     else
-      _ -> params
+      _ -> :error
     end
   end
 
-  @doc "The `action` of a link's Remove button."
-  @spec remove_action(Setup.id(), non_neg_integer()) :: String.t()
-  def remove_action(id, index), do: "remove:#{shown_id(id)}:#{index}"
+  def album(_draft, _id, _index), do: :error
+
+  @doc """
+  A draft with an album put at `index` of its albums (`:new`: added at the
+  end) from the posted `name` and `link`. Its switch stays as it was.
+  """
+  @spec put_album(Setup.draft(), Setup.id(), non_neg_integer() | :new, map()) :: Setup.draft()
+  def put_album(draft, id, index, params) do
+    albums = draft[id] || []
+    old = if index == :new, do: Setup.new_album(), else: Enum.at(albums, index)
+    album = %{old | "name" => trim(params["name"]), "link" => trim(params["link"])}
+
+    albums =
+      if index == :new, do: albums ++ [album], else: List.replace_at(albums, index, album)
+
+    Map.put(draft, id, Field.albums(albums))
+  end
+
+  @doc "A draft without the album at `index` of its albums."
+  @spec delete_album(Setup.draft(), Setup.id(), non_neg_integer()) :: Setup.draft()
+  def delete_album(draft, id, index),
+    do: Map.put(draft, id, List.delete_at(draft[id] || [], index))
 
   defp base_draft(:photo_source, params, public), do: source_draft(public, params["type"])
 
@@ -117,7 +146,18 @@ defmodule PictureRail.Web.Form do
 
   defp value(%Field{type: {:choices, _}}, _raw), do: []
 
-  defp value(%Field{type: :links}, raw), do: Field.links(raw)
+  # by index, as `f[...][albums][0][name]` posts them
+  defp value(%Field{type: :albums}, %{} = raw) do
+    albums =
+      for {index, %{} = album} <- raw, {n, ""} <- [Integer.parse(index)], do: {n, album}
+
+    albums
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.map(fn {_n, album} -> Map.put(album, "enabled", album["enabled"] == "true") end)
+    |> Field.albums()
+  end
+
+  defp value(%Field{type: :albums}, _raw), do: []
 
   defp value(%Field{type: :secret}, raw) do
     case trim(raw) do
@@ -155,9 +195,9 @@ defmodule PictureRail.Web.Form do
 
   @doc """
   The inputs of a section, for the page to draw: `%{id:, field:, value:,
-  set?:, error:, errors:, choices:}`. `value` is what the input shows (`nil` for a
+  set?:, error:, errors:, choices:, type:}`. `value` is what the input shows (`nil` for a
   secret, seconds as a number for `:seconds`), `set?` whether a secret is
-  saved, `errors` those of single links by index, `choices` `{:ok, [{value, label}]}` or `{:error, text}` for a
+  saved, `errors` those of single albums by index, `type` the photo source the draft is about, `choices` `{:ok, [{value, label}]}` or `{:error, text}` for a
   multiple choice (from `choices`, by id).
   """
   @spec inputs(Setup.section(), Setup.draft(), map(), map(), map()) :: [map()]
@@ -173,7 +213,8 @@ defmodule PictureRail.Web.Form do
         error: Map.get(errors, id),
         errors:
           for({{^name, key, index}, text} <- errors, key == f.key, into: %{}, do: {index, text}),
-        choices: Map.get(choices, id, {:error, "Not loaded"})
+        choices: Map.get(choices, id, {:error, "Not loaded"}),
+        type: draft[Setup.type_id()]
       }
     end
   end
@@ -181,7 +222,7 @@ defmodule PictureRail.Web.Form do
   defp shown_value(%Field{type: :secret}, _value), do: nil
   defp shown_value(%Field{type: :seconds}, ms) when is_integer(ms), do: seconds(ms)
   defp shown_value(%Field{type: {:choices, _}}, value), do: List.wrap(value)
-  defp shown_value(%Field{type: :links}, value), do: value || []
+  defp shown_value(%Field{type: :albums}, value), do: value || []
   defp shown_value(%Field{}, value), do: value
 
   @doc ~s{Milliseconds as the seconds a number input shows: `"6"`, `"1.5"`.}

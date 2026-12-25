@@ -22,9 +22,14 @@ defmodule PictureRail.Setup.Field do
     * `:time_zone` - an IANA time zone name (`"America/Los_Angeles"`)
     * `{:choices, :multi}` - a list of strings picked from choices the
       section provides (a photo source's `choices/2`)
-    * `:links` - a list of links, each added, edited and removed on its own
-      (`item` is the label of one). The file may also have them as one
-      string, with spaces or commas between (`links/1`)
+    * `:albums` - a list of albums given by their links, each
+      `{"name": ..., "link": ..., "enabled": true}`, added, edited, turned
+      on or off and removed on its own (`item` is the label of one's link).
+      One without a name is called "Album 1", "Album 2" and so on
+      (`albums/1`)
+    * `:links` - a list of links, in the file only: an older way of giving
+      albums. It may also be one string, with spaces or commas between
+      (`links/1`)
 
   A `:secret` is never shown again once it's saved. One that can be, but is
   no business of the log's, is `private?`.
@@ -73,6 +78,7 @@ defmodule PictureRail.Setup.Field do
           | :time
           | :time_zone
           | {:choices, :multi}
+          | :albums
           | :links
 
   @type t :: %__MODULE__{
@@ -166,6 +172,12 @@ defmodule PictureRail.Setup.Field do
       else: {:error, "must be a list of strings"}
   end
 
+  defp check_type(:albums, _field, value) do
+    if is_list(value) and Enum.all?(value, &album?/1),
+      do: {:ok, albums(value)},
+      else: {:error, "must be a list of albums, each with a link"}
+  end
+
   defp check_type(:links, field, value) do
     if is_binary(value) or (is_list(value) and Enum.all?(value, &is_binary/1)) do
       case links(value) do
@@ -193,6 +205,56 @@ defmodule PictureRail.Setup.Field do
   def links(value) when is_binary(value), do: String.split(value, ~r/[\s,]+/, trim: true)
   def links(value) when is_list(value), do: Enum.flat_map(value, &links/1)
   def links(_value), do: []
+
+  defp album?(%{"link" => link} = album) when is_binary(link) do
+    Map.get(album, "name", "") |> is_binary() and Map.get(album, "enabled", true) |> is_boolean()
+  end
+
+  defp album?(_album), do: false
+
+  @doc """
+  The albums of an `:albums` value, each as `%{"name" => ..., "link" =>
+  ..., "enabled" => ...}`: turned on unless it says otherwise, and one
+  without a name called "Album N", by its place in the list (the next
+  number, when another album has that name).
+  """
+  @spec albums(term()) :: [%{String.t() => String.t() | boolean()}]
+  def albums(value) when is_list(value) do
+    albums =
+      for %{} = album <- value do
+        %{
+          "name" => album |> Map.get("name") |> text(),
+          "link" => album |> Map.get("link") |> text(),
+          "enabled" => Map.get(album, "enabled") != false
+        }
+      end
+
+    named = for %{"name" => name} when name != "" <- albums, into: MapSet.new(), do: name
+
+    {albums, _named} =
+      albums
+      |> Enum.with_index(1)
+      |> Enum.map_reduce(named, fn
+        {%{"name" => ""} = album, n}, named ->
+          name = album_name(n, named)
+          {%{album | "name" => name}, MapSet.put(named, name)}
+
+        {album, _n}, named ->
+          {album, named}
+      end)
+
+    albums
+  end
+
+  def albums(_value), do: []
+
+  defp album_name(n, named) do
+    name = "Album #{n}"
+    if MapSet.member?(named, name), do: album_name(n + 1, named), else: name
+  end
+
+  defp text(value) when is_binary(value), do: String.trim(value)
+  defp text(_value), do: ""
 
   @doc "The most characters a text field takes on the Setup page."
   @spec max_length(t()) :: pos_integer()

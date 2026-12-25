@@ -19,9 +19,11 @@ defmodule PictureRail.Setup do
       backlight (`PictureRail.Hardware.backlight/0`; "Dim with the room"
       only with a light sensor too)
 
-  A field is addressed by its id, `{file_section, key}`, and one link of a
-  `:links` field by `{file_section, key, index}` (from 0). A draft maps
-  field ids to values (`get/2` and `put/3` take either id). Stored secrets are never in a draft: a secret the user types is
+  A field is addressed by its id, `{file_section, key}`. One album of an
+  `:albums` field is `{file_section, key, index}` (from 0), and a part of
+  it (`"name"`, `"link"` or `"enabled"`) `{file_section, key, index,
+  part}`, which is a field of its own (`field/3`). A draft maps field ids
+  to values (`get/2` and `put/3` take any of these ids). Stored secrets are never in a draft: a secret the user types is
   held as a `PictureRail.Setup.Secret`, and one left alone is left out of
   the saved values, so the stored one is kept.
   """
@@ -34,7 +36,9 @@ defmodule PictureRail.Setup do
 
   @type section :: :wifi | :photo_source | :home_assistant | :display
   @type id :: {String.t(), String.t()}
-  @type item_id :: {String.t(), String.t(), non_neg_integer()}
+  @type item_id ::
+          {String.t(), String.t(), non_neg_integer()}
+          | {String.t(), String.t(), non_neg_integer(), String.t()}
   @type draft :: %{id() => term()}
 
   @display ~w(slideshow cache panel live_photo)
@@ -242,17 +246,25 @@ defmodule PictureRail.Setup do
   defp values_of(fields, stored) do
     for {name, %Field{} = f} <- fields, f.type != :secret, into: %{} do
       value = Map.get(stored, f.key, f.default)
-      {{name, f.key}, if(f.type == :links, do: Field.links(value), else: value)}
+      {{name, f.key}, if(f.type == :albums, do: Field.albums(value), else: value)}
     end
   end
 
-  @doc "A field's value in a draft, or one link of a `:links` field."
+  @doc "A field's value in a draft, or one album of an `:albums` field, or a part of one."
   @spec get(draft(), id() | item_id()) :: term()
+  def get(draft, {name, key, index, part}), do: get(draft, {name, key, index})[part]
   def get(draft, {name, key, index}), do: Enum.at(draft[{name, key}] || [], index)
   def get(draft, id), do: draft[id]
 
-  @doc "Set a field's value in a draft, or one link of a `:links` field."
+  @doc "Set a field's value in a draft, or one album of an `:albums` field, or a part of one."
   @spec put(draft(), id() | item_id(), term()) :: draft()
+  def put(draft, {name, key, index, part}, value) do
+    case get(draft, {name, key, index}) do
+      %{} = album -> put(draft, {name, key, index}, Map.put(album, part, value))
+      nil -> draft
+    end
+  end
+
   def put(draft, {name, key, index}, value),
     do: Map.update(draft, {name, key}, [], &List.replace_at(&1, index, value))
 
@@ -260,8 +272,19 @@ defmodule PictureRail.Setup do
 
   @doc "The id of the field an id belongs to."
   @spec field_id(id() | item_id()) :: id()
+  def field_id({name, key, _index, _part}), do: {name, key}
   def field_id({name, key, _index}), do: {name, key}
   def field_id(id), do: id
+
+  @doc "The id of the album an id belongs to, if it's one's or a part of one's."
+  @spec album_id(id() | item_id()) :: item_id() | nil
+  def album_id({name, key, index, _part}), do: {name, key, index}
+  def album_id({_name, _key, _index} = id), do: id
+  def album_id(_id), do: nil
+
+  @doc "An album as an `:albums` field takes a new one: no name or link yet, turned on."
+  @spec new_album() :: map()
+  def new_album, do: %{"name" => "", "link" => "", "enabled" => true}
 
   @doc """
   Whether a secret field has a stored value, from the public settings
@@ -399,8 +422,8 @@ defmodule PictureRail.Setup do
   @doc """
   Validation messages (`"slideshow.fade_ms must be ..."`) sorted onto the
   fields of a section by their `file_section.key` prefix; the rest are
-  returned for the section as a whole. One about a single link has its
-  number in the prefix, from 1 (`"photo_sources.icloud.links.2 is not
+  returned for the section as a whole. One about a single album has its
+  number in the prefix, from 1 (`"photo_sources.icloud.albums.2 is not
   ..."`: a photo source's are under its type).
   """
   @spec field_errors(section(), draft(), [String.t()]) ::
@@ -417,9 +440,9 @@ defmodule PictureRail.Setup do
     end)
   end
 
-  defp ids({name, %Field{type: :links, key: key}}, draft) do
+  defp ids({name, %Field{type: :albums, key: key}}, draft) do
     items =
-      for {_link, index} <- Enum.with_index(draft[{name, key}] || []), do: {name, key, index}
+      for {_album, index} <- Enum.with_index(draft[{name, key}] || []), do: {name, key, index}
 
     [{name, key} | items]
   end
@@ -442,14 +465,23 @@ defmodule PictureRail.Setup do
   end
 
   @doc """
-  The field a section shows under an id. One link of a `:links` field is a
-  `:url` field of its own.
+  The field a section shows under an id. For an album of an `:albums`
+  field that's the field itself, and each part of it is a field of its
+  own: its name a `:text`, its link a `:url`, and whether it's on a
+  `:toggle`.
   """
   @spec field(section(), draft(), id() | item_id()) :: Field.t() | nil
+  def field(section, draft, {name, key, index, part}) do
+    case field(section, draft, {name, key, index}) do
+      %Field{} = f -> part_field(f, part)
+      nil -> nil
+    end
+  end
+
   def field(section, draft, {name, key, index}) do
-    with %Field{type: :links} = f <- field(section, draft, {name, key}),
-         true <- index < length(draft[{name, key}] || []) do
-      %{f | type: :url, label: f.item || f.label}
+    with %Field{type: :albums} = f <- field(section, draft, {name, key}),
+         true <- index in 0..(length(draft[{name, key}] || []) - 1)//1 do
+      f
     else
       _ -> nil
     end
@@ -461,4 +493,19 @@ defmodule PictureRail.Setup do
       _ -> nil
     end)
   end
+
+  defp part_field(_f, "name"),
+    do: %Field{
+      key: "name",
+      label: "Name",
+      type: :text,
+      max: 40,
+      help: "What to call this album"
+    }
+
+  defp part_field(f, "link"),
+    do: %Field{key: "link", label: f.item || f.label, type: :url, help: f.help}
+
+  defp part_field(_f, "enabled"), do: %Field{key: "enabled", label: "Show", type: :toggle}
+  defp part_field(_f, _part), do: nil
 end

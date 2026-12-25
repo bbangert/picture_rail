@@ -47,7 +47,7 @@ defmodule PictureRail.View.SetupPageTest do
 
     all =
       put_in(both, ["photo_sources", "icloud"], %{
-        "links" => ["https://photos.icloud.com/shared/album/one"]
+        "albums" => [%{"link" => "https://photos.icloud.com/shared/album/one"}]
       })
 
     assert SetupPage.section_summary(:photo_source, exposed(all), %{status: :online, photos: 52}) ==
@@ -197,11 +197,18 @@ defmodule PictureRail.View.SetupPageTest do
     end
   end
 
-  test "a list of links: a row each, with its own error" do
+  test "a list of albums: a row each, with its switch and its own error" do
     album = "https://photos.icloud.com/shared/album/"
-    source = %{"links" => [album <> "one", album <> "two"]}
+
+    source = %{
+      "albums" => [
+        %{"name" => "Trip", "link" => album <> "one"},
+        %{"link" => album <> "two", "enabled" => false}
+      ]
+    }
+
     public = exposed(%{"photo_sources" => %{"icloud" => source}}).settings
-    {one, two} = {{"photo_source", "links", 0}, {"photo_source", "links", 1}}
+    {one, two} = {{"photo_source", "albums", 0}, {"photo_source", "albums", 1}}
 
     setup = %{
       section: :photo_source,
@@ -215,8 +222,11 @@ defmodule PictureRail.View.SetupPageTest do
 
     assert SetupPage.field_rows(setup, public, nil) == [
              {:toggle, {"photo_source", "enabled"}, "Show iCloud photos", true, nil},
-             {:links, {"photo_source", "links"}, "Album links", "Album link",
-              [{one, album <> "one", nil}, {two, album <> "two", "is wrong"}], nil}
+             {:albums, {"photo_source", "albums"}, "Albums",
+              [
+                {one, "Trip", album <> "one", true, nil},
+                {two, "Album 2", album <> "two", false, "is wrong"}
+              ], nil}
            ]
 
     ctx = %{
@@ -234,14 +244,44 @@ defmodule PictureRail.View.SetupPageTest do
     for ctx <- [ctx, %{ctx | portrait?: false, cols: 4, content_w: 1574}] do
       blocks = SetupPage.blocks(ctx, {:setup, :photo_source})
 
-      [_heading, {:block, h1, _}, {:block, h2, _}, {:block, h1, _} | _] =
-        Enum.drop_while(blocks, &(not match?({:heading, _, "Album links"}, &1)))
+      [_heading, {:block, h1, _}, {:block, h2, _}, {:block, h1, add} | _] =
+        Enum.drop_while(blocks, &(not match?({:heading, _, "Albums"}, &1)))
 
       assert h2 > h1
+      assert inspect(add, limit: :infinity, printable_limit: :infinity) =~ "ADD ALBUM LINK"
     end
 
-    # the keyboard, on one of them
-    editing = %{editing: two, edits: 1, reveal?: false, keyboard: Setup.Keyboard.new()}
+    # an album's own screen: its name and link, in place of the fields
+    link = {"photo_source", "albums", 1, "link"}
+
+    assert SetupPage.album_rows(setup, two) == [
+             {:text, {"photo_source", "albums", 1, "name"}, "Name", "Album 2", true, nil},
+             {:text, link, "Album link", "photos.icloud.com/shared/album/two", true, "is wrong"}
+           ]
+
+    screen = fn setup ->
+      blocks = SetupPage.blocks(%{ctx | setup: setup}, {:setup, :photo_source})
+      {blocks, inspect(blocks, limit: :infinity, printable_limit: :infinity)}
+    end
+
+    {[{:heading, _, "Album 2"} | _], shown} = screen.(Map.put(setup, :album, two))
+    assert shown =~ "DONE" and shown =~ "CANCEL" and shown =~ "REMOVE"
+    refute shown =~ "SAVE\""
+
+    adding =
+      setup
+      |> put_in(
+        [:draft, {"photo_source", "albums"}],
+        setup.draft[{"photo_source", "albums"}] ++ [Setup.new_album()]
+      )
+      |> Map.merge(%{album: {"photo_source", "albums", 2}, album_new?: true})
+
+    {[{:heading, _, "Add album link"} | _], shown} = screen.(adding)
+    assert shown =~ "not set"
+    refute shown =~ "REMOVE"
+
+    # the keyboard, on its link
+    editing = %{editing: link, edits: 1, reveal?: false, keyboard: Setup.Keyboard.new()}
 
     editor =
       SetupPage.editor(%{ctx | setup: Map.merge(setup, editing)} |> Map.put(:size, {800, 1280}))
