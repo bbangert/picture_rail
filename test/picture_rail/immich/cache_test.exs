@@ -480,6 +480,29 @@ defmodule PictureRail.Immich.CacheTest do
     refute Path.basename(shown, ".jpg") in ids
   end
 
+  test "given less room when a new pass has begun, no photo is in the pass twice",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..6, &asset/1))
+    {pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+
+    # a pass that has just begun lists every photo, those waiting too
+    :sys.replace_state(pid, fn state ->
+      waiting = state.ready |> :queue.to_list() |> Enum.map(& &1.asset)
+      %{state | pass: Enum.shuffle(waiting ++ state.pass)}
+    end)
+
+    Cache.set_max_bytes(cache, 1)
+    assert Cache.stats(cache).ready == 1
+    state = :sys.get_state(pid)
+    [%{asset: %{id: waiting}}] = :queue.to_list(state.ready)
+    ids = Enum.map(state.pass, & &1.id)
+    assert ids == Enum.uniq(ids)
+    # every photo is still to come, the one waiting listed as it was
+    assert Enum.sort(ids) == ~w(p1 p2 p3 p4 p5 p6)
+    assert waiting in ids
+  end
+
   test "started again with less room, the photo on screen counts though it waits too",
        %{tmp_dir: dir} do
     agent = Fake.start(Enum.map(1..8, &asset/1))

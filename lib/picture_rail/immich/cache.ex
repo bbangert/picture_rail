@@ -691,7 +691,9 @@ defmodule PictureRail.Immich.Cache do
     assets = for %{asset: asset} <- entries, MapSet.member?(known, key(asset)), do: asset
     gone = MapSet.new(entries, &key(&1.asset))
 
-    write_seen(%{state | pass: assets ++ state.pass}, MapSet.difference(state.seen, gone))
+    # a pass just begun still lists those waiting: each has one place in it
+    pass = assets ++ Enum.reject(state.pass, &MapSet.member?(gone, key(&1)))
+    write_seen(%{state | pass: pass}, MapSet.difference(state.seen, gone))
   end
 
   # The frame was turned, or the setting changed: what's left of the pass
