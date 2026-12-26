@@ -467,6 +467,8 @@ defmodule PictureRail.Immich.CacheTest do
       start_cache(agent, dir, window: 3, settings: current, unset_status: :albums_off)
 
     assert %{status: :albums_off, ready: 0} = Cache.stats(cache)
+    # said at the start, where nothing changed to say it
+    assert_receive {:stats, %{status: :albums_off}}
   end
 
   test "photos larger than max_bytes are still shown", %{tmp_dir: dir} do
@@ -769,6 +771,7 @@ defmodule PictureRail.Immich.CacheTest do
     end)
 
     assert Cache.stats(cache).status == :online
+    refute_receive {:stats, %{status: :offline}}, 100
   end
 
   test "a photo that keeps timing out doesn't stop the next passes", %{tmp_dir: dir} do

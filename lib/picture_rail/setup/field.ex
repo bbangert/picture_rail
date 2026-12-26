@@ -226,12 +226,16 @@ defmodule PictureRail.Setup.Field do
   number, when another album has that name).
   """
   @spec albums(term()) :: [%{String.t() => String.t() | boolean()}]
-
   def albums(value) when is_list(value) do
     albums =
       for %{} = album <- value do
         %{
-          "name" => album |> Map.get("name") |> text() |> String.slice(0, @album_name_max),
+          "name" =>
+            album
+            |> Map.get("name")
+            |> text()
+            |> String.slice(0, @album_name_max)
+            |> String.trim(),
           "link" => album |> Map.get("link") |> text(),
           "enabled" => Map.get(album, "enabled") != false
         }

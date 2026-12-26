@@ -344,6 +344,29 @@ defmodule PictureRail.PhotoSourceTest do
     assert List.last(PhotoSource.by_weight([{:c, 0}, {:a, 1}, {:b, 9}])) == :c
   end
 
+  test "a source left running without the manager knowing of it is replaced", ctx do
+    %{set: set, registry: registry, manager: manager} = ctx
+    sources = :sys.get_state(manager).sources
+
+    # as its supervisor has it, started by an earlier manager
+    spec = %{id: FakeSource, start: {Agent, :start_link, [fn -> %{"photo" => "old"} end]}}
+    {:ok, left} = Supervisor.start_child(sources, spec)
+
+    set.(sources([{FakeSource, "new"}]))
+    refute Process.alive?(left)
+    assert {:ok, %{id: "new"}} = PhotoSource.next(nil, [], registry)
+    assert :sys.get_state(manager).running == %{FakeSource => 1.0}
+
+    # one that stopped and wasn't taken away: the same
+    :ok = Supervisor.terminate_child(sources, FakeSource)
+    :sys.replace_state(manager, &%{&1 | running: %{}})
+    set.(sources([{FakeSource, "newer"}]))
+    assert {:ok, %{id: "newer"}} = PhotoSource.next(nil, [], registry)
+
+    set.(sources([{FakeSource, "newer", false}]))
+    assert PhotoSource.running(registry) == []
+  end
+
   test "a source that stopped by itself is started again, and can still be turned off", ctx do
     %{set: set, registry: registry, manager: manager} = ctx
     set.(sources([{FakeSource, "p1"}]))

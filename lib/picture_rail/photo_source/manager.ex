@@ -129,15 +129,16 @@ defmodule PictureRail.PhotoSource.Manager do
   # goes first: it starts with what's set now, and can be stopped again.
   defp start_child(sources, spec, module) do
     case Supervisor.start_child(sources, spec) do
-      {:error, already}
-      when already == :already_present or elem(already, 0) == :already_started ->
-        Supervisor.terminate_child(sources, module)
-        Supervisor.delete_child(sources, module)
-        Supervisor.start_child(sources, spec)
-
-      result ->
-        result
+      {:error, :already_present} -> replace_child(sources, spec, module)
+      {:error, {:already_started, _pid}} -> replace_child(sources, spec, module)
+      result -> result
     end
+  end
+
+  defp replace_child(sources, spec, module) do
+    Supervisor.terminate_child(sources, module)
+    Supervisor.delete_child(sources, module)
+    Supervisor.start_child(sources, spec)
   end
 
   # `:off` for good, or to `:restart` it with another share. One that is

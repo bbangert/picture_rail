@@ -267,16 +267,24 @@ defmodule PictureRail.Settings.WatcherTest do
 
       {result, log} =
         ExUnit.CaptureLog.with_log(fn ->
-          Watcher.update(fn _settings -> round(1.0e308 * 1000) end, watcher)
+          Watcher.update(fn _settings -> raise "typed: secret-key" end, watcher)
         end)
 
       assert {:error, [_]} = result
-      assert log =~ "a change failed"
+      assert log =~ "a change failed (RuntimeError)"
+      refute log =~ "secret-key"
       assert {:error, [_]} = Watcher.update(fn _settings -> :nonsense end, watcher)
 
       {result, _log} =
         ExUnit.CaptureLog.with_log(fn ->
           Watcher.update(fn _settings -> throw(:away) end, watcher)
+        end)
+
+      assert {:error, [_]} = result
+
+      {result, _log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          Watcher.update(fn _settings -> exit(:gone) end, watcher)
         end)
 
       assert {:error, [_]} = result

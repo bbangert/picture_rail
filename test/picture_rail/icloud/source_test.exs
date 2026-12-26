@@ -300,7 +300,7 @@ defmodule PictureRail.ICloud.SourceTest do
 
   test "its own statuses in words" do
     assert Source.status_message(:no_albums) =~ "link"
-    assert Source.status_message(:albums_off) =~ "off"
+    assert Source.status_message(:albums_off) == "Every iCloud album is off"
     assert Source.status_message(:online) == nil
   end
 

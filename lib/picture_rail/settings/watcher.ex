@@ -179,7 +179,8 @@ defmodule PictureRail.Settings.Watcher do
     fun.(settings)
   rescue
     error ->
-      Logger.error("Settings: a change failed: " <> Exception.message(error))
+      # not its message: that can hold what was typed, a key too
+      Logger.error("Settings: a change failed (#{inspect(error.__struct__)})")
       :failed
   catch
     kind, _reason ->
