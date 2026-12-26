@@ -90,6 +90,30 @@ The two RK805 frames were off the network and were not checked.
 Not tried on PF1007L: power loss during an update, a boot with no network,
 a skipped release, the 13×10 panel, and a radio other than the one above.
 
+## 0.1.3, 2026-12-26
+
+0.1.3 changes the settings file: `photo_source` became `photo_sources`, one
+entry for each source with its own switch, and the iCloud `links` became
+named `albums`. An older file is read as it is. The first save of any
+setting moves the photo source into `photo_sources`; the iCloud `links` are
+written as `albums` only when the albums themselves are changed, and until
+then stay in the file as they were. Before the release the owner tried the
+new Setup screens by touch on the FRAME156 RK809 frame, with a build made
+before the last review fixes went in.
+
+After 0.1.3 was published, each frame that was on the network was told to
+check at once:
+
+| Trial | Result |
+| --- | --- |
+| Update from the GitHub release, FRAME156 RK809 | It took 0.1.3, restarted into the other slot, validated it and recorded the trial as accepted. Its settings file was already in the new form, saved by the owner earlier that day. Immich was back online, and iCloud, turned on with its one album off, said so. |
+| Update from the GitHub release, PF1007L | The same, from 0.1.2. Its settings file was still in the older form and was left as it was. Immich was back online. |
+
+The two RK805 frames were off the network again and were not checked. Not
+tried: an older file with iCloud `links` on a frame (tests cover reading
+one), and a frame put back on 0.1.2 after saving in the new form, which
+would not find its photo source.
+
 ## Closed
 
 | # | What | How it closed |
