@@ -687,6 +687,9 @@ defmodule PictureRail.Immich.Cache do
   end
 
   defp unsee(state, entries) do
+    # one still on screen was shown: it waited only to be shown again
+    on_screen = MapSet.new(state.kept, & &1.path)
+    entries = Enum.reject(entries, &MapSet.member?(on_screen, &1.path))
     known = MapSet.new(state.index, &key/1)
     assets = for %{asset: asset} <- entries, MapSet.member?(known, key(asset)), do: asset
     gone = MapSet.new(entries, &key(&1.asset))

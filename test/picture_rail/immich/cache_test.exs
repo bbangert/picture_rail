@@ -448,7 +448,7 @@ defmodule PictureRail.Immich.CacheTest do
 
     gate = Fake.gate()
     Fake.set(agent, &Map.put(&1, :download_gate, gate))
-    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    {:ok, %{asset: %{id: first}, path: shown}} = Cache.next(cache, nil, [])
     assert_receive :gate_waiting, 1_000
 
     # the one on screen and the two waiting are 33 bytes: all there's room for
@@ -477,7 +477,7 @@ defmodule PictureRail.Immich.CacheTest do
       end)
 
     assert length(Enum.uniq(ids)) == 7
-    refute Path.basename(shown, ".jpg") in ids
+    refute first in ids
   end
 
   test "given less room when a new pass has begun, no photo is in the pass twice",
@@ -517,6 +517,28 @@ defmodule PictureRail.Immich.CacheTest do
     assert Cache.stats(cache).ready == 2
     assert File.exists?(shown)
     assert jpgs(dir) == 3
+  end
+
+  test "given less room after a restart, the photo on screen isn't put back in the pass",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+    {:ok, %{asset: %{id: first}, path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(3)
+    stop_supervised!(cache)
+
+    # it is kept, and waits last to be shown again
+    {pid, cache} = start_cache(agent, dir, window: 4)
+    assert Cache.stats(cache).ready == 4
+
+    Cache.set_max_bytes(cache, 30)
+    assert Cache.stats(cache).ready == 2
+    assert File.exists?(shown)
+    state = :sys.get_state(pid)
+    # the other one that made way comes next; the one shown stays seen
+    refute first in Enum.map(state.pass, & &1.id)
+    assert Enum.any?(state.seen, &match?({^first, _checksum}, &1))
   end
 
   test "started again, it has the limit it was last told, not the one it started with",
