@@ -257,11 +257,12 @@ def deliver(work, output):
 
     A private build's firmware holds what only the owner may read.
     """
-    found = [*work.glob("_build/*/nerves/images/picture_rail.fw"),
-             *(work / name for name in ("provenance.json", "baseline.json"))]
-    found = [path for path in found if path.is_file()]
-    parts = []
+    found, parts = [], []
     try:
+        # from the first look for its files on, a stop keeps the build
+        found = [*work.glob("_build/*/nerves/images/picture_rail.fw"),
+                 *(work / name for name in ("provenance.json", "baseline.json"))]
+        found = [path for path in found if path.is_file()]
         output.mkdir(mode=0o700, parents=True, exist_ok=True)
         for path in found:
             # an earlier copy stays until the new ones are whole, each in a file of

@@ -171,6 +171,17 @@ class Fixtures(unittest.TestCase):
             self.assertEqual((out / "provenance.json").read_text(), "the last build's")
             self.assertEqual([path.name for path in out.iterdir()], ["provenance.json"])
 
+    def test_a_stop_while_looking_for_the_files_keeps_the_build(self):
+        build = self.ota_build()
+        work = self.root / "work"
+        work.mkdir()
+        with patch.object(Path, "glob", side_effect=SystemExit(143)):
+            with self.assertRaises(build.Undelivered):
+                with build.work_folder(False) as made:
+                    build.deliver(work, self.root / "out")
+        self.assertTrue(made.is_dir())
+        made.rmdir()
+
     def test_a_failed_step_leaves_nothing_running(self):
         build = self.ota_build()
         mark = self.root / "pid"
