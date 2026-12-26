@@ -242,6 +242,29 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in shared.iterdir()),
                          ["picture_rail.fw", "picture_rail.fw.other.part", "provenance.json"])
 
+    def test_two_builds_copy_out_one_after_the_other(self):
+        import fcntl
+        import threading
+        build = self.ota_build()
+        work = self.root / "work"
+        work.mkdir()
+        (work / "provenance.json").write_text("{}")
+        out = self.root / "out"
+        out.mkdir()
+        (out / "provenance.json").write_text("the other build's")
+        # another build holds the folder while it puts its files in place
+        held = os.open(out, os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        copying = threading.Thread(target=build.deliver, args=(work, out))
+        copying.start()
+        copying.join(0.5)
+        self.assertTrue(copying.is_alive())
+        self.assertEqual((out / "provenance.json").read_text(), "the other build's")
+        os.close(held)
+        copying.join(10)
+        self.assertFalse(copying.is_alive())
+        self.assertEqual((out / "provenance.json").read_text(), "{}")
+
     def test_a_full_build_says_where_its_firmware_goes(self):
         script = Path(__file__).with_name("ota-build")
         env = {key: value for key, value in os.environ.items() if key != "GITHUB_ACTIONS"}
