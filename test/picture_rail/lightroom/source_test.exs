@@ -10,8 +10,8 @@ defmodule PictureRail.Lightroom.SourceTest do
 
   @moduletag :tmp_dir
 
-  @space id(0x5B0001)
-  @other id(0x5B0002)
+  @space "5b01c3e97f204b6d8a15e0b2749fd6c1"
+  @other "5b02d4fa80315c7e9b26f1c3850ae7d2"
   @link link(@space)
 
   # A short link's answer is remembered for as long as the tests run: each
@@ -127,8 +127,9 @@ defmodule PictureRail.Lightroom.SourceTest do
     assert %{links: [@link, ^short]} = albums
 
     for text <- [inspect(albums), inspect(source), inspect(Client.connect(albums))],
-        secret <- [@space, code(short)] do
-      refute text =~ secret
+        secret <- [@space, code(short)],
+        part <- [secret, String.slice(secret, 0, 8), String.slice(secret, -8, 8)] do
+      refute text =~ part
     end
   end
 

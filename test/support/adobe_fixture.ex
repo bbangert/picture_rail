@@ -85,6 +85,7 @@ defmodule PictureRail.AdobeFixture do
 
     * `short` - `%{code => where the short link points}`; an unknown code
       points to Adobe's front page, as theirs do
+    * `short_answer` - `{status, headers}` every short link answers with
     * `page` - photos per page
     * `next` - what the first page gives as the next one's address
     * `down` - `:transport` or a status, for every request
@@ -112,9 +113,17 @@ defmodule PictureRail.AdobeFixture do
   defp short(conn, opts) do
     "/" <> code = conn.request_path
 
-    case opts[:short] do
-      %{^code => location} -> conn |> put_resp_header("location", location) |> send_resp(301, "")
-      _ -> conn |> put_resp_header("location", "http://www.adobe.com/") |> send_resp(302, "")
+    case opts[:short_answer] || opts[:short] do
+      {status, headers} ->
+        headers
+        |> Enum.reduce(conn, fn {k, v}, conn -> put_resp_header(conn, k, v) end)
+        |> send_resp(status, "")
+
+      %{^code => location} ->
+        conn |> put_resp_header("location", location) |> send_resp(301, "")
+
+      _ ->
+        conn |> put_resp_header("location", "http://www.adobe.com/") |> send_resp(302, "")
     end
   end
 
@@ -155,7 +164,14 @@ defmodule PictureRail.AdobeFixture do
 
   defp answer(conn, ["albums", id, "assets"], albums, opts) do
     query = fetch_query_params(conn).query_params
-    assert %{"embed" => "asset", "limit" => "500", "subtype" => "image"} = query
+
+    assert %{
+             "embed" => "asset",
+             "limit" => "500",
+             "subtype" => "image",
+             "exclude" => "incomplete",
+             "order_after" => _
+           } = query
 
     case Enum.find(albums, &(&1.id == id)) do
       nil -> not_found(conn)

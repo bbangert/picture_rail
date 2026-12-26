@@ -9,8 +9,8 @@ defmodule PictureRail.Lightroom.ClientTest do
 
   @moduletag :tmp_dir
 
-  @space id(0x5A0001)
-  @other id(0x5A0002)
+  @space "5a01c3e97f204b6d8a15e0b2749fd6c1"
+  @other "5a02d4fa80315c7e9b26f1c3850ae7d2"
   @day ~D[2026-03-09]
 
   setup do
@@ -74,6 +74,7 @@ defmodule PictureRail.Lightroom.ClientTest do
     assert Client.rendition({1366, 768}) == "2048"
     assert Client.rendition({800, 1280}) == "1280"
     assert Client.rendition({1280, 800}) == "1280"
+    assert Client.rendition({1281, 1}) == "2048"
     assert Client.rendition(nil) == "2048"
   end
 
@@ -117,6 +118,28 @@ defmodule PictureRail.Lightroom.ClientTest do
     client = client(stub, [short(unknown)])
     assert capture_log(fn -> assert Client.list_albums(client) == {:ok, []} end) =~ "can't be"
     assert requests("adobe.ly") == ["/" <> unknown]
+  end
+
+  test "any redirect to a share will do; an answer that isn't one is no album", %{stub: stub} do
+    for status <- [301, 302, 303, 307, 308] do
+      code = code()
+
+      serve(stub, %{@space => [album(1, [])]},
+        short_answer: {status, [{"location", link(@space)}]}
+      )
+
+      assert {:ok, _album} = Client.album(client(stub, [short(code)]), short(code))
+    end
+
+    for answer <- [{301, []}, {200, []}, {404, []}, {410, []}] do
+      code = code()
+      serve(stub, %{@space => [album(1, [])]}, short_answer: answer)
+      assert Client.album(client(stub, [short(code)]), short(code)) == {:error, :not_found}
+    end
+
+    code = code()
+    serve(stub, %{}, short_answer: {403, []})
+    assert Client.album(client(stub, [short(code)]), short(code)) == {:error, {:http_error, 403}}
   end
 
   test "a short link that doesn't answer is tried again later", %{stub: stub} do
@@ -168,8 +191,11 @@ defmodule PictureRail.Lightroom.ClientTest do
     assert {:ok, [%Asset{id: id}]} = list(client)
     assert id == "#{one.id}.#{id(1)}"
 
-    for text <- [one.id, two.id, id, inspect(client)], secret <- [@space, @other, code] do
-      refute text =~ secret
+    # nor a part of them
+    for text <- [one.id, two.id, id, inspect(client)],
+        secret <- [@space, @other, code],
+        part <- [secret, String.slice(secret, 0, 8), String.slice(secret, -8, 8)] do
+      refute text =~ part
     end
 
     # however the link is written, it is the same album
@@ -177,7 +203,7 @@ defmodule PictureRail.Lightroom.ClientTest do
     assert id == one.id
   end
 
-  test "a share's albums are one album, named after the first", %{stub: stub} do
+  test "a share's albums are one album, named after the first with a name", %{stub: stub} do
     first = album(1, [photo(1), photo(2)], name: "")
     second = album(2, [photo(2), photo(3)], name: "Second")
     serve(stub, %{@space => [first, second]})
@@ -271,7 +297,9 @@ defmodule PictureRail.Lightroom.ClientTest do
   end
 
   test "a listing that never ends is cut off", %{stub: stub} do
-    again = "albums/#{id(500_001)}/assets?embed=asset&limit=500&subtype=image&order_after=-"
+    again =
+      "albums/#{id(500_001)}/assets?embed=asset&limit=500&exclude=incomplete&subtype=image&order_after=-"
+
     serve(stub, %{@space => [album(1, [photo(1)])]}, next: again, notify: self())
     client = client(stub, [link(@space)])
     {:ok, albums} = Client.list_albums(client)
@@ -283,6 +311,32 @@ defmodule PictureRail.Lightroom.ClientTest do
 
     pages = for path <- requests("lightroom.adobe.com"), path =~ "/assets", do: path
     assert length(pages) == 40
+  end
+
+  test "what a share lists that isn't an album is passed over", %{stub: stub} do
+    answer = fn path ->
+      if path =~ "/resources" do
+        %{
+          "resources" => [
+            %{"type" => "album", "id" => "../" <> id(500_001), "payload" => %{"name" => "Odd"}},
+            %{"type" => "asset", "id" => id(500_002), "payload" => %{"name" => "Photo"}},
+            %{"type" => "album", "id" => 7},
+            "text",
+            %{"type" => "album", "id" => id(500_001), "payload" => "none", "updated" => %{}}
+          ]
+        }
+      end
+    end
+
+    serve(stub, %{@space => [album(1, [photo(1)])]}, answer: answer, notify: self())
+    client = client(stub, [link(@space)])
+
+    assert {:ok, [%Album{name: "Shared album", updated_at: "2026-03-09"}]} =
+             Client.list_albums(client)
+
+    assert {:ok, [_photo]} = list(client)
+    pages = for path <- requests("lightroom.adobe.com"), path =~ "/assets", do: path
+    assert pages == ["/v2/spaces/#{@space}/albums/#{id(500_001)}/assets"]
   end
 
   test "videos, and photos with an id that isn't one, are left out", %{stub: stub} do
@@ -398,6 +452,12 @@ defmodule PictureRail.Lightroom.ClientTest do
       assert Client.download_preview(client, id, path) == :ok
       assert File.read!(path) == jpeg(size)
     end
+
+    # a PNG, however its type is written
+    serve(stub, %{@space => [album(1, [photo(1)])]}, type: "Image/PNG; q=1")
+    client = client(stub, [link(@space)])
+    {:ok, [%{id: id}]} = list(client)
+    assert Client.download_preview(client, id, path) == :ok
 
     assert Client.download_clip(client(stub, [link(@space)]), "x", path) ==
              {:error, {:http_error, 404}}

@@ -36,7 +36,8 @@ defmodule PictureRail.Lightroom.Client do
 
   Whoever has a link can open its album, so the links and the ids behind
   them stay out of `inspect/1`, the log, and the photos' ids (which name
-  files).
+  files). In those ids a link is a keyed hash of itself, with a key made
+  anew each time the frame starts.
   """
 
   @behaviour PictureRail.Immich.Api
@@ -232,7 +233,9 @@ defmodule PictureRail.Lightroom.Client do
 
   # -- Links --
 
-  # Stands for a link wherever it, or the share's id, shouldn't appear.
+  # Stands for a link wherever it, or the share's id, shouldn't appear. A
+  # short link's code is short enough to be found by trying them all against
+  # a plain hash, so the hash is keyed.
   defp key(link) do
     name =
       case identify(link) do
@@ -241,7 +244,26 @@ defmodule PictureRail.Lightroom.Client do
         nil -> link
       end
 
-    :sha256 |> :crypto.hash(name) |> binary_part(0, 6) |> Base.encode16(case: :lower)
+    :hmac
+    |> :crypto.mac(:sha256, salt(), name)
+    |> binary_part(0, 6)
+    |> Base.encode16(case: :lower)
+  end
+
+  # Random, and made once for as long as the frame runs: the photos are in
+  # memory, so nothing that outlives it is named with a key.
+  defp salt do
+    with nil <- :persistent_term.get({__MODULE__, :salt}, nil),
+         do: :global.trans({{__MODULE__, :salt}, self()}, &make_salt/0)
+  end
+
+  # One at a time, so two that start together agree.
+  defp make_salt do
+    with nil <- :persistent_term.get({__MODULE__, :salt}, nil) do
+      salt = :crypto.strong_rand_bytes(32)
+      :persistent_term.put({__MODULE__, :salt}, salt)
+      salt
+    end
   end
 
   defp split_photo_id(client, photo_id) do
@@ -410,8 +432,7 @@ defmodule PictureRail.Lightroom.Client do
 
   defp get_json(%__MODULE__{req: req}, url) do
     case Req.get(req, url: url) do
-      {:ok, %Req.Response{status: 200, body: body}} when is_binary(body) -> decode(body)
-      {:ok, %Req.Response{status: 200}} -> {:error, :unexpected_answer}
+      {:ok, %Req.Response{status: 200, body: body}} -> decode(body)
       {:ok, %Req.Response{status: 404}} -> {:error, :not_found}
       other -> error(other)
     end
@@ -419,12 +440,14 @@ defmodule PictureRail.Lightroom.Client do
 
   # Copies, as the cache keeps ids and checksums: by default each would hold
   # on to the whole answer it's a part of.
-  defp decode(body) do
+  defp decode(body) when is_binary(body) do
     case body |> String.replace_prefix("while (1) {}", "") |> Jason.decode(strings: :copy) do
       {:ok, %{} = answer} -> {:ok, answer}
       _ -> {:error, :unexpected_answer}
     end
   end
+
+  defp decode(_body), do: {:error, :unexpected_answer}
 
   defp fetch(%__MODULE__{req: req}, url, path) do
     File.rm(path)
