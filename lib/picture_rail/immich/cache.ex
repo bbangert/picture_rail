@@ -47,8 +47,9 @@ defmodule PictureRail.Immich.Cache do
   PNG header); anything else in the directory is removed. Each source has
   a directory of its own (`PictureRail.Paths.photo_cache_dir/1`) and its
   share of the memory (`max_bytes/1` when it starts, `set_max_bytes/2`
-  as the sources' photo counts become known), so several can run side by
-  side. The
+  as the sources' photo counts become known, and `:limit`, a function
+  giving the latest of those, when it is started again), so several can
+  run side by side. The
   manifest says whose photos they are (`:label`): another's are removed,
   but for those on screen.
 
@@ -187,7 +188,7 @@ defmodule PictureRail.Immich.Cache do
 
   @impl GenServer
   def init(opts) do
-    opts = Keyword.merge(@defaults, opts)
+    opts = @defaults |> Keyword.merge(opts) |> current_limit()
 
     state = %{
       api: opts[:api],
@@ -241,6 +242,16 @@ defmodule PictureRail.Immich.Cache do
     {:ok, state, {:continue, :start}}
   end
 
+  # Started again by its supervisor, a cache has the options it first
+  # started with: `:limit` gives what it was told since (`set_max_bytes/2`),
+  # before the photos from then are trimmed to less.
+  defp current_limit(opts) do
+    case opts[:limit] && opts[:limit].() do
+      bytes when is_integer(bytes) and bytes > 0 -> Keyword.put(opts, :max_bytes, bytes)
+      _ -> opts
+    end
+  end
+
   @doc """
   Delete the photos a cache that has stopped left in `dir`, but for those
   it had handed out last: they may still be on screen. Its list of them
@@ -289,8 +300,10 @@ defmodule PictureRail.Immich.Cache do
   end
 
   def handle_cast({:max_bytes, bytes}, state) do
-    state = put_in(state.opts.max_bytes, bytes)
-    {:noreply, state |> trim_window() |> maybe_download()}
+    ready = :queue.len(state.ready)
+    state = put_in(state.opts.max_bytes, bytes) |> trim_window(:unsee) |> maybe_download()
+    # fewer are ready, which nothing else may say for a while
+    {:noreply, if(:queue.len(state.ready) == ready, do: state, else: report(state))}
   end
 
   @impl GenServer
@@ -638,24 +651,48 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # No more photos than the window, nor (but for one) than fit the memory
-  # this cache has: it can be less than when they were downloaded.
-  defp trim_window(state) do
+  # this cache has, with those on screen: it can be less than when they
+  # were downloaded. One stays whatever those on screen take, or the
+  # slideshow would stop. With `:unsee`, for a limit that came down while
+  # running, those that go count as not shown: they are no longer seen, and
+  # come first in what's left of the pass. (At a start it can't be told
+  # which of them were shown, and they stay seen.)
+  defp trim_window(state, seen \\ :keep) do
     ready = :queue.to_list(state.ready)
+    waiting = MapSet.new(ready, & &1.path)
+
+    shown =
+      state.kept
+      |> Enum.uniq_by(& &1.path)
+      |> Enum.reject(&MapSet.member?(waiting, &1.path))
+      |> Enum.sum_by(& &1.bytes)
 
     {keep, _bytes} =
       ready
       |> Enum.take(state.window)
-      |> Enum.flat_map_reduce(0, fn entry, bytes ->
+      |> Enum.flat_map_reduce(shown, fn entry, bytes ->
         if bytes < state.opts.max_bytes,
           do: {[entry], bytes + entry.bytes},
           else: {[], bytes}
       end)
 
+    keep = if keep == [], do: Enum.take(ready, 1), else: keep
     extra = ready -- keep
 
-    if extra == [],
-      do: state,
-      else: %{state | ready: :queue.from_list(keep)} |> delete_unused(extra) |> write_manifest()
+    if extra == [] do
+      state
+    else
+      state = %{state | ready: :queue.from_list(keep)} |> delete_unused(extra) |> write_manifest()
+      if seen == :unsee, do: unsee(state, extra), else: state
+    end
+  end
+
+  defp unsee(state, entries) do
+    known = MapSet.new(state.index, &key/1)
+    assets = for %{asset: asset} <- entries, MapSet.member?(known, key(asset)), do: asset
+    gone = MapSet.new(entries, &key(&1.asset))
+
+    write_seen(%{state | pass: assets ++ state.pass}, MapSet.difference(state.seen, gone))
   end
 
   # The frame was turned, or the setting changed: what's left of the pass

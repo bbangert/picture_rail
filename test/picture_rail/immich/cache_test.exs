@@ -162,7 +162,7 @@ defmodule PictureRail.Immich.CacheTest do
         backoff_max_ms: 40,
         download_retry_ms: Keyword.get(opts, :download_retry_ms, 20),
         album_poll_ms: Keyword.get(opts, :album_poll_ms, 60_000)
-      ] ++ Keyword.take(opts, [:max_bytes, :label, :unset_status])
+      ] ++ Keyword.take(opts, [:max_bytes, :limit, :label, :unset_status])
 
     pid = start_supervised!({Cache, opts}, id: opts[:name])
     {pid, opts[:name]}
@@ -387,34 +387,77 @@ defmodule PictureRail.Immich.CacheTest do
     assert jpgs(dir) == 3
   end
 
-  test "given less room while running, it keeps what fits and the photo on screen",
+  test "given less room while running, it keeps what fits with the photo on screen",
        %{tmp_dir: dir} do
     agent = Fake.start(Enum.map(1..12, &asset/1))
     {_pid, cache} = start_cache(agent, dir, window: 6)
     wait_ready(6)
-    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    {:ok, %{asset: %{id: first}, path: shown}} = Cache.next(cache, nil, [])
     wait_ready(6)
     assert jpgs(dir) == 7
     downloads = Fake.calls(agent, :download)
 
-    # each is 11 bytes: the third fills it, and the one on screen stays
+    # each is 11 bytes: with the one on screen, the second waiting fills it
     assert Cache.set_max_bytes(cache, 30) == :ok
-    assert Cache.stats(cache).ready == 3
+    # and it says so, though nothing was downloaded for it
+    assert %{ready: 2} = await_stats(&(&1.ready < 6))
+    assert Cache.stats(cache).ready == 2
     assert File.exists?(shown)
-    assert jpgs(dir) == 4
-    # nothing was downloaded for it, and the list of them says the same
+    assert jpgs(dir) == 3
     assert Fake.calls(agent, :download) == downloads
     assert :sys.get_state(cache).opts.max_bytes == 30
 
     manifest = dir |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
-    # the three waiting, and the one on screen
-    assert length(manifest["entries"]) == 4
+    # the two waiting, and the one on screen
+    assert length(manifest["entries"]) == 3
 
-    # the slideshow goes on within it
-    {:ok, %{path: next}} = Cache.next(cache, nil, [shown])
+    # the photos that went weren't shown: the pass still has every one,
+    # once, within the room there is
+    {ids, _path} =
+      Enum.map_reduce(1..11, shown, fn _, showing ->
+        assert poll(fn ->
+                 stats = Cache.stats(cache)
+                 stats.ready > 0 and not stats.downloading?
+               end)
+
+        assert jpgs(dir) <= 3
+        {:ok, %{asset: %{id: id}, path: path}} = Cache.next(cache, nil, [showing])
+        {id, path}
+      end)
+
+    assert length(Enum.uniq([first | ids])) == 12
+  end
+
+  test "however little room, one photo waits beside those on screen", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..6, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(3)
+
+    Cache.set_max_bytes(cache, 1)
+    assert Cache.stats(cache).ready == 1
+    assert {:ok, %{path: next}} = Cache.next(cache, nil, [shown])
     assert next != shown
-    assert poll(fn -> not Cache.stats(cache).downloading? end)
-    assert jpgs(dir) <= 4
+  end
+
+  test "started again, it has the limit it was last told, not the one it started with",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 6)
+    wait_ready(6)
+    stop_supervised!(cache)
+
+    # its supervisor starts it with the options it first had (room for
+    # three), and it was told more since
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30, limit: fn -> 1_000 end)
+    assert Cache.stats(cache).ready == 6
+    assert :sys.get_state(cache).opts.max_bytes == 1_000
+    stop_supervised!(cache)
+
+    # told nothing yet: as it started
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30, limit: fn -> nil end)
+    assert Cache.stats(cache).ready == 3
   end
 
   test "given more room while running, the window fills further", %{tmp_dir: dir} do

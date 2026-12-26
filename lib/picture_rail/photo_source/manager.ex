@@ -209,9 +209,18 @@ defmodule PictureRail.PhotoSource.Manager do
   defp start(state, module, config, bytes) do
     name = PhotoSource.via(state.registry, module)
     share = if bytes, do: bytes / max(state.total_bytes, 1), else: 1.0
+    registry = state.registry
+    if bytes, do: keep_limit(state, module, bytes)
 
     spec =
-      Supervisor.child_spec(module.child_spec(name: name, config: config, share: share),
+      Supervisor.child_spec(
+        module.child_spec(
+          name: name,
+          config: config,
+          share: share,
+          # what it starts with when its supervisor starts it again
+          limit: fn -> PhotoSource.limit_of(registry, module) end
+        ),
         id: module
       )
 
@@ -234,8 +243,16 @@ defmodule PictureRail.PhotoSource.Manager do
   defp told(state, module),
     do: Map.put(state.told, module, PhotoSource.running(state.registry, module))
 
+  # In the registry, where a source's process finds its limit when it starts.
+  defp keep_limit(state, module, bytes) do
+    with {:error, {:already_registered, _pid}} <-
+           Registry.register(state.registry, {:limit, module}, bytes),
+         do: Registry.update_value(state.registry, {:limit, module}, fn _ -> bytes end)
+  end
+
   # Give a running source its limit.
   defp tell(state, module, bytes) do
+    keep_limit(state, module, bytes)
     pid = PhotoSource.running(state.registry, module)
     if pid && bytes > 0, do: PhotoSource.limit(module, pid, bytes)
 
@@ -295,8 +312,8 @@ defmodule PictureRail.PhotoSource.Manager do
     end
   end
 
-  # A source the supervisor started again has the limit it first started
-  # with: it is told the one it had.
+  # A source the supervisor started again takes its limit from the registry
+  # when it starts, if it is one that does: it is told again all the same.
   defp told_again({module, {pid, _stats}}, state) do
     if state.told[module] == pid, do: state, else: tell(state, module, state.limits[module])
   end
@@ -338,6 +355,7 @@ defmodule PictureRail.PhotoSource.Manager do
     Supervisor.delete_child(state.sources, module)
     Logger.info("Photo source: stopped #{module.label()}")
     PhotoSource.discard(module)
+    Registry.unregister(state.registry, {:limit, module})
 
     stopped(
       %{

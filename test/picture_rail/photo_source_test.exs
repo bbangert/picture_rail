@@ -95,7 +95,9 @@ defmodule PictureRail.PhotoSourceTest do
 
     def child_spec(opts) do
       state = %{share: opts[:share], limits: [], stats: opts[:config]["stats"]}
-      %{id: __MODULE__, start: {Agent, :start_link, [fn -> state end, [name: opts[:name]]]}}
+      # each time it is started: the limit it finds
+      init = fn -> Map.put(state, :found, opts[:limit].()) end
+      %{id: __MODULE__, start: {Agent, :start_link, [init, [name: opts[:name]]]}}
     end
 
     def next(_server, _screen, _showing), do: :none
@@ -365,8 +367,10 @@ defmodule PictureRail.PhotoSourceTest do
     set.(sources([{CachedSource, nil, false}, {CachedToo, nil}]))
     assert cached(registry, CachedToo) == {0.5, [40 * @mb]}
     assert PhotoSource.running(registry, CachedToo) == too
-    # turned off: its photos go
+    # turned off: its photos go, and its limit
     assert_received {:discarded, "cached"}
+    assert PhotoSource.limit_of(registry, CachedSource) == nil
+    assert PhotoSource.limit_of(registry, CachedToo) == 40 * @mb
     refute_received {:discarded, _type}
   end
 
@@ -466,8 +470,15 @@ defmodule PictureRail.PhotoSourceTest do
     pid = PhotoSource.running(registry, CachedSource)
     Process.exit(pid, :kill)
     assert poll(fn -> PhotoSource.running(registry, CachedSource) not in [nil, pid] end)
-    # as its supervisor started it: with the share it first had
+    # as its supervisor started it: with the share it first had, and the
+    # limit it was told since there for it to take
     assert cached(registry, CachedSource) == {0.5, []}
+    found = fn module -> registry |> PhotoSource.running(module) |> Agent.get(& &1.found) end
+    assert found.(CachedSource) == 36 * @mb
+    assert found.(CachedToo) == 20 * @mb
+    assert PhotoSource.limit_of(registry, CachedToo) == 4 * @mb
+    assert PhotoSource.limit_of(registry, FakeSource) == nil
+    assert PhotoSource.limit_of(:no_such_registry, CachedSource) == nil
 
     rebalance(manager)
     assert cached(registry, CachedSource) == {0.5, [36 * @mb]}

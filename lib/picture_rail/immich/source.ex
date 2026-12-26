@@ -133,7 +133,8 @@ defmodule PictureRail.Immich.Source do
     |> Cache.supervised(
       type: type(),
       dir: PictureRail.Paths.photo_cache_dir(type()),
-      max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0))
+      max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0)),
+      limit: opts[:limit]
     )
   end
 

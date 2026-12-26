@@ -176,6 +176,7 @@ defmodule PictureRail.ICloud.Source do
       type: type(),
       dir: PictureRail.Paths.photo_cache_dir(type()),
       max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0)),
+      limit: opts[:limit],
       config: &icloud/1,
       # running without anything to connect with: every album is off
       unset_status: :albums_off,

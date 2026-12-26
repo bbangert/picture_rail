@@ -100,7 +100,10 @@ defmodule PictureRail.PhotoSource do
   The source's process. `opts` has `:name` (register under it), `:config`
   (the settings it starts with) and `:share` (the part of the memory for
   downloaded photos that is this source's to start with, `1.0` when it's
-  the only one that keeps any; see `cached?/0` and `limit/2`).
+  the only one that keeps any; see `cached?/0` and `limit/2`). For a
+  source that keeps photos there is also `:limit`, a function giving the
+  limit it was last told in bytes (`nil`: none yet): its process starts
+  with that when its supervisor starts it again.
   """
   @callback child_spec(opts :: keyword()) :: Supervisor.child_spec()
 
@@ -219,6 +222,21 @@ defmodule PictureRail.PhotoSource do
   catch
     # stopped between the lookup and the call
     :exit, _reason -> :ok
+  end
+
+  @doc """
+  The limit a source was last told (`limit/3`), as the manager keeps it in
+  the registry; `nil` when it has none.
+  """
+  @spec limit_of(atom(), module()) :: pos_integer() | nil
+  def limit_of(registry, module) do
+    case Registry.lookup(registry, {:limit, module}) do
+      [{_manager, bytes}] -> bytes
+      [] -> nil
+    end
+  rescue
+    # the registry is gone, with the sources
+    ArgumentError -> nil
   end
 
   @doc "The name a source's process is registered under."
