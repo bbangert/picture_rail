@@ -319,6 +319,37 @@ class Fixtures(unittest.TestCase):
         self.assertFalse(copying.is_alive())
         self.assertEqual((out / "provenance.json").read_text(), "{}")
 
+    def test_a_build_waiting_for_the_folder_can_be_stopped(self):
+        import fcntl
+        script = Path(__file__).with_name("ota-build")
+        out = self.root / "out"
+        out.mkdir()
+        held = os.open(out, os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        program = (
+            "import signal, sys\n"
+            "from pathlib import Path\n"
+            "from importlib.machinery import SourceFileLoader\n"
+            "from importlib.util import module_from_spec, spec_from_loader\n"
+            f"loader = SourceFileLoader('ota_build', {str(script)!r})\n"
+            "build = module_from_spec(spec_from_loader('ota_build', loader))\n"
+            "loader.exec_module(build)\n"
+            "signal.signal(signal.SIGTERM, build.stopped)\n"
+            "print('waiting', flush=True)\n"
+            f"build.publish(Path({str(out)!r}), [])\n")
+        process = subprocess.Popen([sys.executable, "-c", program], stdout=subprocess.PIPE, text=True,
+                                   cwd=Path(__file__).parent)
+        try:
+            self.assertEqual(process.stdout.readline().strip(), "waiting")
+            time.sleep(0.5)
+            self.assertIsNone(process.poll())
+            process.terminate()
+            self.assertEqual(process.wait(timeout=10), 128 + 15)
+        finally:
+            process.kill()
+            process.stdout.close()
+            os.close(held)
+
     def test_a_full_build_says_where_its_firmware_goes(self):
         script = Path(__file__).with_name("ota-build")
         env = {key: value for key, value in os.environ.items() if key != "GITHUB_ACTIONS"}

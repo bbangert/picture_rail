@@ -222,10 +222,12 @@ def publish(output, parts):
     """
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
     folder = os.open(output, os.O_RDONLY)
-    held = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
     aside, placed = [], []
+    held = None
     try:
+        # the wait for another build can be stopped; only the renames can't
         fcntl.flock(folder, fcntl.LOCK_EX)
+        held = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
         try:
             for name in MADE:
                 if (output / name).exists():
@@ -246,7 +248,8 @@ def publish(output, parts):
             os.unlink(kept)
     finally:
         os.close(folder)
-        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+        if held is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, held)
 
 
 def deliver(work, output):
