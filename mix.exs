@@ -146,7 +146,7 @@ defmodule PictureRail.MixProject do
           {:shutdown, {PictureRail.App, :terminate, 2}},
           # The manager monitors the Solve app (to resubscribe), not the
           # sources it terminates, so no :DOWN reaches it for those.
-          {:shutdown, {PictureRail.PhotoSource.Manager, :stop, 3}},
+          {:shutdown, {PictureRail.PhotoSource.Manager, :stop, 2}},
           {:shutdown, {PictureRail.PhotoSource.Manager, :replace_child, 3}}
         ]
       ]

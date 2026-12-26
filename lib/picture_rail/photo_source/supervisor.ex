@@ -30,7 +30,7 @@ defmodule PictureRail.PhotoSource.Supervisor do
 
     manager_opts =
       opts
-      |> Keyword.take([:settings, :app])
+      |> Keyword.take([:settings, :app, :total_bytes, :rebalance_ms])
       |> Keyword.merge(name: manager(name), registry: registry, sources: sources)
 
     children = [

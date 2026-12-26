@@ -46,7 +46,9 @@ defmodule PictureRail.Immich.Cache do
   of this process. Files are checked on start (present, non-empty, a JPEG or
   PNG header); anything else in the directory is removed. Each source has
   a directory of its own (`PictureRail.Paths.photo_cache_dir/1`) and its
-  share of the memory (`max_bytes/1`), so two can run side by side. The
+  share of the memory (`max_bytes/1` when it starts, `set_max_bytes/2`
+  as the sources' photo counts become known), so several can run side by
+  side. The
   manifest says whose photos they are (`:label`): another's are removed,
   but for those on screen.
 
@@ -271,10 +273,24 @@ defmodule PictureRail.Immich.Cache do
   @spec release(GenServer.server(), [Path.t()]) :: :ok
   def release(server, showing), do: GenServer.cast(server, {:release, showing})
 
+  @doc """
+  Change the most the files may take (`:max_bytes`) while running. With
+  less, photos waiting to be shown go until the rest fit; those on screen
+  stay. With more, the window fills further.
+  """
+  @spec set_max_bytes(GenServer.server(), pos_integer()) :: :ok
+  def set_max_bytes(server, bytes) when is_integer(bytes) and bytes > 0,
+    do: GenServer.cast(server, {:max_bytes, bytes})
+
   @impl GenServer
   def handle_cast({:release, showing}, state) do
     released = let_go(state, showing)
     {:noreply, if(released.kept == state.kept, do: state, else: write_manifest(released))}
+  end
+
+  def handle_cast({:max_bytes, bytes}, state) do
+    state = put_in(state.opts.max_bytes, bytes)
+    {:noreply, state |> trim_window() |> maybe_download()}
   end
 
   @impl GenServer

@@ -387,6 +387,48 @@ defmodule PictureRail.Immich.CacheTest do
     assert jpgs(dir) == 3
   end
 
+  test "given less room while running, it keeps what fits and the photo on screen",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..12, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 6)
+    wait_ready(6)
+    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(6)
+    assert jpgs(dir) == 7
+    downloads = Fake.calls(agent, :download)
+
+    # each is 11 bytes: with the one on screen, the third fills it
+    assert Cache.set_max_bytes(cache, 30) == :ok
+    assert Cache.stats(cache).ready == 3
+    assert File.exists?(shown)
+    assert jpgs(dir) == 4
+    # nothing was downloaded for it, and the list of them says the same
+    assert Fake.calls(agent, :download) == downloads
+    assert :sys.get_state(cache).opts.max_bytes == 30
+
+    manifest = dir |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
+    # the three waiting, and the one on screen
+    assert length(manifest["entries"]) == 4
+
+    # the slideshow goes on within it
+    {:ok, %{path: next}} = Cache.next(cache, nil, [shown])
+    assert next != shown
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    assert jpgs(dir) <= 4
+  end
+
+  test "given more room while running, the window fills further", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..12, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30)
+    wait_ready(3)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    assert Cache.stats(cache).ready == 3
+
+    assert Cache.set_max_bytes(cache, 1_000) == :ok
+    wait_ready(6)
+    assert jpgs(dir) == 6
+  end
+
   test "a stopped cache's photos are discarded, but for the one on screen", %{tmp_dir: dir} do
     agent = Fake.start(Enum.map(1..4, &asset/1))
     {_pid, cache} = start_cache(agent, dir, window: 3)

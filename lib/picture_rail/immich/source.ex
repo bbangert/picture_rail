@@ -121,6 +121,9 @@ defmodule PictureRail.Immich.Source do
   defdelegate release(server, showing), to: Cache
 
   @impl PictureRail.PhotoSource
+  defdelegate limit(server, bytes), to: Cache, as: :set_max_bytes
+
+  @impl PictureRail.PhotoSource
   def discard, do: Cache.discard(PictureRail.Paths.photo_cache_dir(type()))
 
   @impl PictureRail.PhotoSource
