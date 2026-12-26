@@ -1,7 +1,10 @@
 import hashlib
 import os
+import shutil
+import signal
 import subprocess
 import sys
+import time
 import tempfile
 import unittest
 import zipfile
@@ -130,6 +133,50 @@ class Fixtures(unittest.TestCase):
                 build.deliver(work, taken / "below")
         self.assertTrue(made.is_dir())
         made.rmdir()
+
+    def test_a_copy_stopped_part_way_keeps_the_build(self):
+        build = self.ota_build()
+        work = self.root / "work"
+        (work / "provenance.json").parent.mkdir(parents=True)
+        (work / "provenance.json").write_text("{}")
+        for stop in (KeyboardInterrupt, SystemExit(143)):
+            with patch.object(Path, "read_bytes", side_effect=stop):
+                with self.assertRaises(build.Undelivered):
+                    with build.work_folder(False) as made:
+                        build.deliver(work, self.root / "out")
+            self.assertTrue(made.is_dir())
+            made.rmdir()
+
+    def test_a_failed_step_leaves_nothing_running(self):
+        build = self.ota_build()
+        mark = self.root / "pid"
+        with self.assertRaises(subprocess.CalledProcessError):
+            build.run(["sh", "-c", f"sleep 60 & echo $! > {mark}; exit 3"])
+        left = int(mark.read_text())
+        for _ in range(50):
+            try:
+                os.kill(left, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("what the step started is still running")
+
+    def test_told_to_stop_while_removing_the_folder_it_finishes(self):
+        build = self.ota_build()
+        seen = []
+
+        def removal(path, **_options):
+            seen.append(signal.getsignal(signal.SIGTERM))
+            os.rmdir(path)
+
+        before = signal.getsignal(signal.SIGTERM)
+        with patch.object(shutil, "rmtree", removal):
+            with build.work_folder(False) as work:
+                pass
+        self.assertEqual(seen, [signal.SIG_IGN])
+        self.assertFalse(work.exists())
+        self.assertEqual(signal.getsignal(signal.SIGTERM), before)
 
     def test_a_stopped_build_removes_its_folder_and_what_it_started(self):
         script = Path(__file__).with_name("ota-build")

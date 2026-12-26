@@ -168,26 +168,31 @@ def work_folder(keep):
         keep = True
         raise
     finally:
-        for number, handler in before.items():
-            signal.signal(number, handler)
+        # told to stop again while it removes the folder, it finishes that first
+        for number in before:
+            signal.signal(number, signal.SIG_IGN)
         if not keep:
             try:
                 shutil.rmtree(work, onerror=writable)
             except OSError as error:
                 # the build's own outcome is what the caller hears of
                 print(f"Could not remove {work}: {error}", file=sys.stderr)
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 def run(command, **options):
-    """Run a build step with whatever it starts, so that none of it outlives a stop."""
+    """Run a build step with whatever it starts, so that none of it outlives the step.
+
+    What a step leaves running would go on writing into a folder being removed.
+    """
     step = subprocess.Popen(command, start_new_session=True, **options)
     try:
         status = step.wait()
-    except BaseException:
-        with contextlib.suppress(ProcessLookupError):
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(step.pid, signal.SIGKILL)
         step.wait()
-        raise
     if status:
         raise subprocess.CalledProcessError(status, command)
 
@@ -207,8 +212,9 @@ def deliver(work, output):
             copy.unlink(missing_ok=True)
             with open(copy, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as to:
                 to.write(path.read_bytes())
-    except OSError as error:
-        raise Undelivered(f"{error}; the build is still in {work}") from error
+    except BaseException as error:
+        # stopped part way as much as refused: the build is not lost with the copy
+        raise Undelivered(f"{error!r}; the build is still in {work}") from error
     return [output / path.name for path in found]
 
 
