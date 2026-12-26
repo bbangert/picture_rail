@@ -217,12 +217,17 @@ def deliver(work, output):
     try:
         output.mkdir(mode=0o700, parents=True, exist_ok=True)
         for path in found:
-            # an earlier copy stays until the new one is whole
-            part = output / (path.name + ".part")
-            part.unlink(missing_ok=True)
-            with open(part, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as to:
-                to.write(path.read_bytes())
-            os.replace(part, output / path.name)
+            # an earlier copy stays until the new one is whole, in a file of this
+            # build's own (made for its owner alone) that no other build writes
+            handle, part = tempfile.mkstemp(prefix=path.name + ".", suffix=".part", dir=output)
+            try:
+                with open(handle, "wb") as to:
+                    to.write(path.read_bytes())
+                os.replace(part, output / path.name)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(part)
+                raise
     except BaseException as error:
         # stopped part way as much as refused: the build is not lost with the copy
         raise Undelivered(f"{error!r}; the build is still in {work}") from error

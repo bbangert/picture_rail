@@ -154,8 +154,9 @@ class Fixtures(unittest.TestCase):
                         build.deliver(work, out)
             self.assertTrue(made.is_dir())
             made.rmdir()
-            # and the copy from before is as it was
+            # and the copy from before is as it was, with nothing left beside it
             self.assertEqual((out / "provenance.json").read_text(), "the last build's")
+            self.assertEqual([path.name for path in out.iterdir()], ["provenance.json"])
 
     def test_a_failed_step_leaves_nothing_running(self):
         build = self.ota_build()
@@ -233,6 +234,13 @@ class Fixtures(unittest.TestCase):
         build.deliver(work, shared)
         self.assertEqual((shared / "picture_rail.fw").read_bytes(), b"firmware")
         self.assertEqual((shared / "picture_rail.fw").stat().st_mode & 0o777, 0o600)
+        # another build's unfinished copy in the same folder is not touched
+        other = shared / "picture_rail.fw.other.part"
+        other.write_bytes(b"half")
+        build.deliver(work, shared)
+        self.assertEqual(other.read_bytes(), b"half")
+        self.assertEqual(sorted(path.name for path in shared.iterdir()),
+                         ["picture_rail.fw", "picture_rail.fw.other.part", "provenance.json"])
 
     def test_a_full_build_says_where_its_firmware_goes(self):
         script = Path(__file__).with_name("ota-build")
