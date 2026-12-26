@@ -441,6 +441,61 @@ defmodule PictureRail.Immich.CacheTest do
     assert next != shown
   end
 
+  test "given less room while a photo is on its way, that photo makes way", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+
+    gate = Fake.gate()
+    Fake.set(agent, &Map.put(&1, :download_gate, gate))
+    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    assert_receive :gate_waiting, 1_000
+
+    # the one on screen and the two waiting are 33 bytes: all there's room for
+    Cache.set_max_bytes(cache, 30)
+    assert Cache.stats(cache).ready == 2
+    downloads = Fake.calls(agent, :download)
+
+    Fake.release(gate)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    assert Cache.stats(cache).ready == 2
+    assert jpgs(dir) == 3
+    assert File.exists?(shown)
+    # the one held back, and it isn't fetched over and over
+    assert Fake.calls(agent, :download) == downloads + 1
+
+    # it wasn't shown: every photo still comes, once
+    {ids, _path} =
+      Enum.map_reduce(1..7, shown, fn _, showing ->
+        assert poll(fn ->
+                 stats = Cache.stats(cache)
+                 stats.ready > 0 and not stats.downloading?
+               end)
+
+        {:ok, %{asset: %{id: id}, path: path}} = Cache.next(cache, nil, [showing])
+        {id, path}
+      end)
+
+    assert length(Enum.uniq(ids)) == 7
+    refute Path.basename(shown, ".jpg") in ids
+  end
+
+  test "started again with less room, the photo on screen counts though it waits too",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(3)
+    stop_supervised!(cache)
+
+    # the one last shown is kept, and last among those waiting
+    {_pid, cache} = start_cache(agent, dir, window: 4, max_bytes: 30)
+    assert Cache.stats(cache).ready == 2
+    assert File.exists?(shown)
+    assert jpgs(dir) == 3
+  end
+
   test "started again, it has the limit it was last told, not the one it started with",
        %{tmp_dir: dir} do
     agent = Fake.start(Enum.map(1..8, &asset/1))

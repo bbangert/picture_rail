@@ -659,20 +659,19 @@ defmodule PictureRail.Immich.Cache do
   # which of them were shown, and they stay seen.)
   defp trim_window(state, seen \\ :keep) do
     ready = :queue.to_list(state.ready)
-    waiting = MapSet.new(ready, & &1.path)
-
-    shown =
-      state.kept
-      |> Enum.uniq_by(& &1.path)
-      |> Enum.reject(&MapSet.member?(waiting, &1.path))
-      |> Enum.sum_by(& &1.bytes)
+    # the files on screen stay whatever is trimmed, one that also waits too:
+    # they are counted first, and a waiting photo only for a file of its own
+    shown = Enum.uniq_by(state.kept, & &1.path)
+    on_screen = MapSet.new(shown, & &1.path)
 
     {keep, _bytes} =
       ready
       |> Enum.take(state.window)
-      |> Enum.flat_map_reduce(shown, fn entry, bytes ->
+      |> Enum.flat_map_reduce(Enum.sum_by(shown, & &1.bytes), fn entry, bytes ->
+        cost = if MapSet.member?(on_screen, entry.path), do: 0, else: entry.bytes
+
         if bytes < state.opts.max_bytes,
-          do: {[entry], bytes + entry.bytes},
+          do: {[entry], bytes + cost},
           else: {[], bytes}
       end)
 
@@ -976,6 +975,8 @@ defmodule PictureRail.Immich.Cache do
     %{state | ready: :queue.in(entry, state.ready), retry_ms: state.opts.download_retry_ms}
     |> write_manifest()
     |> see(entry.asset)
+    # the limit may have come down while this one was on its way
+    |> trim_window(:unsee)
     |> maybe_download()
     |> report()
   end
