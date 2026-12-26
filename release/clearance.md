@@ -94,8 +94,10 @@ a skipped release, the 13×10 panel, and a radio other than the one above.
 
 0.1.3 changes the settings file: `photo_source` became `photo_sources`, one
 entry for each source with its own switch, and the iCloud `links` became
-named `albums`. An older file is read as it is, and written in the new form
-the first time settings are saved. Before the release the owner tried the
+named `albums`. An older file is read as it is. The first save of any
+setting moves the photo source into `photo_sources`; the iCloud `links` are
+written as `albums` only when the albums themselves are changed, and until
+then stay in the file as they were. Before the release the owner tried the
 new Setup screens by touch on the FRAME156 RK809 frame, with a build made
 before the last review fixes went in.
 
