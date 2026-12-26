@@ -1,5 +1,7 @@
 import hashlib
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -76,12 +78,113 @@ class Fixtures(unittest.TestCase):
                 inspect()
             path.unlink()
 
-    def test_checks_before_start_stay_off_the_console(self):
+    def ota_build(self):
         from importlib.machinery import SourceFileLoader
         from importlib.util import module_from_spec, spec_from_loader
         loader = SourceFileLoader("ota_build", str(Path(__file__).with_name("ota-build")))
         build = module_from_spec(spec_from_loader("ota_build", loader))
         loader.exec_module(build)
+        return build
+
+    def test_work_folder_goes_after_a_build_unless_kept(self):
+        build = self.ota_build()
+        with build.work_folder(False) as work:
+            locked = work / "tree/locked"
+            locked.mkdir(parents=True)
+            (locked / "file").write_text("built")
+            locked.chmod(0o500)
+        self.assertFalse(work.exists())
+        with self.assertRaises(RuntimeError):
+            with build.work_folder(False) as failed:
+                raise RuntimeError("the build failed")
+        self.assertFalse(failed.exists())
+        with build.work_folder(True) as kept:
+            pass
+        self.assertTrue(kept.is_dir())
+        kept.rmdir()
+
+    def test_work_folder_removal_follows_no_link(self):
+        build = self.ota_build()
+        outside = self.root / "outside"
+        outside.write_text("the owner's")
+        outside.chmod(0o640)
+        with build.work_folder(False) as work:
+            locked = work / "locked"
+            locked.mkdir()
+            (locked / "link").symlink_to(outside)
+            (locked / "nowhere").symlink_to(self.root / "missing")
+            locked.chmod(0o500)
+        self.assertFalse(work.exists())
+        self.assertEqual(outside.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(outside.read_text(), "the owner's")
+
+    def test_work_folder_stays_when_its_files_could_not_be_copied_out(self):
+        build = self.ota_build()
+        work = self.root / "work"
+        (work / "_build/pf1007l_prod/nerves/images").mkdir(parents=True)
+        (work / "_build/pf1007l_prod/nerves/images/picture_rail.fw").write_bytes(b"firmware")
+        taken = self.root / "taken"
+        taken.write_text("a file")
+        with self.assertRaises(build.Undelivered):
+            with build.work_folder(False) as made:
+                build.deliver(work, taken / "below")
+        self.assertTrue(made.is_dir())
+        made.rmdir()
+
+    def test_a_stopped_build_removes_its_folder_and_what_it_started(self):
+        script = Path(__file__).with_name("ota-build")
+        program = (
+            "import sys, signal, os\n"
+            "from importlib.machinery import SourceFileLoader\n"
+            "from importlib.util import module_from_spec, spec_from_loader\n"
+            f"loader = SourceFileLoader('ota_build', {str(script)!r})\n"
+            "build = module_from_spec(spec_from_loader('ota_build', loader))\n"
+            "loader.exec_module(build)\n"
+            "with build.work_folder(False) as work:\n"
+            "    print(work, flush=True)\n"
+            "    build.run(['sh', '-c', 'echo $$; sleep 60 & wait'], stdout=sys.stdout)\n")
+        process = subprocess.Popen([sys.executable, "-c", program], stdout=subprocess.PIPE, text=True,
+                                   cwd=Path(__file__).parent)
+        work, step = Path(process.stdout.readline().strip()), int(process.stdout.readline())
+        self.assertTrue(work.is_dir())
+        process.terminate()
+        self.assertEqual(process.wait(timeout=20), 128 + 15)
+        process.stdout.close()
+        self.assertFalse(work.exists())
+        with self.assertRaises(ProcessLookupError):
+            os.killpg(step, 0)
+
+    def test_delivers_the_firmware_and_its_record(self):
+        build = self.ota_build()
+        work = self.root / "work"
+        image = work / "_build/frame156_prod/nerves/images/picture_rail.fw"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"firmware")
+        (work / "provenance.json").write_text("{}")
+        output = self.root / "out/there"
+        made = build.deliver(work, output)
+        self.assertEqual(sorted(path.name for path in made), ["picture_rail.fw", "provenance.json"])
+        self.assertEqual((output / "picture_rail.fw").read_bytes(), b"firmware")
+        self.assertEqual(output.stat().st_mode & 0o777, 0o700)
+        # a folder others may read, and a copy already there that they could
+        shared = self.root / "shared"
+        shared.mkdir(mode=0o755)
+        (shared / "picture_rail.fw").write_bytes(b"older")
+        (shared / "picture_rail.fw").chmod(0o644)
+        build.deliver(work, shared)
+        self.assertEqual((shared / "picture_rail.fw").read_bytes(), b"firmware")
+        self.assertEqual((shared / "picture_rail.fw").stat().st_mode & 0o777, 0o600)
+
+    def test_a_full_build_says_where_its_firmware_goes(self):
+        script = Path(__file__).with_name("ota-build")
+        env = {key: value for key, value in os.environ.items() if key != "GITHUB_ACTIONS"}
+        result = subprocess.run([sys.executable, script, "pf1007l", "release"],
+                                capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("or --keep-work to keep the build's folder", result.stderr)
+
+    def test_checks_before_start_stay_off_the_console(self):
+        build = self.ota_build()
         lines = build.preinit("#!/bin/sh\nmodprobe radio\n").splitlines()
         self.assertEqual(lines[0], "#!/bin/sh")
         self.assertEqual(lines[-1], "modprobe radio")

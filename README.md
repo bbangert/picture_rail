@@ -75,9 +75,10 @@ records what was tried. See the [offline release procedure](release/README.md).
 ```sh
 scripts/ota-build frame156 private --identity frame156/rk805/gsl3676/rk915 \
   --inputs "$HOME/owner/rk805" --export "$HOME/safe/rk805" \
-  --baseline "$BASELINE"
+  --baseline "$BASELINE" --output "$HOME/private/rk805"
 scripts/ota-build pf1007l private --identity pf1007l/pf1007l/15x10/aic8800dc-h-u02 \
-  --inputs "$HOME/owner/pf" --export "$HOME/safe/pf"
+  --inputs "$HOME/owner/pf" --export "$HOME/safe/pf" \
+  --output "$HOME/private/pf"
 ```
 
 For RK809 change both the identity and directories to RK809. PF 13×10
@@ -85,9 +86,12 @@ remains unqualified. Export uses a new directory under an existing parent.
 You may substitute `--skip-export`. Losing the files may then prevent
 reinstallation. Input verification always runs. OTA requires no export receipt.
 
-3. Locate `_build/*/nerves/images/picture_rail.fw` under the printed work
-   directory. Keep it private and check it with `fwup -V -i private.fw`
-   before use.
+3. The build copies `picture_rail.fw` and `provenance.json` into the
+   `--output` directory and removes its work folder, which holds tens of
+   gigabytes; a failed build removes it too. `--keep-work` keeps the folder
+   in place of `--output`, for the release procedure; a GitHub Actions
+   runner keeps it without being told. Keep the firmware
+   private and check it with `fwup -V -i picture_rail.fw` before use.
    Erasure requires separate authorization. Follow the linked system README
    for RockUSB or PF rescue SD. First setup consumes a one-time marker,
    prepares shared storage, verifies the files and restarts. Check touch,

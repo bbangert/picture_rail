@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the corresponding-source bundle and notices for one release file.
 
-WORK is the directory an `ota-build TARGET release` run printed, after
+WORK is the directory an `ota-build TARGET release --keep-work` run printed, after
 `make -C WORK/SYSTEM/.nerves/artifacts/NAME legal-info`. INPUTS holds the
 pinned files listed in source-pins.json; `--gather` fills it.
 """
