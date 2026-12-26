@@ -360,7 +360,10 @@ frame shows the photos of every one whose `"enabled"` is `true` (the
 default), mixed: each photo is as likely to come next as any other,
 whichever source it's from. Turn a source off and its settings are kept.
 Immich, iCloud and Lightroom photos are downloaded into memory, which
-those that are on share evenly.
+those that are on share by how many photos each has: a library of
+thousands beside an album of a dozen gets most of it, and no source gets
+less than 4 MB. The shares are even when the frame starts, and follow the
+counts within a minute or so of the sources having listed their photos.
 
 Files from earlier versions have one source, as `"photo_source"` with a
 `"type"`, or an `"immich"` section. They still work, and move into
@@ -469,8 +472,10 @@ reuse Immich's photo cache):
   `next/3` and `stats/1` answer the slideshow and the UI without waiting
   on the network. It runs while the source is turned on, beside the others.
 - `cached?/0` (optional) says it keeps downloaded photos in memory, under
-  `PictureRail.Paths.photo_cache_dir/1`. Those sources share the room
-  (the `:share` given to `child_spec/1`).
+  `PictureRail.Paths.photo_cache_dir/1`. Those sources share the room:
+  each starts with the `:share` given to `child_spec/1`, and `limit/2`
+  (optional) tells it a new limit while it runs, as the sources' photo
+  counts become known.
 - `discard/0` (optional) deletes what the source kept, once it is turned
   off and stopped, so the others get the room.
 

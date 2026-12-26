@@ -139,6 +139,9 @@ defmodule PictureRail.Lightroom.Source do
   defdelegate release(server, showing), to: Cache
 
   @impl PictureRail.PhotoSource
+  defdelegate limit(server, bytes), to: Cache, as: :set_max_bytes
+
+  @impl PictureRail.PhotoSource
   def discard, do: Cache.discard(PictureRail.Paths.photo_cache_dir(type()))
 
   @impl PictureRail.PhotoSource
@@ -151,6 +154,7 @@ defmodule PictureRail.Lightroom.Source do
       type: type(),
       dir: PictureRail.Paths.photo_cache_dir(type()),
       max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0)),
+      limit: opts[:limit],
       config: &lightroom/1,
       # running without anything to connect with: every album is off
       unset_status: :albums_off,

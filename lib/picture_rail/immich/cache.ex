@@ -46,7 +46,10 @@ defmodule PictureRail.Immich.Cache do
   of this process. Files are checked on start (present, non-empty, a JPEG or
   PNG header); anything else in the directory is removed. Each source has
   a directory of its own (`PictureRail.Paths.photo_cache_dir/1`) and its
-  share of the memory (`max_bytes/1`), so two can run side by side. The
+  share of the memory (`max_bytes/1` when it starts, `set_max_bytes/2`
+  as the sources' photo counts become known, and `:limit`, a function
+  giving the latest of those, when it is started again), so several can
+  run side by side. The
   manifest says whose photos they are (`:label`): another's are removed,
   but for those on screen.
 
@@ -185,7 +188,7 @@ defmodule PictureRail.Immich.Cache do
 
   @impl GenServer
   def init(opts) do
-    opts = Keyword.merge(@defaults, opts)
+    opts = @defaults |> Keyword.merge(opts) |> current_limit()
 
     state = %{
       api: opts[:api],
@@ -239,6 +242,16 @@ defmodule PictureRail.Immich.Cache do
     {:ok, state, {:continue, :start}}
   end
 
+  # Started again by its supervisor, a cache has the options it first
+  # started with: `:limit` gives what it was told since (`set_max_bytes/2`),
+  # before the photos from then are trimmed to less.
+  defp current_limit(opts) do
+    case opts[:limit] && opts[:limit].() do
+      bytes when is_integer(bytes) and bytes > 0 -> Keyword.put(opts, :max_bytes, bytes)
+      _ -> opts
+    end
+  end
+
   @doc """
   Delete the photos a cache that has stopped left in `dir`, but for those
   it had handed out last: they may still be on screen. Its list of them
@@ -271,10 +284,26 @@ defmodule PictureRail.Immich.Cache do
   @spec release(GenServer.server(), [Path.t()]) :: :ok
   def release(server, showing), do: GenServer.cast(server, {:release, showing})
 
+  @doc """
+  Change the most the files may take (`:max_bytes`) while running. With
+  less, photos waiting to be shown go until the rest fit; those on screen
+  stay. With more, the window fills further.
+  """
+  @spec set_max_bytes(GenServer.server(), pos_integer()) :: :ok
+  def set_max_bytes(server, bytes) when is_integer(bytes) and bytes > 0,
+    do: GenServer.cast(server, {:max_bytes, bytes})
+
   @impl GenServer
   def handle_cast({:release, showing}, state) do
     released = let_go(state, showing)
     {:noreply, if(released.kept == state.kept, do: state, else: write_manifest(released))}
+  end
+
+  def handle_cast({:max_bytes, bytes}, state) do
+    ready = :queue.len(state.ready)
+    state = put_in(state.opts.max_bytes, bytes) |> trim_window(:unsee) |> maybe_download()
+    # fewer are ready, which nothing else may say for a while
+    {:noreply, if(:queue.len(state.ready) == ready, do: state, else: report(state))}
   end
 
   @impl GenServer
@@ -622,24 +651,52 @@ defmodule PictureRail.Immich.Cache do
   end
 
   # No more photos than the window, nor (but for one) than fit the memory
-  # this cache has: it can be less than when they were downloaded.
-  defp trim_window(state) do
+  # this cache has, with those on screen: it can be less than when they
+  # were downloaded. One stays whatever those on screen take, or the
+  # slideshow would stop. With `:unsee`, for a limit that came down while
+  # running, those that go count as not shown: they are no longer seen, and
+  # come first in what's left of the pass. (At a start it can't be told
+  # which of them were shown, and they stay seen.)
+  defp trim_window(state, seen \\ :keep) do
     ready = :queue.to_list(state.ready)
+    # the files on screen stay whatever is trimmed, one that also waits too:
+    # they are counted first, and a waiting photo only for a file of its own
+    shown = Enum.uniq_by(state.kept, & &1.path)
+    on_screen = MapSet.new(shown, & &1.path)
 
     {keep, _bytes} =
       ready
       |> Enum.take(state.window)
-      |> Enum.flat_map_reduce(0, fn entry, bytes ->
+      |> Enum.flat_map_reduce(Enum.sum_by(shown, & &1.bytes), fn entry, bytes ->
+        cost = if MapSet.member?(on_screen, entry.path), do: 0, else: entry.bytes
+
         if bytes < state.opts.max_bytes,
-          do: {[entry], bytes + entry.bytes},
+          do: {[entry], bytes + cost},
           else: {[], bytes}
       end)
 
+    keep = if keep == [], do: Enum.take(ready, 1), else: keep
     extra = ready -- keep
 
-    if extra == [],
-      do: state,
-      else: %{state | ready: :queue.from_list(keep)} |> delete_unused(extra) |> write_manifest()
+    if extra == [] do
+      state
+    else
+      state = %{state | ready: :queue.from_list(keep)} |> delete_unused(extra) |> write_manifest()
+      if seen == :unsee, do: unsee(state, extra), else: state
+    end
+  end
+
+  defp unsee(state, entries) do
+    # one still on screen was shown: it waited only to be shown again
+    on_screen = MapSet.new(state.kept, & &1.path)
+    entries = Enum.reject(entries, &MapSet.member?(on_screen, &1.path))
+    known = MapSet.new(state.index, &key/1)
+    assets = for %{asset: asset} <- entries, MapSet.member?(known, key(asset)), do: asset
+    gone = MapSet.new(entries, &key(&1.asset))
+
+    # a pass just begun still lists those waiting: each has one place in it
+    pass = assets ++ Enum.reject(state.pass, &MapSet.member?(gone, key(&1)))
+    write_seen(%{state | pass: pass}, MapSet.difference(state.seen, gone))
   end
 
   # The frame was turned, or the setting changed: what's left of the pass
@@ -923,6 +980,8 @@ defmodule PictureRail.Immich.Cache do
     %{state | ready: :queue.in(entry, state.ready), retry_ms: state.opts.download_retry_ms}
     |> write_manifest()
     |> see(entry.asset)
+    # the limit may have come down while this one was on its way
+    |> trim_window(:unsee)
     |> maybe_download()
     |> report()
   end

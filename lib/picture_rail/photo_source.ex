@@ -99,8 +99,11 @@ defmodule PictureRail.PhotoSource do
   @doc """
   The source's process. `opts` has `:name` (register under it), `:config`
   (the settings it starts with) and `:share` (the part of the memory for
-  downloaded photos that is this source's, `1.0` when it's the only one
-  that keeps any; see `cached?/0`).
+  downloaded photos that is this source's to start with, `1.0` when it's
+  the only one that keeps any; see `cached?/0` and `limit/2`). For a
+  source that keeps photos there is also `:limit`, a function giving the
+  limit it was last told in bytes (`nil`: none yet): its process starts
+  with that when its supervisor starts it again.
   """
   @callback child_spec(opts :: keyword()) :: Supervisor.child_spec()
 
@@ -129,7 +132,7 @@ defmodule PictureRail.PhotoSource do
   @doc """
   Whether the source keeps downloaded photos in memory
   (`PictureRail.Paths.photo_cache_dir/1`). Those that do share the room
-  there is.
+  there is, by how many photos each has (`c:limit/2`).
   """
   @callback cached?() :: boolean()
 
@@ -146,7 +149,15 @@ defmodule PictureRail.PhotoSource do
   """
   @callback release(server :: GenServer.server(), showing :: [Path.t()]) :: :ok
 
-  @optional_callbacks status_message: 1, cached?: 0, discard: 0, release: 2
+  @doc """
+  The most the source's downloaded photos may take from now on, in bytes:
+  its share of the memory has changed (`PictureRail.PhotoSource.Manager`).
+  For a source that keeps photos in memory (`c:cached?/0`). Photos on
+  screen have to stay.
+  """
+  @callback limit(server :: GenServer.server(), bytes :: pos_integer()) :: :ok
+
+  @optional_callbacks status_message: 1, cached?: 0, discard: 0, release: 2, limit: 2
 
   @doc "The photo source modules the frame knows."
   @spec sources() :: [module()]
@@ -201,6 +212,31 @@ defmodule PictureRail.PhotoSource do
     if Code.ensure_loaded?(module) and function_exported?(module, :discard, 0),
       do: module.discard(),
       else: :ok
+  end
+
+  @doc "Tell a running source its new limit (`c:limit/2`), if it takes one."
+  @spec limit(module(), GenServer.server(), pos_integer()) :: :ok
+  def limit(module, server, bytes) do
+    if function_exported?(module, :limit, 2), do: module.limit(server, bytes)
+    :ok
+  catch
+    # stopped between the lookup and the call
+    :exit, _reason -> :ok
+  end
+
+  @doc """
+  The limit a source was last told (`limit/3`), as the manager keeps it in
+  the registry; `nil` when it has none.
+  """
+  @spec limit_of(atom(), module()) :: pos_integer() | nil
+  def limit_of(registry, module) do
+    case Registry.lookup(registry, {:limit, module}) do
+      [{_manager, bytes}] -> bytes
+      [] -> nil
+    end
+  rescue
+    # the registry is gone, with the sources
+    ArgumentError -> nil
   end
 
   @doc "The name a source's process is registered under."

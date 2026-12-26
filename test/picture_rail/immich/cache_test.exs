@@ -162,7 +162,7 @@ defmodule PictureRail.Immich.CacheTest do
         backoff_max_ms: 40,
         download_retry_ms: Keyword.get(opts, :download_retry_ms, 20),
         album_poll_ms: Keyword.get(opts, :album_poll_ms, 60_000)
-      ] ++ Keyword.take(opts, [:max_bytes, :label, :unset_status])
+      ] ++ Keyword.take(opts, [:max_bytes, :limit, :label, :unset_status])
 
     pid = start_supervised!({Cache, opts}, id: opts[:name])
     {pid, opts[:name]}
@@ -385,6 +385,191 @@ defmodule PictureRail.Immich.CacheTest do
     {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30)
     assert Cache.stats(cache).ready == 3
     assert jpgs(dir) == 3
+  end
+
+  test "given less room while running, it keeps what fits with the photo on screen",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..12, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 6)
+    wait_ready(6)
+    {:ok, %{asset: %{id: first}, path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(6)
+    assert jpgs(dir) == 7
+    downloads = Fake.calls(agent, :download)
+
+    # each is 11 bytes: with the one on screen, the second waiting fills it
+    assert Cache.set_max_bytes(cache, 30) == :ok
+    # and it says so, though nothing was downloaded for it
+    assert %{ready: 2} = await_stats(&(&1.ready < 6))
+    assert Cache.stats(cache).ready == 2
+    assert File.exists?(shown)
+    assert jpgs(dir) == 3
+    assert Fake.calls(agent, :download) == downloads
+    assert :sys.get_state(cache).opts.max_bytes == 30
+
+    manifest = dir |> Path.join("manifest.json") |> File.read!() |> Jason.decode!()
+    # the two waiting, and the one on screen
+    assert length(manifest["entries"]) == 3
+
+    # the photos that went weren't shown: the pass still has every one,
+    # once, within the room there is
+    {ids, _path} =
+      Enum.map_reduce(1..11, shown, fn _, showing ->
+        assert poll(fn ->
+                 stats = Cache.stats(cache)
+                 stats.ready > 0 and not stats.downloading?
+               end)
+
+        assert jpgs(dir) <= 3
+        {:ok, %{asset: %{id: id}, path: path}} = Cache.next(cache, nil, [showing])
+        {id, path}
+      end)
+
+    assert length(Enum.uniq([first | ids])) == 12
+  end
+
+  test "however little room, one photo waits beside those on screen", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..6, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(3)
+
+    Cache.set_max_bytes(cache, 1)
+    assert Cache.stats(cache).ready == 1
+    assert {:ok, %{path: next}} = Cache.next(cache, nil, [shown])
+    assert next != shown
+  end
+
+  test "given less room while a photo is on its way, that photo makes way", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+
+    gate = Fake.gate()
+    Fake.set(agent, &Map.put(&1, :download_gate, gate))
+    {:ok, %{asset: %{id: first}, path: shown}} = Cache.next(cache, nil, [])
+    assert_receive :gate_waiting, 1_000
+
+    # the one on screen and the two waiting are 33 bytes: all there's room for
+    Cache.set_max_bytes(cache, 30)
+    assert Cache.stats(cache).ready == 2
+    downloads = Fake.calls(agent, :download)
+
+    Fake.release(gate)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    assert Cache.stats(cache).ready == 2
+    assert jpgs(dir) == 3
+    assert File.exists?(shown)
+    # the one held back, and it isn't fetched over and over
+    assert Fake.calls(agent, :download) == downloads + 1
+
+    # it wasn't shown: every photo still comes, once
+    {ids, _path} =
+      Enum.map_reduce(1..7, shown, fn _, showing ->
+        assert poll(fn ->
+                 stats = Cache.stats(cache)
+                 stats.ready > 0 and not stats.downloading?
+               end)
+
+        {:ok, %{asset: %{id: id}, path: path}} = Cache.next(cache, nil, [showing])
+        {id, path}
+      end)
+
+    assert length(Enum.uniq(ids)) == 7
+    refute first in ids
+  end
+
+  test "given less room when a new pass has begun, no photo is in the pass twice",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..6, &asset/1))
+    {pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+
+    # a pass that has just begun lists every photo, those waiting too
+    :sys.replace_state(pid, fn state ->
+      waiting = state.ready |> :queue.to_list() |> Enum.map(& &1.asset)
+      %{state | pass: Enum.shuffle(waiting ++ state.pass)}
+    end)
+
+    Cache.set_max_bytes(cache, 1)
+    assert Cache.stats(cache).ready == 1
+    state = :sys.get_state(pid)
+    [%{asset: %{id: waiting}}] = :queue.to_list(state.ready)
+    ids = Enum.map(state.pass, & &1.id)
+    assert ids == Enum.uniq(ids)
+    # every photo is still to come, the one waiting listed as it was
+    assert Enum.sort(ids) == ~w(p1 p2 p3 p4 p5 p6)
+    assert waiting in ids
+  end
+
+  test "started again with less room, the photo on screen counts though it waits too",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+    {:ok, %{path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(3)
+    stop_supervised!(cache)
+
+    # the one last shown is kept, and last among those waiting
+    {_pid, cache} = start_cache(agent, dir, window: 4, max_bytes: 30)
+    assert Cache.stats(cache).ready == 2
+    assert File.exists?(shown)
+    assert jpgs(dir) == 3
+  end
+
+  test "given less room after a restart, the photo on screen isn't put back in the pass",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 3)
+    wait_ready(3)
+    {:ok, %{asset: %{id: first}, path: shown}} = Cache.next(cache, nil, [])
+    wait_ready(3)
+    stop_supervised!(cache)
+
+    # it is kept, and waits last to be shown again
+    {pid, cache} = start_cache(agent, dir, window: 4)
+    assert Cache.stats(cache).ready == 4
+
+    Cache.set_max_bytes(cache, 30)
+    assert Cache.stats(cache).ready == 2
+    assert File.exists?(shown)
+    state = :sys.get_state(pid)
+    # the other one that made way comes next; the one shown stays seen
+    refute first in Enum.map(state.pass, & &1.id)
+    assert Enum.any?(state.seen, &match?({^first, _checksum}, &1))
+  end
+
+  test "started again, it has the limit it was last told, not the one it started with",
+       %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..8, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 6)
+    wait_ready(6)
+    stop_supervised!(cache)
+
+    # its supervisor starts it with the options it first had (room for
+    # three), and it was told more since
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30, limit: fn -> 1_000 end)
+    assert Cache.stats(cache).ready == 6
+    assert :sys.get_state(cache).opts.max_bytes == 1_000
+    stop_supervised!(cache)
+
+    # told nothing yet: as it started
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30, limit: fn -> nil end)
+    assert Cache.stats(cache).ready == 3
+  end
+
+  test "given more room while running, the window fills further", %{tmp_dir: dir} do
+    agent = Fake.start(Enum.map(1..12, &asset/1))
+    {_pid, cache} = start_cache(agent, dir, window: 6, max_bytes: 30)
+    wait_ready(3)
+    assert poll(fn -> not Cache.stats(cache).downloading? end)
+    assert Cache.stats(cache).ready == 3
+
+    assert Cache.set_max_bytes(cache, 1_000) == :ok
+    wait_ready(6)
+    assert jpgs(dir) == 6
   end
 
   test "a stopped cache's photos are discarded, but for the one on screen", %{tmp_dir: dir} do
