@@ -202,6 +202,26 @@ defmodule PictureRail.SetupTest do
               }, ["photo_sources.immich.url is required"]}
   end
 
+  test "a Lightroom album's messages are under its place in the list" do
+    draft =
+      Setup.draft(:photo_source, public(%{}), "lightroom")
+      |> Map.put({"photo_source", "albums"}, [%{"link" => "a"}, %{"link" => "a"}])
+
+    assert draft[{"photo_source", "type"}] == "lightroom"
+
+    messages = [
+      "photo_sources.lightroom.albums.1 is not a Lightroom share link",
+      "photo_sources.lightroom.albums.2 is already in the list",
+      "photo_sources.icloud.albums.1 is not an iCloud shared album link"
+    ]
+
+    assert Setup.field_errors(:photo_source, draft, messages) ==
+             {%{
+                {"photo_source", "albums", 0} => "is not a Lightroom share link",
+                {"photo_source", "albums", 1} => "is already in the list"
+              }, ["photo_sources.icloud.albums.1 is not an iCloud shared album link"]}
+  end
+
   test "secrets in a draft don't show in inspect" do
     refute inspect(%{x: %Secret{value: "hunter2"}}) =~ "hunter2"
   end

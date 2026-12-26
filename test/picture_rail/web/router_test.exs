@@ -535,6 +535,132 @@ defmodule PictureRail.Web.RouterTest do
     end
   end
 
+  describe "Lightroom albums" do
+    @share "https://lightroom.adobe.com/shares/"
+    @short "https://adobe.ly/webTest1"
+
+    defp lightroom(ctx), do: Watcher.current(ctx.watcher).photo_sources["lightroom"].config
+
+    defp post_share(ctx, from, params) do
+      params = Map.merge(%{"_csrf_token" => csrf(from), "type" => "lightroom"}, params)
+      request(ctx, :post, "/settings/photo_source/album", params, from)
+    end
+
+    test "added by either link, switched off, and a link that isn't one refused", ctx do
+      conn = paired(ctx)
+      long = @share <> String.duplicate("0a", 16)
+
+      page = request(ctx, :get, "/settings/photo_source?type=lightroom", nil, conn)
+      assert page.resp_body =~ "Show Lightroom photos"
+      assert page.resp_body =~ "shared with Anyone can view"
+
+      assert page.resp_body =~
+               ~s{href="/settings/photo_source/album?type=lightroom">Add album link</a>}
+
+      adding = request(ctx, :get, "/settings/photo_source/album?type=lightroom", nil, conn)
+      assert adding.resp_body =~ "<h1>Add album link</h1>"
+
+      for link <- ["https://example.com/<x>", "https://photos.icloud.com/shared/album/one"] do
+        wrong = post_share(ctx, adding, %{"name" => "Summer", "link" => link})
+        assert wrong.status == 422
+        assert wrong.resp_body =~ "is not a Lightroom share link"
+        assert wrong.resp_body =~ ~s{name="name" value="Summer"}
+        refute wrong.resp_body =~ "<x>"
+      end
+
+      refute File.exists?(ctx.path)
+
+      # the short link, as the Share button gives it; then the long one
+      added = post_share(ctx, adding, %{"name" => " Summer ", "link" => " #{@short} "})
+      assert redirected_to(added) == "/settings/photo_source?type=lightroom&saved=1"
+      post_share(ctx, adding, %{"name" => "", "link" => long})
+
+      assert lightroom(ctx)["albums"] == [
+               %{"name" => "Summer", "link" => @short, "enabled" => true},
+               %{"name" => "Album 2", "link" => long, "enabled" => true}
+             ]
+
+      again = post_share(ctx, adding, %{"name" => "Again", "link" => @short <> "/"})
+      assert again.status == 422
+      assert again.resp_body =~ "is already in the list"
+
+      # the first one's box unticked: it posts nothing
+      page = request(ctx, :get, "/settings/photo_source?type=lightroom", nil, conn)
+      assert page.resp_body =~ ~s{name="f[photo_source][albums][0][link]" value="#{@short}"}
+
+      form = %{
+        "_csrf_token" => csrf(page),
+        "action" => "save",
+        "type" => "lightroom",
+        "shown" => ["photo_source/enabled", "photo_source/albums"],
+        "f" => %{
+          "photo_source" => %{
+            "enabled" => "true",
+            "albums" => %{
+              "0" => %{"link" => @short},
+              "1" => %{"link" => long, "enabled" => "true"}
+            }
+          }
+        }
+      }
+
+      assert redirected_to(request(ctx, :post, "/settings/photo_source", form, page)) =~ "saved"
+
+      assert saved(ctx)["photo_sources"] == %{
+               "lightroom" => %{
+                 "enabled" => true,
+                 "albums" => [
+                   %{"name" => "Summer", "link" => @short, "enabled" => false},
+                   %{"name" => "Album 2", "link" => long, "enabled" => true}
+                 ]
+               }
+             }
+
+      # the tab says it is on
+      page = request(ctx, :get, "/settings/photo_source?type=immich", nil, conn)
+
+      assert page.resp_body =~
+               ~s{href="/settings/photo_source?type=lightroom">Lightroom <span>on</span>}
+    end
+
+    test "Test opens every album, signed out", ctx do
+      space = String.duplicate("0b", 16)
+      source = %{"albums" => [%{"link" => @share <> space}]}
+      :ok = Watcher.update(%{"photo_sources" => %{"lightroom" => source}}, ctx.watcher)
+      before = File.read!(ctx.path)
+
+      conn = paired(ctx)
+      page = request(ctx, :get, "/settings/photo_source?type=lightroom", nil, conn)
+
+      test = fn ->
+        params = %{
+          "_csrf_token" => csrf(page),
+          "action" => "test",
+          "type" => "lightroom",
+          "shown" => ["photo_source/enabled", "photo_source/albums"],
+          "f" => %{
+            "photo_source" => %{
+              "enabled" => "true",
+              "albums" => %{"0" => %{"link" => @share <> space, "enabled" => "true"}}
+            }
+          }
+        }
+
+        request(ctx, :post, "/settings/photo_source", params, page)
+      end
+
+      PictureRail.AdobeFixture.serve(PictureRail.Lightroom.Source, %{
+        space => [PictureRail.AdobeFixture.album(1, [])]
+      })
+
+      assert test.().resp_body =~ "Connection works"
+
+      PictureRail.AdobeFixture.serve(PictureRail.Lightroom.Source, %{})
+      assert test.().resp_body =~ "Album not found. Is it still shared?"
+      assert File.read!(ctx.path) == before
+    end
+  end
+
   test "the photo sources' form has a tab for each, and says which are on", ctx do
     :ok = Watcher.update(%{"photo_source" => @immich}, ctx.watcher)
     conn = paired(ctx)

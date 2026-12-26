@@ -28,6 +28,7 @@ defmodule PictureRail.View.ConfigTest do
              PictureRail.Paths.uploads_dir(),
              PictureRail.Paths.photo_cache_dir("immich"),
              PictureRail.Paths.photo_cache_dir("icloud"),
+             PictureRail.Paths.photo_cache_dir("lightroom"),
              PictureRail.Paths.photo_cache_dir("uploads"),
              Picture.dir(),
              PhotoLook.dir()

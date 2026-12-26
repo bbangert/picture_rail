@@ -295,4 +295,43 @@ defmodule PictureRail.View.SetupPageTest do
 
     assert SetupPage.link_text(album <> "abcdefgh", 10) == "…/abcdefgh"
   end
+
+  test "Lightroom's albums are listed the same way, by either link" do
+    long = "https://lightroom.adobe.com/shares/" <> String.duplicate("0c", 16)
+    short = "https://adobe.ly/touchTest1"
+
+    source = %{
+      "albums" => [%{"name" => "Trip", "link" => short}, %{"link" => long, "enabled" => false}]
+    }
+
+    public = exposed(%{"photo_sources" => %{"lightroom" => source}}).settings
+    {one, two} = {{"photo_source", "albums", 0}, {"photo_source", "albums", 1}}
+
+    setup = %{
+      section: :photo_source,
+      draft: Setup.draft(:photo_source, public),
+      errors: %{two => "is not a Lightroom share link"},
+      choices: %{},
+      check: nil,
+      message: nil,
+      saving?: false
+    }
+
+    assert SetupPage.field_rows(setup, public, nil) == [
+             {:toggle, {"photo_source", "enabled"}, "Show Lightroom photos", true, nil},
+             {:albums, {"photo_source", "albums"}, "Albums",
+              [
+                {one, "Trip", short, true, nil},
+                {two, "Album 2", long, false, "is not a Lightroom share link"}
+              ], nil}
+           ]
+
+    assert SetupPage.album_rows(setup, one) == [
+             {:text, {"photo_source", "albums", 0, "name"}, "Name", "Trip", true, nil},
+             {:text, {"photo_source", "albums", 0, "link"}, "Album link", "adobe.ly/touchTest1",
+              true, nil}
+           ]
+
+    assert SetupPage.section_summary(:photo_source, %{settings: public}) == "Lightroom"
+  end
 end

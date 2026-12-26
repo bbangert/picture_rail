@@ -1,10 +1,11 @@
 defmodule PictureRail.Immich.Api do
   @moduledoc """
   The Immich calls the photo cache makes, as a behaviour so another server
-  can stand in: a fake one in tests, or iCloud
-  (`PictureRail.ICloud.Client`). `PictureRail.Immich.Client` is the one for
-  Immich; `config` is what the cache's `:config` function took from the
-  settings, and `conn` whatever `connect/1` returns.
+  can stand in: a fake one in tests, iCloud (`PictureRail.ICloud.Client`)
+  or Lightroom (`PictureRail.Lightroom.Client`).
+  `PictureRail.Immich.Client` is the one for Immich; `config` is what the
+  cache's `:config` function took from the settings, and `conn` whatever
+  `connect/1` returns.
   """
 
   alias PictureRail.Immich.{Album, Asset, Client}

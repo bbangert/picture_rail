@@ -59,9 +59,10 @@ defmodule PictureRail.Immich.Cache do
   Timers carry a token, so a stale one is ignored.
 
   It is the process of the Immich photo source (`PictureRail.Immich.Source`)
-  and of the iCloud one (`PictureRail.ICloud.Source`), which passes its own
-  `:api`, `:config`, `:select`, `:label` and `:type`; "Immich" here stands
-  for whichever server it is. `supervised/2` is the child spec both use.
+  and of the iCloud and Lightroom ones (`PictureRail.ICloud.Source`,
+  `PictureRail.Lightroom.Source`), which pass their own `:api`, `:config`,
+  `:select`, `:label` and `:type`; "Immich" here stands for whichever
+  server it is. `supervised/2` is the child spec they all use.
   Status (reported to the `:photos` controller, under `:type`): `:unconfigured`,
   `:connecting`, `:online`, `:offline`, `:invalid_key`,
   `{:missing_permission, message}` or `:no_albums`.

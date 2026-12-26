@@ -7,6 +7,7 @@ A Home Assistant dashboard and photo frame for Nerves touch displays.
   spare the frame's storage) keeps the slideshow going when the network is
   down.
 - Or photos from iCloud shared albums, given just the album's link.
+- Or photos from Adobe Lightroom albums shared by link.
 - Or photos sent straight from a phone: scan the frame's QR code, choose
   photos, and they're on the frame. No server needed.
 - Tap the screen for an LCARS-style panel with every Home Assistant
@@ -259,7 +260,8 @@ navigation. Setup has four sections:
   TEST checks the connection without saving. For iCloud, it's a list
   of shared albums, each with a name, its link and a switch of its own
   ([iCloud shared albums](#icloud-shared-albums)); the link is easiest to
-  paste [from a phone](#from-a-phone-or-laptop). Uploads has nothing to set up: turn it on, save, and add photos from a phone
+  paste [from a phone](#from-a-phone-or-laptop). Lightroom has the same
+  list, of its own links ([Lightroom shared albums](#lightroom-shared-albums)). Uploads has nothing to set up: turn it on, save, and add photos from a phone
   ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
 - **Slideshow & panel**: the photo interval and fade, whether to show
@@ -357,8 +359,8 @@ file is logged and the previous settings stay in use.
 frame shows the photos of every one whose `"enabled"` is `true` (the
 default), mixed: each photo is as likely to come next as any other,
 whichever source it's from. Turn a source off and its settings are kept.
-Immich and iCloud photos are downloaded into memory, which the two share
-when both are on.
+Immich, iCloud and Lightroom photos are downloaded into memory, which
+those that are on share evenly.
 
 Files from earlier versions have one source, as `"photo_source"` with a
 `"type"`, or an `"immich"` section. They still work, and move into
@@ -377,6 +379,10 @@ the link is required: an album without a name is called "Album 1",
 from an earlier version has `"links"` instead, a list of the links alone:
 each is read as such an album, and the frame writes them as `"albums"`
 the next time the albums are changed.
+
+Lightroom shared albums are the same list under `"lightroom"`, with
+Lightroom's links: `"lightroom": {"albums": [{"name": "Summer", "link":
+"https://adobe.ly/...", "enabled": true}]}`.
 
 `home_assistant.ssl_verify` (default `true`) can be set to `false` for a
 self-signed certificate on an `https://` URL.
@@ -446,7 +452,8 @@ and a C compiler.
 A photo source is a module implementing the `PictureRail.PhotoSource`
 behaviour (`PictureRail.Immich.Source` is the example with a server
 behind it, `PictureRail.Uploads.Source` the one with nothing to set up, and
-`PictureRail.ICloud.Source` one that reuses Immich's photo cache):
+`PictureRail.ICloud.Source` and `PictureRail.Lightroom.Source` two that
+reuse Immich's photo cache):
 
 - `type/0` is the name of its section in `photo_sources`, and `label/0`
   its name on the Setup page.
@@ -474,6 +481,7 @@ config :picture_rail,
   photo_sources: [
     PictureRail.Immich.Source,
     PictureRail.ICloud.Source,
+    PictureRail.Lightroom.Source,
     PictureRail.Uploads.Source,
     MySource
   ]
@@ -510,6 +518,38 @@ as soon as you add, change or remove it.
 - Apple has no documented way to read these albums. The frame does what
   the album's web page does, so a change there can break it until Picture
   Rail is updated. The photos already on the frame keep showing.
+
+### Lightroom shared albums
+
+In Lightroom, share the album, let **Anyone can view** it, and copy the
+link. The frame takes the short link the Share button gives
+(`https://adobe.ly/...`) and the long one a browser ends up at
+(`https://lightroom.adobe.com/shares/...`). Photos picked and shared
+without an album work the same way: Adobe keeps them as an album of their
+own. The frame needs no Adobe account.
+
+The albums are a list with names and switches, as for
+[iCloud](#icloud-shared-albums), on the frame and on the [settings
+page](#from-a-phone-or-laptop).
+
+- Anyone who has the link can see the album. Treat it like a password. The
+  frame keeps it in its settings and out of its log.
+- The frame shows the JPEG Adobe makes of each photo, raw files included:
+  1280 pixels on the long side for a screen no larger than that, 2048 for
+  a larger one. A smaller photo comes at its own size.
+- Photos added to an album are noticed within ten minutes, or when the
+  frame is turned. A photo edited in Lightroom shows as edited within a
+  day: the frame lists every album again once a day, and when it starts.
+- A short link is kept as you gave it, and the frame asks Adobe where it
+  leads when it needs to. So a short link and a long one to the same album
+  are both taken; its photos are shown once.
+- An album whose link stops working is left out, and the others keep
+  showing.
+- Videos are left out. Albums shared by invitation only don't work.
+- Adobe has no documented way to read these albums signed out. The frame
+  does what the share's web page does, so a change there can break it
+  until Picture Rail is updated. The photos already on the frame keep
+  showing.
 
 ### Immich API key
 
