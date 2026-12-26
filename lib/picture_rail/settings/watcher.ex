@@ -138,12 +138,15 @@ defmodule PictureRail.Settings.Watcher do
     # as the file is now, not as it was at the last look
     state = load(state)
 
-    case fun.(state.settings) do
+    case run(fun, state.settings) do
       {:ok, sections} when is_map(sections) ->
         handle_call({:update, %Secret{value: sections}}, from, state)
 
       {:error, _reason} = refused ->
         {:reply, refused, state}
+
+      _other ->
+        {:reply, {:error, ["The change couldn't be worked out"]}, state}
     end
   end
 
@@ -167,6 +170,22 @@ defmodule PictureRail.Settings.Watcher do
   def handle_info(:poll, state) do
     Process.send_after(self(), :poll, state.poll_ms)
     if mtime(state.path) != state.mtime, do: {:noreply, load(state)}, else: {:noreply, state}
+  end
+
+  # The caller's function works on what was typed, here in the process
+  # that holds the settings: a mistake in it is the caller's answer, not
+  # the end of this process.
+  defp run(fun, settings) do
+    fun.(settings)
+  rescue
+    error ->
+      # not its message: that can hold what was typed, a key too
+      Logger.error("Settings: a change failed (#{inspect(error.__struct__)})")
+      :failed
+  catch
+    kind, _reason ->
+      Logger.error("Settings: a change failed (#{kind})")
+      :failed
   end
 
   defp load(state) do

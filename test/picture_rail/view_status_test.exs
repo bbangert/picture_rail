@@ -31,6 +31,9 @@ defmodule PictureRail.View.StatusTest do
     assert Status.message(@configured, photos(%{status: :no_albums})) == "No albums found"
     assert Status.message(@configured, photos(%{status: :offline})) == "Immich offline"
 
+    assert Status.message(@configured, photos(%{status: :albums_off}, "icloud")) ==
+             "Every iCloud album is off"
+
     assert Status.message(@configured, photos(%{status: :online, photos: 0})) ==
              "No photos to show"
 

@@ -250,8 +250,9 @@ defmodule PictureRail.PhotoSource do
   source next to a large one doesn't come round all the time. When the one
   picked has nothing ready the others are asked, also when all it has is
   the photo that is on screen already (in `showing`): that one is shown
-  again only when no other source has another. Those that weren't asked
-  are told what's on screen (`c:release/2`).
+  again only when no other source has another. The same goes for a photo
+  that doesn't fit the screen. Those that weren't asked are told what's on
+  screen (`c:release/2`).
   """
   @spec next(PictureRail.PhotoFit.screen(), [Path.t()], atom()) :: {:ok, photo()} | :none
   def next(screen, showing, registry \\ @registry) do
@@ -262,8 +263,6 @@ defmodule PictureRail.PhotoSource do
     |> first_photo(screen, showing, :none)
   end
 
-  # `again`: the photo on screen, which a source asked earlier had nothing
-  # else than.
   @doc false
   # How much a source counts in the draw: its photos, or those it has
   # ready when it doesn't know its photos (offline since it started, with
@@ -271,21 +270,32 @@ defmodule PictureRail.PhotoSource do
   @spec weight(stats()) :: non_neg_integer()
   def weight(stats), do: max(stats.photos, Map.get(stats, :ready, 0))
 
-  defp first_photo([], _screen, _showing, again), do: again
+  # `second`: what a source asked earlier had, and which is only shown
+  # when no other has better: the photo on screen, or one that doesn't
+  # fit the screen (a source with none that fits gives one that doesn't).
+  defp first_photo([], _screen, _showing, second), do: second
 
-  defp first_photo([{pid, module} | rest], screen, showing, again) do
+  defp first_photo([{pid, module} | rest], screen, showing, second) do
     case ask(module, pid, screen, showing) do
-      {:ok, %{path: path} = photo} when rest != [] ->
-        if path in showing,
-          do: first_photo(rest, screen, showing, {:ok, photo}),
+      {:ok, photo} ->
+        if showing?(photo, showing) or not PictureRail.PhotoFit.fits?(photo, screen),
+          do: first_photo(rest, screen, showing, better(second, photo, showing)),
           else: taken(photo, rest, showing)
 
-      {:ok, photo} ->
-        {:ok, photo}
-
       :none ->
-        first_photo(rest, screen, showing, again)
+        first_photo(rest, screen, showing, second)
     end
+  end
+
+  defp showing?(photo, showing), do: Map.get(photo, :path) in showing
+
+  # Of two second choices, one that isn't on screen already.
+  defp better(:none, photo, _showing), do: {:ok, photo}
+
+  defp better({:ok, earlier}, photo, showing) do
+    if showing?(earlier, showing) and not showing?(photo, showing),
+      do: {:ok, photo},
+      else: {:ok, earlier}
   end
 
   defp taken(photo, unasked, showing) do

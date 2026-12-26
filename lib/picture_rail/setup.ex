@@ -499,7 +499,7 @@ defmodule PictureRail.Setup do
       key: "name",
       label: "Name",
       type: :text,
-      max: 40,
+      max: Field.album_name_max(),
       help: "What to call this album"
     }
 

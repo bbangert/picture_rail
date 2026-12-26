@@ -255,6 +255,23 @@ defmodule PictureRail.Web.RouterTest do
            }
   end
 
+  test "a number of seconds no setting can hold is refused, and the settings stay", ctx do
+    conn = paired(ctx)
+    watcher = Process.whereis(ctx.watcher)
+
+    for huge <- ["1e308", "-1e308", "2000000000"] do
+      params = %{
+        "f" => %{"slideshow" => %{"interval_ms" => huge}},
+        "shown" => ["slideshow/interval_ms"]
+      }
+
+      assert save(ctx, conn, "display", params).status == 422
+    end
+
+    assert Process.whereis(ctx.watcher) == watcher
+    refute File.exists?(ctx.path)
+  end
+
   test "albums from the saved source, escaped; unloaded albums are kept", ctx do
     :ok = Watcher.update(%{"photo_source" => @immich}, ctx.watcher)
     conn = paired(ctx)

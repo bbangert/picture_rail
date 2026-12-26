@@ -143,6 +143,12 @@ defmodule PictureRail.Setup.FieldTest do
                 ]
               }}
 
+    # a name keeps as much as its input takes
+    assert [%{"name" => name}] =
+             Field.albums([%{"name" => String.duplicate("é", 60), "link" => "a"}])
+
+    assert String.length(name) == Field.album_name_max()
+
     # a number another album has as its name is skipped
     assert [%{"name" => "Album 2"}, %{"name" => "Album 3"}, %{"name" => "Album 4"}] =
              Field.albums([

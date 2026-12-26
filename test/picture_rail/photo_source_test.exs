@@ -99,6 +99,31 @@ defmodule PictureRail.PhotoSourceTest do
       }
 
     def next(_server, _screen, _showing), do: :none
+
+    def discard do
+      if test = Process.whereis(:photo_source_test_discards), do: send(test, {:discarded, type()})
+      :ok
+    end
+  end
+
+  # One whose photo is as wide as a screen.
+  defmodule WideSource do
+    @behaviour PhotoSource
+
+    defdelegate fields(), to: FakeSource
+    defdelegate validate(config), to: FakeSource
+    defdelegate choices(key, config), to: FakeSource
+    defdelegate check(config), to: FakeSource
+    defdelegate child_spec(opts), to: FakeSource
+    defdelegate stats(server), to: FakeSource
+
+    def type, do: "wide"
+    def label, do: "Wide"
+
+    def next(server, _screen, _showing) do
+      id = Agent.get(server, & &1["photo"])
+      {:ok, %{id: id, path: "/" <> id, width: 1600, height: 1000, clip: nil}}
+    end
   end
 
   defmodule CachedToo do
@@ -249,6 +274,22 @@ defmodule PictureRail.PhotoSourceTest do
     for _ <- 1..20, do: assert({:ok, %{id: "a"}} = PhotoSource.next(nil, ["/b"], registry))
   end
 
+  test "a photo that doesn't fit the screen is shown only when no source has one that does",
+       %{set: set, registry: registry} do
+    screen = {1600, 1000}
+    # the only one there is
+    set.(sources([{FakeSource, "square"}, {KeepingSource, "k"}]))
+    assert {:ok, %{id: "square"}} = PhotoSource.next(screen, [], registry)
+
+    set.(sources([{FakeSource, "square"}, {WideSource, "wide"}]))
+    for _ <- 1..20, do: assert({:ok, %{id: "wide"}} = PhotoSource.next(screen, [], registry))
+    # one that fits and is on screen, or one that doesn't: the other one
+    assert {:ok, %{id: "square"}} = PhotoSource.next(screen, ["/wide"], registry)
+    # any photo will do: both come
+    ids = for _ <- 1..200, do: elem(PhotoSource.next(nil, [], registry), 1).id
+    assert Enum.sort(Enum.uniq(ids)) == ["square", "wide"]
+  end
+
   test "a source with nothing ready leaves it to the others", %{set: set, registry: registry} do
     set.(sources([{FakeSource, "a"}, {CachedSource, nil}]))
     for _ <- 1..20, do: assert({:ok, %{id: "a"}} = PhotoSource.next(nil, [], registry))
@@ -262,13 +303,19 @@ defmodule PictureRail.PhotoSourceTest do
     pid = PhotoSource.running(registry, CachedSource)
 
     # another one: both are started with half
+    Process.register(self(), :photo_source_test_discards)
     set.(sources([{FakeSource, "a"}, {CachedSource, nil}, {CachedToo, nil}]))
     assert share.(CachedSource) == 0.5
     assert share.(CachedToo) == 0.5
     refute Process.alive?(pid)
+    # started again with another share: its photos stay
+    refute_received {:discarded, _type}
 
     set.(sources([{CachedSource, nil, false}, {CachedToo, nil}]))
     assert share.(CachedToo) == 1.0
+    # turned off: they go
+    assert_received {:discarded, "cached"}
+    refute_received {:discarded, _type}
   end
 
   test "the status is the best there is, and the first source's when none works" do
@@ -295,6 +342,29 @@ defmodule PictureRail.PhotoSourceTest do
     assert :c not in firsts
     assert Enum.count(firsts, &(&1 == :b)) > Enum.count(firsts, &(&1 == :a))
     assert List.last(PhotoSource.by_weight([{:c, 0}, {:a, 1}, {:b, 9}])) == :c
+  end
+
+  test "a source left running without the manager knowing of it is replaced", ctx do
+    %{set: set, registry: registry, manager: manager} = ctx
+    sources = :sys.get_state(manager).sources
+
+    # as its supervisor has it, started by an earlier manager
+    spec = %{id: FakeSource, start: {Agent, :start_link, [fn -> %{"photo" => "old"} end]}}
+    {:ok, left} = Supervisor.start_child(sources, spec)
+
+    set.(sources([{FakeSource, "new"}]))
+    refute Process.alive?(left)
+    assert {:ok, %{id: "new"}} = PhotoSource.next(nil, [], registry)
+    assert :sys.get_state(manager).running == %{FakeSource => 1.0}
+
+    # one that stopped and wasn't taken away: the same
+    :ok = Supervisor.terminate_child(sources, FakeSource)
+    :sys.replace_state(manager, &%{&1 | running: %{}})
+    set.(sources([{FakeSource, "newer"}]))
+    assert {:ok, %{id: "newer"}} = PhotoSource.next(nil, [], registry)
+
+    set.(sources([{FakeSource, "newer", false}]))
+    assert PhotoSource.running(registry) == []
   end
 
   test "a source that stopped by itself is started again, and can still be turned off", ctx do

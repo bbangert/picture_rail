@@ -2,6 +2,7 @@ defmodule PictureRail.View.ConfigTest do
   use ExUnit.Case, async: true
 
   alias PictureRail.HA.Picture
+  alias PictureRail.Immich.Cache
   alias PictureRail.PhotoLook
   alias PictureRail.View.Config
 
@@ -35,8 +36,14 @@ defmodule PictureRail.View.ConfigTest do
     # where each source's process keeps its photos
     for source <- PictureRail.PhotoSource.sources() do
       name = :"config_test_#{System.unique_integer([:positive])}"
-      start_supervised!(source.child_spec(name: name, config: %{}))
-      assert :sys.get_state(name).dir in assets.runtime_paths.allowlist
+      start_supervised!(source.child_spec(name: name, config: %{}, share: 0.5))
+      state = :sys.get_state(name)
+      assert state.dir in assets.runtime_paths.allowlist
+
+      # and one that keeps them in memory, within the share it was given
+      if PictureRail.PhotoSource.cached?(source),
+        do: assert(state.opts.max_bytes == Cache.max_bytes(0.5))
+
       stop_supervised!(source.child_spec(name: name, config: %{}).id)
     end
 

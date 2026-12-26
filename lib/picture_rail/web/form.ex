@@ -184,7 +184,7 @@ defmodule PictureRail.Web.Form do
   defp value(%Field{type: :seconds}, raw) do
     case trim(raw) do
       "" -> nil
-      text -> parse(Float.parse(text), text, &round(&1 * 1000))
+      text -> milliseconds(Float.parse(text), text)
     end
   end
 
@@ -194,6 +194,14 @@ defmodule PictureRail.Web.Form do
       text -> text
     end
   end
+
+  # More seconds than a number holds as milliseconds stay as typed, for
+  # the field's check to refuse.
+  @most_seconds 1.0e9
+  defp milliseconds({seconds, ""}, _text) when abs(seconds) <= @most_seconds,
+    do: round(seconds * 1000)
+
+  defp milliseconds(_result, text), do: text
 
   defp parse({number, ""}, _text, fun), do: fun.(number)
   defp parse(_result, text, _fun), do: text

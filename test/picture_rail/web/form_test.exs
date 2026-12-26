@@ -77,6 +77,12 @@ defmodule PictureRail.Web.FormTest do
     assert draft[{"slideshow", "interval_ms"}] == 1_500
     # kept as text, for validation to reject
     assert draft[{"slideshow", "fade_ms"}] == "x"
+
+    # more than a number of milliseconds holds: text as well
+    huge = put_in(params, ["f", "slideshow", "fade_ms"], "1e308")
+    assert is_binary(Form.draft(:display, huge, public(%{}))[{"slideshow", "fade_ms"}])
+    huge = put_in(params, ["f", "slideshow", "fade_ms"], "-1e308")
+    assert is_binary(Form.draft(:display, huge, public(%{}))[{"slideshow", "fade_ms"}])
     assert draft[{"cache", "window"}] == 30
     assert draft[{"cache", "include_live_photos"}] == false
   end
