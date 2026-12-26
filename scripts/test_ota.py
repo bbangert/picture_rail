@@ -96,6 +96,11 @@ class Fixtures(unittest.TestCase):
             locked.mkdir(parents=True)
             (locked / "file").write_text("built")
             locked.chmod(0o500)
+            closed = work / "closed/below"
+            closed.mkdir(parents=True)
+            (closed / "file").write_text("built")
+            closed.chmod(0)
+            closed.parent.chmod(0)
         self.assertFalse(work.exists())
         with self.assertRaises(RuntimeError):
             with build.work_folder(False) as failed:
@@ -139,13 +144,18 @@ class Fixtures(unittest.TestCase):
         work = self.root / "work"
         (work / "provenance.json").parent.mkdir(parents=True)
         (work / "provenance.json").write_text("{}")
-        for stop in (KeyboardInterrupt, SystemExit(143)):
+        out = self.root / "out"
+        out.mkdir()
+        (out / "provenance.json").write_text("the last build's")
+        for stop in (KeyboardInterrupt, SystemExit(143), OSError("no room")):
             with patch.object(Path, "read_bytes", side_effect=stop):
                 with self.assertRaises(build.Undelivered):
                     with build.work_folder(False) as made:
-                        build.deliver(work, self.root / "out")
+                        build.deliver(work, out)
             self.assertTrue(made.is_dir())
             made.rmdir()
+            # and the copy from before is as it was
+            self.assertEqual((out / "provenance.json").read_text(), "the last build's")
 
     def test_a_failed_step_leaves_nothing_running(self):
         build = self.ota_build()
@@ -166,17 +176,19 @@ class Fixtures(unittest.TestCase):
         build = self.ota_build()
         seen = []
 
+        signals = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
         def removal(path, **_options):
-            seen.append(signal.getsignal(signal.SIGTERM))
+            seen.extend(signal.getsignal(number) for number in signals)
             os.rmdir(path)
 
-        before = signal.getsignal(signal.SIGTERM)
+        before = [signal.getsignal(number) for number in signals]
         with patch.object(shutil, "rmtree", removal):
             with build.work_folder(False) as work:
                 pass
-        self.assertEqual(seen, [signal.SIG_IGN])
+        self.assertEqual(seen, [signal.SIG_IGN] * 3)
         self.assertFalse(work.exists())
-        self.assertEqual(signal.getsignal(signal.SIGTERM), before)
+        self.assertEqual([signal.getsignal(number) for number in signals], before)
 
     def test_a_stopped_build_removes_its_folder_and_what_it_started(self):
         script = Path(__file__).with_name("ota-build")

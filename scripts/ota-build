@@ -153,12 +153,20 @@ def work_folder(keep):
     """
     work = Path(tempfile.mkdtemp(prefix="rail-"))
 
-    def writable(remove, path, _error):
+    tried = set()
+
+    def writable(failed, path, error):
         # some trees are unpacked read-only; a link is never followed
+        if path in tried:
+            raise error[1]
+        tried.add(path)
         os.chmod(os.path.dirname(path), stat.S_IRWXU)
-        if not os.path.islink(path):
+        if os.path.islink(path) or not os.path.isdir(path):
+            os.unlink(path)
+        else:
+            # it could not be opened, listed or removed: all of it again
             os.chmod(path, stat.S_IRWXU)
-        remove(path)
+            shutil.rmtree(path, onerror=writable)
 
     # a build that is told to stop removes its folder as one that fails does
     before = {number: signal.signal(number, stopped) for number in (signal.SIGTERM, signal.SIGHUP)}
@@ -169,6 +177,7 @@ def work_folder(keep):
         raise
     finally:
         # told to stop again while it removes the folder, it finishes that first
+        interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
         for number in before:
             signal.signal(number, signal.SIG_IGN)
         if not keep:
@@ -177,7 +186,7 @@ def work_folder(keep):
             except OSError as error:
                 # the build's own outcome is what the caller hears of
                 print(f"Could not remove {work}: {error}", file=sys.stderr)
-        for number, handler in before.items():
+        for number, handler in {**before, signal.SIGINT: interrupt}.items():
             signal.signal(number, handler)
 
 
@@ -208,10 +217,12 @@ def deliver(work, output):
     try:
         output.mkdir(mode=0o700, parents=True, exist_ok=True)
         for path in found:
-            copy = output / path.name
-            copy.unlink(missing_ok=True)
-            with open(copy, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as to:
+            # an earlier copy stays until the new one is whole
+            part = output / (path.name + ".part")
+            part.unlink(missing_ok=True)
+            with open(part, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as to:
                 to.write(path.read_bytes())
+            os.replace(part, output / path.name)
     except BaseException as error:
         # stopped part way as much as refused: the build is not lost with the copy
         raise Undelivered(f"{error!r}; the build is still in {work}") from error
