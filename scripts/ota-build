@@ -161,7 +161,9 @@ def work_folder(keep):
         if path in tried:
             raise error[1]
         tried.add(path)
-        os.chmod(os.path.dirname(path), stat.S_IRWXU)
+        # never the folder the work folder is in: that is not this build's
+        if Path(path) != work:
+            os.chmod(os.path.dirname(path), stat.S_IRWXU)
         if os.path.islink(path) or not os.path.isdir(path):
             os.unlink(path)
         else:

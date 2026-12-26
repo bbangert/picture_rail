@@ -111,6 +111,19 @@ class Fixtures(unittest.TestCase):
         self.assertTrue(kept.is_dir())
         kept.rmdir()
 
+    def test_work_folder_removal_leaves_its_parent_as_it_is(self):
+        build = self.ota_build()
+        parent = self.root / "tmp"
+        parent.mkdir()
+        parent.chmod(0o1777)
+        with patch.object(tempfile, "mkdtemp", lambda **_options: str(parent / "rail-closed")):
+            (parent / "rail-closed").mkdir()
+            with build.work_folder(False) as work:
+                (work / "file").write_text("built")
+                work.chmod(0)
+        self.assertFalse(work.exists())
+        self.assertEqual(parent.stat().st_mode & 0o7777, 0o1777)
+
     def test_work_folder_removal_follows_no_link(self):
         build = self.ota_build()
         outside = self.root / "outside"
