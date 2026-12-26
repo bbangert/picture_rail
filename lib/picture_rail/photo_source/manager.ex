@@ -20,7 +20,8 @@ defmodule PictureRail.PhotoSource.Manager do
   but isn't online keeps the limit it has: it couldn't download again
   what a smaller one would delete. While one is still connecting, the
   shares are even. When a source that keeps photos is turned on or off,
-  they are even again until the next count.
+  they are even again until the next count, for every source: the memory
+  there is comes before the photos of one that is offline.
 
   A source that stops by itself is the supervisor's to start again: it
   runs there under its module as its id, so this stops the right one
@@ -259,10 +260,12 @@ defmodule PictureRail.PhotoSource.Manager do
 
     state = Enum.reduce(stats, state, &told_again/2)
 
+    # (a count can be nil, which a filter in `for` would take for false)
     counts =
-      for {module, {_pid, stats}} <- stats, count = count(stats), count != :keep, into: %{} do
-        {module, count}
-      end
+      stats
+      |> Enum.map(fn {module, {_pid, stats}} -> {module, count(stats)} end)
+      |> Enum.reject(fn {_module, count} -> count == :keep end)
+      |> Map.new()
 
     held = for {module, bytes} <- state.limits, not is_map_key(counts, module), do: bytes
     wanted = shares(counts, max(state.total_bytes - Enum.sum(held), 0))
@@ -280,7 +283,8 @@ defmodule PictureRail.PhotoSource.Manager do
   end
 
   # What a source counts for: its photos; `nil` while it is finding out;
-  # `:keep` when it has photos and can't get others.
+  # `:keep` when it has photos and can't get others, or didn't say.
+  defp count(nil), do: :keep
   defp count(%{status: :online} = stats), do: PhotoSource.weight(stats)
 
   defp count(stats) do
@@ -300,7 +304,8 @@ defmodule PictureRail.PhotoSource.Manager do
   defp stats(module, pid) do
     module.stats(pid)
   catch
-    :exit, _reason -> PhotoSource.unconfigured_stats()
+    # busy or stopping: not a source without photos
+    :exit, _reason -> nil
   end
 
   defp describe(shares) do

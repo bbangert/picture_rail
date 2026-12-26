@@ -378,13 +378,8 @@ defmodule PictureRail.PhotoSourceTest do
     limits = fn -> {cached(registry, CachedSource), cached(registry, CachedToo)} end
     assert limits.() == {{0.5, []}, {0.5, []}}
 
-    # not counted yet: as they are
-    count(large, 0, %{status: :connecting})
-    count(small, 2)
-    rebalance(manager)
-    assert limits.() == {{0.5, []}, {0.5, []}}
-
     # a library beside two photos: the two keep the least there is
+    count(small, 2)
     count(large, 4000)
     rebalance(manager)
     assert limits.() == {{0.5, [36 * @mb]}, {0.5, [4 * @mb]}}
@@ -399,7 +394,35 @@ defmodule PictureRail.PhotoSourceTest do
     count(small, 1000)
     rebalance(manager)
     assert limits.() == {{0.5, [36 * @mb, 30 * @mb]}, {0.5, [4 * @mb, 10 * @mb]}}
+
+    # one is finding out what it has (another server, say): even until then
+    count(large, 0, %{status: :connecting, ready: 0})
+    rebalance(manager)
+
+    assert limits.() ==
+             {{0.5, [36 * @mb, 30 * @mb, 20 * @mb]}, {0.5, [4 * @mb, 10 * @mb, 20 * @mb]}}
+
     assert PhotoSource.running(registry) == pids
+  end
+
+  test "a source that keeps no photos has no part in it, nor one that doesn't answer", ctx do
+    %{set: set, registry: registry, manager: manager} = ctx
+    {large, small} = {counted(), counted()}
+    settings = counted_sources([{CachedSource, large}, {CachedToo, small}])
+    fake = sources([{FakeSource, "a"}]).photo_sources
+    set.(%{settings | photo_sources: Map.merge(settings.photo_sources, fake)})
+
+    count(large, 4000)
+    count(small, 2)
+    rebalance(manager)
+    assert cached(registry, CachedSource) == {0.5, [36 * @mb]}
+    assert PhotoSource.limit(FakeSource, PhotoSource.running(registry, FakeSource), 1) == :ok
+
+    # its stats can't be read: it keeps what it has, and so does the other
+    Agent.stop(small)
+    count(large, 10)
+    rebalance(manager)
+    assert cached(registry, CachedSource) == {0.5, [36 * @mb]}
   end
 
   test "a source with photos that can't get others keeps its room", ctx do
@@ -473,9 +496,9 @@ defmodule PictureRail.PhotoSourceTest do
 
     PhotoSource.Supervisor.refresh(name)
     assert poll(fn -> cached(registry2, CachedSource) == {0.5, [36 * @mb]} end)
-    Process.sleep(60)
-    # and not told the same again each time
-    assert cached(registry2, CachedSource) == {0.5, [36 * @mb]}
+    # and again, without being told the same each time
+    count(small, 4000)
+    assert poll(fn -> cached(registry2, CachedSource) == {0.5, [36 * @mb, 20 * @mb]} end)
     assert PhotoSource.running(registry) == []
   end
 
@@ -510,7 +533,7 @@ defmodule PictureRail.PhotoSourceTest do
                %{a: 27 * @mb, b: 9 * @mb, c: 4 * @mb}
 
       # taking the floor from the others can put one of them under it too
-      assert Manager.shares(%{a: 9000, b: 1000, c: 1}, 40 * @mb) ==
+      assert Manager.shares(%{a: 9000, b: 1020, c: 1}, 40 * @mb) ==
                %{a: 32 * @mb, b: 4 * @mb, c: 4 * @mb}
 
       # less to share than a floor each: evenly

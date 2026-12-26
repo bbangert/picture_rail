@@ -397,7 +397,7 @@ defmodule PictureRail.Immich.CacheTest do
     assert jpgs(dir) == 7
     downloads = Fake.calls(agent, :download)
 
-    # each is 11 bytes: with the one on screen, the third fills it
+    # each is 11 bytes: the third fills it, and the one on screen stays
     assert Cache.set_max_bytes(cache, 30) == :ok
     assert Cache.stats(cache).ready == 3
     assert File.exists?(shown)
