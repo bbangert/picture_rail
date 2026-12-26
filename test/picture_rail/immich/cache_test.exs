@@ -769,7 +769,14 @@ defmodule PictureRail.Immich.CacheTest do
       Enum.reduce(1..3, MapSet.new(), fn _, downloaded ->
         before = on_disk(dir)
         {:ok, _} = Cache.next(cache)
-        wait_ready(2)
+
+        # asked, not read from the reports: one sent before the restart's
+        # window was full would end the wait with the download still to come
+        assert poll(fn ->
+                 stats = Cache.stats(cache)
+                 stats.ready >= 2 and not stats.downloading?
+               end)
+
         MapSet.union(downloaded, MapSet.difference(on_disk(dir), before))
       end)
 

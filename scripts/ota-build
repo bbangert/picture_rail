@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Prepare an isolated Nerves system from reviewed, tracked inputs."""
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import secrets
 import os
+import stat
 from pathlib import Path
 import shutil
+import signal
 import tarfile
 import release_inventory
 import subprocess
@@ -134,6 +138,149 @@ def artifacts(work):
     return own
 
 
+class Undelivered(Exception):
+    """The build worked and its files could not be copied out: its folder stays."""
+
+
+def stopped(number, _frame):
+    raise SystemExit(128 + number)
+
+
+@contextlib.contextmanager
+def work_folder(keep):
+    """A new folder to build in, removed afterwards unless it is to be kept.
+
+    A build leaves tens of gigabytes there, and a failed or stopped one as much.
+    """
+    work = Path(tempfile.mkdtemp(prefix="rail-"))
+
+    tried = set()
+
+    def writable(failed, path, error):
+        # some trees are unpacked read-only; a link is never followed
+        if path in tried:
+            raise error[1]
+        tried.add(path)
+        # never the folder the work folder is in: that is not this build's
+        if Path(path) != work:
+            os.chmod(os.path.dirname(path), stat.S_IRWXU)
+        if os.path.islink(path) or not os.path.isdir(path):
+            os.unlink(path)
+        else:
+            # it could not be opened, listed or removed: all of it again
+            os.chmod(path, stat.S_IRWXU)
+            shutil.rmtree(path, onerror=writable)
+
+    # a build that is told to stop removes its folder as one that fails does
+    before = {number: signal.signal(number, stopped) for number in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield work
+    except Undelivered:
+        keep = True
+        raise
+    finally:
+        # told to stop again while it removes the folder, it finishes that first
+        interrupt = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        for number in before:
+            signal.signal(number, signal.SIG_IGN)
+        if not keep:
+            try:
+                shutil.rmtree(work, onerror=writable)
+            except OSError as error:
+                # the build's own outcome is what the caller hears of
+                print(f"Could not remove {work}: {error}", file=sys.stderr)
+        for number, handler in {**before, signal.SIGINT: interrupt}.items():
+            signal.signal(number, handler)
+
+
+def run(command, **options):
+    """Run a build step with whatever it starts, so that none of it outlives the step.
+
+    What a step leaves running would go on writing into a folder being removed.
+    """
+    step = subprocess.Popen(command, start_new_session=True, **options)
+    try:
+        status = step.wait()
+    finally:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(step.pid, signal.SIGKILL)
+        step.wait()
+    if status:
+        raise subprocess.CalledProcessError(status, command)
+
+
+MADE = ("picture_rail.fw", "provenance.json", "baseline.json")
+
+
+def publish(output, parts):
+    """Make the folder hold this build's files and none of another's.
+
+    One build at a time, and all or nothing: what an earlier build left under
+    these names is set aside first and put back if a rename fails, and a stop
+    waits until the folder is whole. A firmware is then never beside the record
+    of another build.
+    """
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    folder = os.open(output, os.O_RDONLY)
+    aside, placed = [], []
+    held = None
+    try:
+        # the wait for another build can be stopped; only the renames can't
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        held = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+        try:
+            for name in MADE:
+                if (output / name).exists():
+                    handle, kept = tempfile.mkstemp(prefix=name + ".", suffix=".before", dir=output)
+                    os.close(handle)
+                    os.replace(output / name, kept)
+                    aside.append((kept, output / name))
+            for part, name in parts:
+                os.replace(part, name)
+                placed.append(name)
+        except BaseException:
+            for name in placed:
+                name.unlink(missing_ok=True)
+            for kept, name in aside:
+                os.replace(kept, name)
+            raise
+        for kept, _name in aside:
+            os.unlink(kept)
+    finally:
+        os.close(folder)
+        if held is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
+def deliver(work, output):
+    """Copy what a build made out of its work folder: the firmware and its record.
+
+    A private build's firmware holds what only the owner may read.
+    """
+    found, parts = [], []
+    try:
+        # from the first look for its files on, a stop keeps the build
+        found = [*work.glob("_build/*/nerves/images/picture_rail.fw"),
+                 *(work / name for name in ("provenance.json", "baseline.json"))]
+        found = [path for path in found if path.is_file()]
+        output.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for path in found:
+            # an earlier copy stays until the new ones are whole, each in a file of
+            # this build's own (made for its owner alone) that no other build writes
+            handle, part = tempfile.mkstemp(prefix=path.name + ".", suffix=".part", dir=output)
+            parts.append((part, output / path.name))
+            with open(handle, "wb") as to:
+                to.write(path.read_bytes())
+        publish(output, parts)
+    except BaseException as error:
+        for part, _name in parts:
+            with contextlib.suppress(OSError):
+                os.unlink(part)
+        # stopped part way as much as refused: the build is not lost with the copy
+        raise Undelivered(f"{error!r}; the build is still in {work}") from error
+    return [output / path.name for path in found]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=BASES)
@@ -146,7 +293,22 @@ def main():
     choice.add_argument("--export", type=Path)
     choice.add_argument("--skip-export", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--output", type=Path,
+                        help="copy the firmware and its record here, then remove the work folder")
+    parser.add_argument("--keep-work", action="store_true",
+                        help="keep the work folder, as legal-info and the source bundle need")
     args = parser.parse_args()
+    # a runner of the candidate workflow is thrown away with all it holds
+    if os.environ.get("GITHUB_ACTIONS") == "true" and not args.output:
+        args.keep_work = True
+    if not (args.prepare_only or args.output or args.keep_work):
+        parser.error("supply --output DIRECTORY, or --keep-work to keep the build's folder")
+    if args.candidate and args.profile != "release":
+        parser.error("candidates must be clean")
+    if args.target == "frame156" and not (args.candidate or args.baseline or args.prepare_only):
+        parser.error("FRAME156 requires --baseline")
+    if args.output and args.output.exists() and not args.output.is_dir():
+        parser.error("--output names something that is not a directory")
     if shutil.which("mise") and "/shims/" in (shutil.which("mix") or ""):
         tools = json.loads(subprocess.check_output(["mise", "env", "--json"], cwd=HERE.parent))
         for key in ("PATH", "MIX_HOME", "MIX_ARCHIVES"):
@@ -168,8 +330,18 @@ def main():
             print("Warning: losing local hardware files may prevent reinstall.", file=sys.stderr)
     elif any([args.identity, args.inputs, args.export, args.skip_export]):
         parser.error("release builds reject owner inputs")
+    else:
+        files = None
 
-    work = Path(tempfile.mkdtemp(prefix="rail-"))
+    # the caller of --prepare-only goes on to use the folder, and removes it
+    with work_folder(args.keep_work or args.prepare_only) as work:
+        build(args, work, system, variable, files)
+        if args.output and not args.prepare_only:
+            for path in deliver(work, args.output):
+                print(path, flush=True)
+
+
+def build(args, work, system, variable, files):
     dest = work / system.name
     prepare(system, dest, args.target, args.profile)
     if args.profile == "private":
@@ -199,15 +371,13 @@ def main():
     print(work, flush=True)
     if args.prepare_only:
         return
-    if args.candidate and args.profile != "release":
-        parser.error("candidates must be clean")
     app = application_snapshot(work)
     provenance(work, args.target)
     env = dict(os.environ, MIX_TARGET=args.target, MIX_ENV="prod",
                RAIL_PROFILE=args.profile, MIX_BUILD_ROOT=str(work / "_build"),
                NERVES_ARTIFACTS_DIR=str(artifacts(work)), **{variable: str(dest)})
     def mix(*args):
-        subprocess.run(["mix", *args], cwd=app, env=env, check=True)
+        run(["mix", *args], cwd=app, env=env)
 
     mix("deps.get", "--check-locked")
     mix("compile", "--warnings-as-errors")
@@ -216,8 +386,6 @@ def main():
         if args.candidate:
             (work / "baseline.json").write_bytes(baseline.descriptor(dest, build))
             return
-        if not args.baseline:
-            parser.error("FRAME156 requires --baseline")
         overlay = work / "overlay/etc/rail"
         baseline.install(dest, build, args.baseline, overlay)
         env["RAIL_BASELINE"] = (overlay / "baseline.id").read_text().strip()

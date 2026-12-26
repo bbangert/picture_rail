@@ -11,7 +11,9 @@ the only protection. Keep the GitHub account and release permissions tight.
 1. Review a clean FRAME156 candidate and keep its exact baseline.json. Every
    release must reproduce it. A kernel or module change produces a new
    baseline and requires a new private installation.
-2. Run the isolated build per target. Use the same new stable version for
+2. Run the isolated build per target with `--keep-work`: the next step
+   reads the folder it prints. Remove that folder once the bundle is made;
+   each holds tens of gigabytes. Use the same new stable version for
    application and tag. Name the files `pf1007l-VERSION.fw` and
    `rk3326_frame156-BASELINEID-VERSION.fw`. Omitting a target pauses its
    updates. A later release must include that target to reach those devices.

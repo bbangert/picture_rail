@@ -40,7 +40,7 @@ frame() { ssh "${SSH_OPTIONS[@]}" "root@$FRAME" "$1"; }
 running() {
   local answer
   answer=$(frame 'Nerves.Runtime.KV.reload(); IO.puts("uuid=" <> Nerves.Runtime.KV.get_active("nerves_fw_uuid") <> " validated=" <> to_string(Nerves.Runtime.KV.get("nerves_fw_validated")))' 2>/dev/null) || return 1
-  answer=$(printf '%s' "$answer" | tr -d '\r' | grep -m1 -o '^uuid=[0-9a-fA-F-]\{1,\} validated=[01]\{0,1\}$') || return 1
+  answer=$(printf '%s' "$answer" | tr -d '\r' | grep -m1 -o 'uuid=[0-9a-fA-F-]\{1,\} validated=[01]\{0,1\}$') || return 1
   printf '%s\n' "$answer"
 }
 
