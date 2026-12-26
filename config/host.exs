@@ -44,4 +44,7 @@ if config_env() == :test do
 
   config :picture_rail, PictureRail.ICloud.Source,
     req_options: [plug: {Req.Test, PictureRail.ICloud.Source}]
+
+  config :picture_rail, PictureRail.Lightroom.Source,
+    req_options: [plug: {Req.Test, PictureRail.Lightroom.Source}]
 end

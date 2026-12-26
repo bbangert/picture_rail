@@ -25,6 +25,7 @@ config :picture_rail,
   photo_sources: [
     PictureRail.Immich.Source,
     PictureRail.ICloud.Source,
+    PictureRail.Lightroom.Source,
     PictureRail.Uploads.Source
   ]
 

@@ -427,7 +427,7 @@ defmodule PictureRail.PhotoSourceTest do
   test "module lookup by type" do
     assert PhotoSource.module_for("immich") == {:ok, PictureRail.Immich.Source}
     assert PhotoSource.module_for("nope") == :error
-    assert PhotoSource.types() == ["immich", "icloud", "uploads"]
+    assert PhotoSource.types() == ["immich", "icloud", "lightroom", "uploads"]
     assert PhotoSource.status_message(FakeSource, :weird) == nil
     assert [%{key: "enabled", type: :toggle, default: true} | _] = PhotoSource.fields(FakeSource)
     assert PhotoSource.cached?(PictureRail.Immich.Source)
