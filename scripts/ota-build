@@ -207,6 +207,46 @@ def run(command, **options):
         raise subprocess.CalledProcessError(status, command)
 
 
+MADE = ("picture_rail.fw", "provenance.json", "baseline.json")
+
+
+def publish(output, parts):
+    """Make the folder hold this build's files and none of another's.
+
+    One build at a time, and all or nothing: what an earlier build left under
+    these names is set aside first and put back if a rename fails, and a stop
+    waits until the folder is whole. A firmware is then never beside the record
+    of another build.
+    """
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    folder = os.open(output, os.O_RDONLY)
+    held = signal.pthread_sigmask(signal.SIG_BLOCK, signals)
+    aside, placed = [], []
+    try:
+        fcntl.flock(folder, fcntl.LOCK_EX)
+        try:
+            for name in MADE:
+                if (output / name).exists():
+                    handle, kept = tempfile.mkstemp(prefix=name + ".", suffix=".before", dir=output)
+                    os.close(handle)
+                    os.replace(output / name, kept)
+                    aside.append((kept, output / name))
+            for part, name in parts:
+                os.replace(part, name)
+                placed.append(name)
+        except BaseException:
+            for name in placed:
+                name.unlink(missing_ok=True)
+            for kept, name in aside:
+                os.replace(kept, name)
+            raise
+        for kept, _name in aside:
+            os.unlink(kept)
+    finally:
+        os.close(folder)
+        signal.pthread_sigmask(signal.SIG_SETMASK, held)
+
+
 def deliver(work, output):
     """Copy what a build made out of its work folder: the firmware and its record.
 
@@ -225,14 +265,7 @@ def deliver(work, output):
             parts.append((part, output / path.name))
             with open(handle, "wb") as to:
                 to.write(path.read_bytes())
-        # one build's files at a time, so the firmware there is with its own record
-        folder = os.open(output, os.O_RDONLY)
-        try:
-            fcntl.flock(folder, fcntl.LOCK_EX)
-            for part, name in parts:
-                os.replace(part, name)
-        finally:
-            os.close(folder)
+        publish(output, parts)
     except BaseException as error:
         for part, _name in parts:
             with contextlib.suppress(OSError):

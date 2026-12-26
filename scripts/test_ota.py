@@ -242,6 +242,47 @@ class Fixtures(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in shared.iterdir()),
                          ["picture_rail.fw", "picture_rail.fw.other.part", "provenance.json"])
 
+    def test_an_output_folder_holds_one_build_and_no_part_of_another(self):
+        build = self.ota_build()
+        out = self.root / "out"
+        out.mkdir()
+        (out / "picture_rail.fw").write_bytes(b"a full build's")
+        (out / "provenance.json").write_text("a full build's")
+        # a candidate makes no firmware: the one there would be beside its record
+        work = self.root / "work"
+        work.mkdir()
+        (work / "provenance.json").write_text("a candidate's")
+        (work / "baseline.json").write_text("{}")
+        build.deliver(work, out)
+        self.assertEqual(sorted(path.name for path in out.iterdir()), ["baseline.json", "provenance.json"])
+        self.assertEqual((out / "provenance.json").read_text(), "a candidate's")
+
+    def test_a_rename_that_fails_puts_the_folder_back_as_it_was(self):
+        build = self.ota_build()
+        out = self.root / "out"
+        out.mkdir()
+        (out / "picture_rail.fw").write_bytes(b"the last build's")
+        (out / "provenance.json").write_text("the last build's")
+        work = self.root / "work"
+        image = work / "_build/pf1007l_prod/nerves/images/picture_rail.fw"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"new")
+        (work / "provenance.json").write_text("new")
+        replace = os.replace
+
+        def refuse(source, to):
+            # the firmware goes in, and then its record does not
+            if str(source).endswith(".part") and Path(to).name == "provenance.json":
+                raise OSError("no room")
+            replace(source, to)
+
+        with patch.object(os, "replace", refuse):
+            with self.assertRaises(build.Undelivered):
+                build.deliver(work, out)
+        self.assertEqual(sorted(path.name for path in out.iterdir()), ["picture_rail.fw", "provenance.json"])
+        self.assertEqual((out / "picture_rail.fw").read_bytes(), b"the last build's")
+        self.assertEqual((out / "provenance.json").read_text(), "the last build's")
+
     def test_two_builds_copy_out_one_after_the_other(self):
         import fcntl
         import threading
