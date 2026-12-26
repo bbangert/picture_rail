@@ -174,6 +174,8 @@ defmodule PictureRail.ICloud.Source do
       dir: PictureRail.Paths.photo_cache_dir(type()),
       max_bytes: Cache.max_bytes(Keyword.get(opts, :share, 1.0)),
       config: &icloud/1,
+      # running without anything to connect with: every album is off
+      unset_status: :albums_off,
       # the client lists only the albums it was given
       select: fn albums, _config -> albums end
     )
@@ -187,6 +189,7 @@ defmodule PictureRail.ICloud.Source do
 
   @impl PictureRail.PhotoSource
   def status_message(:no_albums), do: "The iCloud album link doesn't open"
+  def status_message(:albums_off), do: "Every iCloud album is off"
   def status_message(_status), do: nil
 
   @doc """

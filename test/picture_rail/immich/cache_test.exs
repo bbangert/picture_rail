@@ -162,7 +162,7 @@ defmodule PictureRail.Immich.CacheTest do
         backoff_max_ms: 40,
         download_retry_ms: Keyword.get(opts, :download_retry_ms, 20),
         album_poll_ms: Keyword.get(opts, :album_poll_ms, 60_000)
-      ] ++ Keyword.take(opts, [:max_bytes, :label])
+      ] ++ Keyword.take(opts, [:max_bytes, :label, :unset_status])
 
     pid = start_supervised!({Cache, opts}, id: opts[:name])
     {pid, opts[:name]}
@@ -460,6 +460,13 @@ defmodule PictureRail.Immich.CacheTest do
     assert %{status: :unconfigured, ready: 0} = Cache.stats(cache)
     assert Cache.next(cache, nil, [shown]) == :none
     assert jpgs(dir) == 1 and File.exists?(shown)
+    stop_supervised!(cache)
+
+    # a source can have its own word for running with nothing to show
+    {_pid, cache} =
+      start_cache(agent, dir, window: 3, settings: current, unset_status: :albums_off)
+
+    assert %{status: :albums_off, ready: 0} = Cache.stats(cache)
   end
 
   test "photos larger than max_bytes are still shown", %{tmp_dir: dir} do
@@ -755,9 +762,13 @@ defmodule PictureRail.Immich.CacheTest do
     agent = Fake.start(Enum.map(1..3, &asset/1), formats: %{"p2" => {:error, :offline}})
     {_pid, cache} = start_cache(agent, dir)
 
-    await_stats(&(&1.ready >= 2))
+    # every report on the way there, not only the last
+    await_stats(fn stats ->
+      assert stats.status != :offline
+      stats.ready >= 2
+    end)
+
     assert Cache.stats(cache).status == :online
-    refute_received {:stats, %{status: :offline}}
   end
 
   test "a photo that keeps timing out doesn't stop the next passes", %{tmp_dir: dir} do

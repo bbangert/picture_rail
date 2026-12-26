@@ -99,6 +99,31 @@ defmodule PictureRail.PhotoSourceTest do
       }
 
     def next(_server, _screen, _showing), do: :none
+
+    def discard do
+      if test = Process.whereis(:photo_source_test_discards), do: send(test, {:discarded, type()})
+      :ok
+    end
+  end
+
+  # One whose photo is as wide as a screen.
+  defmodule WideSource do
+    @behaviour PhotoSource
+
+    defdelegate fields(), to: FakeSource
+    defdelegate validate(config), to: FakeSource
+    defdelegate choices(key, config), to: FakeSource
+    defdelegate check(config), to: FakeSource
+    defdelegate child_spec(opts), to: FakeSource
+    defdelegate stats(server), to: FakeSource
+
+    def type, do: "wide"
+    def label, do: "Wide"
+
+    def next(server, _screen, _showing) do
+      id = Agent.get(server, & &1["photo"])
+      {:ok, %{id: id, path: "/" <> id, width: 1600, height: 1000, clip: nil}}
+    end
   end
 
   defmodule CachedToo do
@@ -249,6 +274,22 @@ defmodule PictureRail.PhotoSourceTest do
     for _ <- 1..20, do: assert({:ok, %{id: "a"}} = PhotoSource.next(nil, ["/b"], registry))
   end
 
+  test "a photo that doesn't fit the screen is shown only when no source has one that does",
+       %{set: set, registry: registry} do
+    screen = {1600, 1000}
+    # the only one there is
+    set.(sources([{FakeSource, "square"}, {KeepingSource, "k"}]))
+    assert {:ok, %{id: "square"}} = PhotoSource.next(screen, [], registry)
+
+    set.(sources([{FakeSource, "square"}, {WideSource, "wide"}]))
+    for _ <- 1..20, do: assert({:ok, %{id: "wide"}} = PhotoSource.next(screen, [], registry))
+    # one that fits and is on screen, or one that doesn't: the other one
+    assert {:ok, %{id: "square"}} = PhotoSource.next(screen, ["/wide"], registry)
+    # any photo will do: both come
+    ids = for _ <- 1..200, do: elem(PhotoSource.next(nil, [], registry), 1).id
+    assert Enum.sort(Enum.uniq(ids)) == ["square", "wide"]
+  end
+
   test "a source with nothing ready leaves it to the others", %{set: set, registry: registry} do
     set.(sources([{FakeSource, "a"}, {CachedSource, nil}]))
     for _ <- 1..20, do: assert({:ok, %{id: "a"}} = PhotoSource.next(nil, [], registry))
@@ -262,13 +303,19 @@ defmodule PictureRail.PhotoSourceTest do
     pid = PhotoSource.running(registry, CachedSource)
 
     # another one: both are started with half
+    Process.register(self(), :photo_source_test_discards)
     set.(sources([{FakeSource, "a"}, {CachedSource, nil}, {CachedToo, nil}]))
     assert share.(CachedSource) == 0.5
     assert share.(CachedToo) == 0.5
     refute Process.alive?(pid)
+    # started again with another share: its photos stay
+    refute_received {:discarded, _type}
 
     set.(sources([{CachedSource, nil, false}, {CachedToo, nil}]))
     assert share.(CachedToo) == 1.0
+    # turned off: they go
+    assert_received {:discarded, "cached"}
+    refute_received {:discarded, _type}
   end
 
   test "the status is the best there is, and the first source's when none works" do

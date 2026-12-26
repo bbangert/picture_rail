@@ -200,7 +200,8 @@ defmodule PictureRail.Immich.Cache do
       window: 25,
       include_live?: true,
       conn: nil,
-      status: :unconfigured,
+      # with nothing to connect with, which a source may have its own word for
+      status: Keyword.get(opts, :unset_status, :unconfigured),
       version: nil,
       album_versions: %{},
       album_ids: [],
@@ -279,7 +280,10 @@ defmodule PictureRail.Immich.Cache do
   def handle_continue(:start, state) do
     File.mkdir_p!(state.dir)
     state = state |> restore_manifest() |> subscribe_settings() |> apply_settings()
-    {:noreply, state}
+    # its own word for having nothing to connect with is said at the start
+    # too, where nothing changed to say it
+    idle? = state.immich == nil and state.status != :unconfigured
+    {:noreply, if(idle?, do: report(state), else: state)}
   end
 
   @impl GenServer
@@ -427,7 +431,7 @@ defmodule PictureRail.Immich.Cache do
         })
         |> delete_unused(waiting)
         |> write_manifest()
-        |> set_status(:unconfigured)
+        |> set_status(Map.get(state.opts, :unset_status, :unconfigured))
 
       true ->
         state

@@ -338,7 +338,7 @@ defmodule PictureRail.Web.Page do
     <input type="hidden" name="type" value="<%= h(a.type) %>">
     <%= if a.index != :new do %><input type="hidden" name="index" value="<%= h(a.index) %>"><input type="hidden" name="was" value="<%= h(a.was) %>"><% end %>
     <div class="field"><label for="album-name">Name</label>
-    <input type="text" id="album-name" name="name" value="<%= h(a.name) %>" maxlength="40" placeholder="Album <%= if a.index == :new, do: "name", else: a.index + 1 %>">
+    <input type="text" id="album-name" name="name" value="<%= h(a.name) %>" maxlength="<%= PictureRail.Setup.Field.album_name_max() %>" placeholder="Album <%= if a.index == :new, do: "name", else: a.index + 1 %>">
     <p class="help">What to call this album. Left empty, it gets a number.</p></div>
     <div class="field"><label for="album-link"><%= h(a.label) %></label>
     <input type="text" inputmode="url" id="album-link" name="link" value="<%= h(a.link) %>" required autocapitalize="none" autocorrect="off" spellcheck="false">

@@ -113,7 +113,7 @@ defmodule PictureRail.PhotoSource.Manager do
         id: module
       )
 
-    case Supervisor.start_child(state.sources, spec) do
+    case start_child(state.sources, spec, module) do
       {:ok, _pid} ->
         Logger.info("Photo source: started #{module.label()}")
         %{state | running: Map.put(state.running, module, share)}
@@ -122,6 +122,21 @@ defmodule PictureRail.PhotoSource.Manager do
         # tried again on the next settings change
         Logger.error("Photo source: #{module.label()} didn't start: #{inspect(reason)}")
         state
+    end
+  end
+
+  # One that is there from before, which this process doesn't know of,
+  # goes first: it starts with what's set now, and can be stopped again.
+  defp start_child(sources, spec, module) do
+    case Supervisor.start_child(sources, spec) do
+      {:error, already}
+      when already == :already_present or elem(already, 0) == :already_started ->
+        Supervisor.terminate_child(sources, module)
+        Supervisor.delete_child(sources, module)
+        Supervisor.start_child(sources, spec)
+
+      result ->
+        result
     end
   end
 

@@ -212,6 +212,13 @@ defmodule PictureRail.Setup.Field do
 
   defp album?(_album), do: false
 
+  # as the name's input on the Setup page and the web page
+  @album_name_max 40
+
+  @doc "The most characters an album's name keeps."
+  @spec album_name_max() :: pos_integer()
+  def album_name_max, do: @album_name_max
+
   @doc """
   The albums of an `:albums` value, each as `%{"name" => ..., "link" =>
   ..., "enabled" => ...}`: turned on unless it says otherwise, and one
@@ -219,11 +226,12 @@ defmodule PictureRail.Setup.Field do
   number, when another album has that name).
   """
   @spec albums(term()) :: [%{String.t() => String.t() | boolean()}]
+
   def albums(value) when is_list(value) do
     albums =
       for %{} = album <- value do
         %{
-          "name" => album |> Map.get("name") |> text(),
+          "name" => album |> Map.get("name") |> text() |> String.slice(0, @album_name_max),
           "link" => album |> Map.get("link") |> text(),
           "enabled" => Map.get(album, "enabled") != false
         }

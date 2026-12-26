@@ -259,6 +259,32 @@ defmodule PictureRail.Settings.WatcherTest do
                )
     end
 
+    test "a function that fails is the caller's answer, and nothing is saved", %{tmp_dir: dir} do
+      path = Path.join(dir, "picture_rail.json")
+      watcher = start(path, poll_ms: 60_000)
+      assert :ok = Watcher.update(%{"slideshow" => %{"interval_ms" => 8_000}}, watcher)
+      pid = Process.whereis(watcher)
+
+      {result, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          Watcher.update(fn _settings -> round(1.0e308 * 1000) end, watcher)
+        end)
+
+      assert {:error, [_]} = result
+      assert log =~ "a change failed"
+      assert {:error, [_]} = Watcher.update(fn _settings -> :nonsense end, watcher)
+
+      {result, _log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          Watcher.update(fn _settings -> throw(:away) end, watcher)
+        end)
+
+      assert {:error, [_]} = result
+      assert Process.whereis(watcher) == pid
+      assert saved(path)["slideshow"]["interval_ms"] == 8_000
+      assert :ok = Watcher.update(%{"slideshow" => %{"interval_ms" => 9_000}}, watcher)
+    end
+
     test "a null photo_sources in the file is none", %{tmp_dir: dir} do
       path = Path.join(dir, "picture_rail.json")
       write(path, %{"photo_sources" => nil})
