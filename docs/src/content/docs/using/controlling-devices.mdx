@@ -1,0 +1,87 @@
+---
+title: Controlling your home
+description: Tap a button to switch something. Hold it for more. What each kind of device offers.
+---
+
+Each device in a room has a button. A tap does the obvious thing. Holding
+the button opens everything else.
+
+Some buttons stand for a whole device and say how many parts it has, such
+as 3 ENTITIES. A tap on one of those opens a page with a button for each
+part, and those buttons work as described here.
+
+![A button for a light with an arrow at its right end. A tap switches the light. Holding the button, or a tap on the arrow, opens more controls.](../../../assets/diagrams/tap-and-long-press.svg)
+
+## Tap
+
+| A tap on | Does this |
+| --- | --- |
+| A light, switch, fan, siren, remote or on/off helper | Turns it on or off |
+| A scene, script or button | Runs it |
+| Anything else | Opens its controls, if it has any |
+
+A change shows at once. If Home Assistant doesn't confirm it, the button
+goes back to how it was.
+
+## Hold for more
+
+Hold a button for half a second, then let go, and its controls open. A
+tap on the arrow at the button's right end does the same. A button
+without an arrow has no controls of its own: holding it opens a page with
+just the one button.
+
+Tap **BACK** to return to the room.
+
+You can change how long a hold takes with
+[**Long press**](/picture_rail/settings/panel/#long-press).
+
+## What each kind of device offers
+
+What you see depends on what the device can do.
+
+### Lights
+
+On and Off, and a slider for brightness. Lights that can change colour
+also get a slider for warm or cool white, sliders for colour, eight
+colours to tap, and a list of effects.
+
+### Heating and cooling
+
+The temperature inside, the humidity, and what the device is doing now.
+**−** and **+** set the target temperature. Where the device offers them,
+there are lists for mode, fan, preset and swing.
+
+### Blinds and covers
+
+Open, Stop and Close, and a slider for the position.
+
+### Media players
+
+Play, pause, stop, next and previous, shuffle and repeat. A slider and
+buttons for the volume, and Mute. What is playing, with its picture. Lists
+for the source and the sound mode, and buttons to group players together.
+
+### Locks
+
+Lock works with one tap. **Unlock** and **Open** need two: the first tap
+turns the button red and it reads CONFIRM UNLOCK or CONFIRM OPEN. Tap it
+again within five seconds. Wait longer and nothing happens.
+
+### Lists
+
+A list of choices. Tap one to select it.
+
+### Remotes
+
+On and Off. For Apple TV and Sony Bravia TV there are also arrow keys, OK,
+Back, Home and Play/Pause.
+
+### Cameras
+
+The camera's picture, kept up to date while you look at it.
+
+## Grey buttons
+
+A grey button can't be used right now. Either Home Assistant has lost the
+device, or the frame has lost Home Assistant: then the whole
+[frame is red](/picture_rail/using/panel/#when-the-frame-turns-red).

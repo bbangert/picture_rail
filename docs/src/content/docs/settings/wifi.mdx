@@ -1,0 +1,80 @@
+---
+title: Wi-Fi
+description: Join the frame to your Wi-Fi network, including a hidden one, and what happens when joining fails.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Wi-Fi is set on the frame itself. It is the one thing that can't be set
+from a phone or computer.
+
+The first time the frame starts, it opens this page by itself after a few
+seconds.
+
+## Joining a network
+
+<Steps>
+
+1. Open the panel and tap **Setup**, then **Wi-Fi**.
+
+2. Tap your network. The strongest are listed first, and the list is
+   refreshed every 20 seconds.
+
+3. Tap **EDIT** beside **Password**, type the password and tap **DONE**.
+
+4. Tap **JOIN**.
+
+</Steps>
+
+The frame says "Connecting to" and the network's name, then "Connected
+to" with its name and the frame's address on your network.
+
+On a new frame, **NEXT: PHOTOS** then takes you straight to
+[setting up photos](/picture_rail/photos/sources/).
+
+## A hidden network
+
+Hidden networks aren't in the list.
+
+<Steps>
+
+1. Tap **OTHER NETWORK...**
+
+2. Enter the **Network name**, exactly as it is written.
+
+3. Leave **Password protected** on and enter the **Password**. For a
+   network without a password, turn it off.
+
+4. Tap **JOIN**.
+
+</Steps>
+
+**NETWORKS** goes back to the list.
+
+## If joining fails
+
+The frame tries a new network for up to 30 seconds and keeps it only once
+it is properly connected. If the password is wrong or the network is out
+of reach, the frame goes back to the network it was on before. Nothing is
+lost by trying.
+
+| The frame says | What to do |
+| --- | --- |
+| Wrong password for the network | Type the password again. SHOW on the keyboard lets you read it. |
+| Couldn't connect to the network | Move the frame closer to your router and try again. |
+| The password needs at least 8 characters | Wi-Fi passwords have 8 to 63 characters. |
+| The password is too long (63 characters at most) | Check that you are typing the Wi-Fi password and not something else. |
+| The password can only have plain (ASCII) characters | The frame can't join with a password that has accented letters or other special characters. |
+| Not connected | The frame is on no network. Join one. |
+
+## Networks the frame can't join
+
+Each network in the list says what kind it is.
+
+| The list says | What it means |
+| --- | --- |
+| Open | No password is needed. |
+| WPA2 | An ordinary home network. |
+| WPA3 only, may not work | Try it. If it fails, turn on WPA2 as well in your router. |
+| Enterprise, not supported | A network with a user name and password each, as offices use. The frame can't join it. |
+| WEP, not supported | A very old kind of protection. The frame can't join it. |

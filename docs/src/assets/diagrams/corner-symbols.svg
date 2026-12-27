@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 310" role="img" aria-labelledby="cs-title cs-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">
+  <title id="cs-title">The symbols in the corner of a photo</title>
+  <desc id="cs-desc">Three symbols. Two upright bars: the photo is held. An arrowhead pointing left against a bar: there is no older photo. An arrowhead pointing right against a bar: the next photo is coming.</desc>
+  <rect width="800" height="310" rx="26" fill="#2b2a27"/>
+  <g fill="#0c0c0c">
+    <rect x="60" y="36" width="170" height="170" rx="28"/>
+    <rect x="315" y="36" width="170" height="170" rx="28"/>
+    <rect x="570" y="36" width="170" height="170" rx="28"/>
+  </g>
+  <g fill="none" stroke="#f3f3fc" stroke-linecap="round">
+    <!-- held -->
+    <g stroke-width="26"><path d="M124 87v68M166 87v68"/></g>
+    <g stroke-width="15">
+      <!-- no older photo -->
+      <path d="M352 85v72M384 121l46-36M384 121l46 36"/>
+      <!-- next photo coming -->
+      <path d="M703 85v72M671 121l-46-36M671 121l-46 36"/>
+    </g>
+  </g>
+  <g font-size="30" fill="#f3f3fc">
+    <text x="145" y="262">Held</text>
+    <text x="400" y="262">No older photo</text>
+    <text x="655" y="262">Next is coming</text>
+  </g>
+</svg>

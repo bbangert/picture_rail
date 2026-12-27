@@ -64,7 +64,8 @@ defmodule PictureRail.Settings.Sections do
         label: "Off outside display hours",
         type: :toggle,
         default: false,
-        help: "The screen goes dark outside the hours below. A touch lights it for a minute"
+        help:
+          "The screen goes dark outside the hours below. A touch lights it for a minute, and does nothing else"
       },
       %Field{key: "on_at", label: "On at", type: :time, default: "07:00", step: 15},
       %Field{key: "off_at", label: "Off at", type: :time, default: "22:00", step: 15},

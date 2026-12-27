@@ -1,0 +1,21 @@
+---
+// The grid of cards on the welcome page: two across where there is room.
+---
+
+<div class="group-grid not-content"><slot /></div>
+
+<style>
+	.group-grid {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 1rem;
+		margin-top: 2rem;
+	}
+
+	@media (min-width: 40rem) {
+		.group-grid {
+			grid-template-columns: 1fr 1fr;
+			gap: 1.25rem;
+		}
+	}
+</style>

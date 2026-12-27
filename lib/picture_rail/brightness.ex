@@ -13,8 +13,13 @@ defmodule PictureRail.Brightness do
   shows within a second.
 
   Outside the display hours (`PictureRail.DisplayHours`) the backlight is
-  off. A touch (`wake/0`) lights the screen for a minute after the last
-  one, so the frame can still be used.
+  off. A touch (`wake/1`) lights the screen for a minute after the last
+  one, so the frame can still be used. The touch that lights it does
+  nothing else: `wake/1` says so (`:woke`), and the viewport drops it.
+  The viewport asks at every touch and times touches as they come in, so it
+  isn't made to wait for the answer: whether the screen is lit is kept
+  where it can be read (an `:atomics` in `:persistent_term`, by pid), and
+  the waking itself is a cast.
 
   Options, for tests: `:hardware` (as `backlight/0` returns it),
   `:settings` (a function returning the `screen` settings), `:now` (a
@@ -41,12 +46,25 @@ defmodule PictureRail.Brightness do
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: opts[:name])
 
   @doc """
-  Light the screen for a minute if it's off for the night. Does nothing
-  where no backlight is being set.
+  Light the screen for a minute if it's off for the night, at a touch.
+  `:woke` when it was off: that touch was to light it, and does nothing
+  else. `:ok` when it was on, and where no backlight is being set. It
+  doesn't wait for the process, however busy that is.
   """
-  @spec wake(GenServer.server()) :: :ok
+  @spec wake(GenServer.server()) :: :woke | :ok
   def wake(server \\ __MODULE__) do
-    if is_pid(server) or Process.whereis(server), do: GenServer.cast(server, :wake), else: :ok
+    pid = if is_pid(server), do: server, else: Process.whereis(server)
+
+    case pid && :persistent_term.get({__MODULE__, pid}, nil) do
+      nil ->
+        :ok
+
+      lit ->
+        # read first: the cast can be acted on before the next line runs
+        dark? = :atomics.get(lit, 1) == 0
+        GenServer.cast(pid, :wake)
+        if dark?, do: :woke, else: :ok
+    end
   end
 
   @impl GenServer
@@ -56,7 +74,15 @@ defmodule PictureRail.Brightness do
         :ignore
 
       hardware ->
+        # 1 while the backlight is on, for `wake/1` to read; taken away
+        # again in `terminate/2`
+        Process.flag(:trap_exit, true)
+        lit = :atomics.new(1, [])
+        :atomics.put(lit, 1, 1)
+        :persistent_term.put({__MODULE__, self()}, lit)
+
         state = %{
+          lit: lit,
           hardware: hardware,
           settings: Keyword.get(opts, :settings, fn -> Settings.Watcher.current().screen end),
           tick_ms: Keyword.get(opts, :tick_ms, @tick_ms),
@@ -97,11 +123,21 @@ defmodule PictureRail.Brightness do
     {:noreply, write(state)}
   end
 
+  # Exits are trapped only so that `terminate/2` runs; nothing is linked
+  # whose exit matters here.
+  def handle_info(_message, state), do: {:noreply, state}
+
   @impl GenServer
   def handle_cast(:wake, state) do
     state = %{state | awake_until: System.monotonic_time(:millisecond) + state.wake_ms}
-    # now, not at the next tick: the touch that woke it is on its way
+    # lit now, not at the next tick
     if state.on?, do: {:noreply, state}, else: {:noreply, write(%{state | on?: true})}
+  end
+
+  @impl GenServer
+  def terminate(_reason, _state) do
+    :persistent_term.erase({__MODULE__, self()})
+    :ok
   end
 
   defp awake?(%{awake_until: nil}), do: false
@@ -146,6 +182,8 @@ defmodule PictureRail.Brightness do
   defp read_light(_hardware), do: nil
 
   defp write(state) do
+    :atomics.put(state.lit, 1, if(state.on?, do: 1, else: 0))
+
     with {:ok, max} <- IIO.number(Path.join(state.hardware.path, "max_brightness")),
          value = if(state.on?, do: max(round(max * state.percent / 100), 1), else: 0),
          false <- value == state.written,

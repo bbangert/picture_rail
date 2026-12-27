@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 430" role="img" aria-labelledby="dh-title dh-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">
+  <title id="dh-title">Display hours across a day</title>
+  <desc id="dh-desc">Two days drawn as bars from midnight to midnight. In the first, the screen is on from 07:00 to 22:00 and dark the rest of the time. In the second, On at is 16:00 and Off at is 01:00: the screen is on from 16:00, through midnight, until 01:00.</desc>
+  <rect width="800" height="430" rx="26" fill="#2b2a27"/>
+  <g font-size="30" fill="#f3f3fc">
+    <text x="400" y="62">On at 07:00, Off at 22:00</text>
+    <text x="400" y="252">On at 16:00, Off at 01:00</text>
+  </g>
+  <!-- each bar: 720 wide, 30 per hour -->
+  <rect x="40" y="84" width="720" height="56" rx="12" fill="#0c0c0c"/>
+  <rect x="250" y="84" width="450" height="56" fill="#ff9900"/>
+  <rect x="40" y="274" width="720" height="56" rx="12" fill="#0c0c0c"/>
+  <path d="M52 274h18v56H52a12 12 0 0 1-12-12v-32a12 12 0 0 1 12-12z" fill="#ff9900"/>
+  <path d="M520 274h228a12 12 0 0 1 12 12v32a12 12 0 0 1-12 12H520z" fill="#ff9900"/>
+  <g stroke="#f3f3fc" stroke-opacity="0.5" stroke-width="2">
+    <path d="M40 146v12M220 146v12M400 146v12M580 146v12M760 146v12M40 336v12M220 336v12M400 336v12M580 336v12M760 336v12"/>
+  </g>
+  <g font-size="30" fill="#c9c4b9">
+    <text x="58" y="194">00</text><text x="220" y="194">06</text><text x="400" y="194">12</text><text x="580" y="194">18</text><text x="742" y="194">24</text>
+    <text x="58" y="384">00</text><text x="220" y="384">06</text><text x="400" y="384">12</text><text x="580" y="384">18</text><text x="742" y="384">24</text>
+  </g>
+</svg>
