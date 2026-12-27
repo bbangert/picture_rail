@@ -60,8 +60,10 @@ defmodule PictureRail.Brightness do
         :ok
 
       lit ->
+        # read first: the cast can be acted on before the next line runs
+        dark? = :atomics.get(lit, 1) == 0
         GenServer.cast(pid, :wake)
-        if :atomics.get(lit, 1) == 0, do: :woke, else: :ok
+        if dark?, do: :woke, else: :ok
     end
   end
 
