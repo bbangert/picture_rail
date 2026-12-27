@@ -12,8 +12,8 @@ Stand the frame the other way and wait a moment. About a second after it
 settles, the screen turns to match. Laying the frame flat changes nothing.
 
 With [**Only photos that fit**](/picture_rail/settings/slideshow/#only-photos-that-fit)
-turned on, the frame also changes which photos it shows: landscape photos
-in landscape, portrait photos in portrait.
+turned on, the frame also changes which photos it shows: mostly landscape
+photos in landscape, and portrait photos in portrait.
 
 ## What is different in portrait
 
@@ -21,7 +21,7 @@ in landscape, portrait photos in portrait.
 | --- | --- | --- |
 | A tap on a photo | Does one of [four things](/picture_rail/using/photo-taps/) | Always opens the panel |
 | Holding a photo on screen | Tap the top | Not available |
-| The panel's buttons | Four columns | Two columns |
+| Device buttons in the panel | Four across | Two across |
 | The panel's navigation | Down the left side | A row under the title |
 | Summary buttons and Energy | Shown | Not shown |
 

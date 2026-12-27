@@ -18,12 +18,12 @@ Shown at the bottom left when the frame has no photo to show.
 | No photos to show | The source works but has no photos. Add photos to the album, or choose another. |
 | Immich offline, iCloud offline, Lightroom offline, Photos offline | The frame can't reach where the photos come from. Check the frame's Wi-Fi. For Immich, check that your server is running. |
 | Immich API key rejected | Immich no longer accepts the key. [Make a new key](/picture_rail/photos/immich/). |
-| No albums found | The albums you chose in Immich are gone. [Choose albums again](/picture_rail/photos/immich/#3-choose-your-albums). |
+| No albums found | No album is chosen for Immich, or the ones you chose are gone. [Choose albums again](/picture_rail/photos/immich/#3-choose-your-albums). |
 | The iCloud album link doesn't open | No iCloud album could be opened. [Check each link](/picture_rail/photos/icloud/). |
 | The Lightroom album link doesn't open | No Lightroom album could be opened. [Check each link](/picture_rail/photos/lightroom/). |
 | Every iCloud album is off, Every Lightroom album is off | Each album's own switch is off. Turn at least one on. |
 | No photos yet. Open Setup to add some from your phone | Uploads is on and has no photos. [Send some](/picture_rail/photos/uploads/). |
-| picture_rail.json has errors | The frame's saved settings were changed by hand and something in them is wrong. The frame carries on with the last settings that worked. Open Setup, check each section and tap SAVE. If the message stays, ask the person who set the frame up. |
+| picture_rail.json has errors | The frame's saved settings were changed by hand and something in them is wrong. The frame carries on with the last settings that worked. Ask the person who set the frame up. |
 
 With more than one source turned on, the frame shows one of these only
 when it has no photos at all.
@@ -32,7 +32,7 @@ when it has no photos at all.
 
 | The frame says | What it means, and what to do |
 | --- | --- |
-| Can't reach Home Assistant | The connection is down. The frame turns red. See [Home Assistant](/picture_rail/settings/home-assistant/#if-something-goes-wrong). |
+| Can't reach Home Assistant | The connection is down. See [Home Assistant](/picture_rail/settings/home-assistant/#if-something-goes-wrong). |
 | Home Assistant refused the token | The access token is no longer accepted. Make a new token and enter it. |
 | Home Assistant isn't set up | Nothing has been entered yet. [Set it up](/picture_rail/settings/home-assistant/), or ignore it if you don't use Home Assistant. |
 | Loading | The frame is connected and fetching your home. Wait a moment. |
@@ -57,7 +57,7 @@ The bottom of the panel also says how the connection stands. See
 | must be entered again for a new server | You changed an address, so its key or token isn't reused. Enter the key or token again. |
 | Nothing to choose from | There are no albums to list. Make an album first. |
 | The albums were changed elsewhere. DISCARD shows them as they are now | Someone changed the albums from a phone or computer while you were editing. Tap DISCARD and make your change again. |
-| Couldn't save that: they're paired again after a restart | FORGET DEVICES couldn't be kept. Try again. If it keeps happening, restart the frame. |
+| Couldn't save that: they're paired again after a restart | FORGET DEVICES worked for now but couldn't be kept: after the frame restarts, the same devices are paired again. Tap FORGET DEVICES again. |
 
 Messages about joining a network are on the
 [Wi-Fi](/picture_rail/settings/wifi/#if-joining-fails) page.

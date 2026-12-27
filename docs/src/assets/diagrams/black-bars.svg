@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 570" role="img" aria-labelledby="bb-title bb-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">
   <title id="bb-title">One upright photo on a landscape screen, four ways</title>
-  <desc id="bb-desc">Four landscape screens showing the same upright photo. Whole: the photo stands in the middle with black bars on both sides. Zoom to fill: the photo fills the screen and its top and bottom are cut off. Blurred edges: the photo is a little larger and a dark, blurred copy fills the sides. Only photos that fit: the screen is empty, because the photo is skipped.</desc>
+  <desc id="bb-desc">Four landscape screens showing the same upright photo. Whole: the photo stands in the middle with black bars on both sides. Zoom to fill: the photo fills the screen and its top and bottom are cut off. Blurred edges: the photo is a little larger and a dark, blurred copy fills the sides. Only photos that fit: the photo is skipped, and another is shown in its place.</desc>
   <defs>
     <symbol id="bb-photo" viewBox="0 0 120 180" preserveAspectRatio="xMidYMid slice">
       <rect width="120" height="180" fill="#6fa8dc"/>

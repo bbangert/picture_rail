@@ -12,7 +12,8 @@ Tap **SAVE** when you have changed them.
 How long the panel stays open when nobody touches it. Each touch starts
 the count again.
 
-From 1 second to 10 minutes. The frame starts at 30 seconds.
+The frame starts at 30 seconds. **−** and **+** change it by 5 seconds,
+up to 10 minutes. Keep it at 5 seconds or more.
 
 Make it longer if the panel closes while you are still reading it.
 

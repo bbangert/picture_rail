@@ -75,7 +75,7 @@ doesn't turn the picture. See
 
 ### The frame is red
 
-It can't reach Home Assistant. The bottom of the panel says why. See
+It isn't connected to Home Assistant. The bottom of the panel says why. See
 [Home Assistant](/picture_rail/settings/home-assistant/#if-something-goes-wrong).
 
 ### Buttons are grey

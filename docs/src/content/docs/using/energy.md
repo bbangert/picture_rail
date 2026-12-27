@@ -12,8 +12,12 @@ Energy is shown with the frame in landscape.
 
 ## Opening it
 
-Open the panel and stay on the Overview. Tap **ENERGY** at the top. The
-button also shows how much your home has used today.
+Open the panel and stay on the Overview. Tap **ENERGY** at the top. With
+electricity in your energy dashboard, the button also shows how much your
+home has used today.
+
+No **ENERGY** button means Home Assistant has no energy dashboard yet.
+Set it up there and the button appears.
 
 ## What it shows
 
@@ -26,7 +30,7 @@ carried nothing.
 
 | Box | The large number | Below it |
 | --- | --- | --- |
-| GRID | Taken from the grid today | NOW: the power in use at the moment. RETURNED: sent back to the grid. COST. |
+| GRID | Taken from the grid today | NOW: the power coming from the grid at the moment. RETURNED: sent back to the grid. COST. |
 | HOME | Used by your home today | SELF-SUFFICIENT: how much of it didn't come from the grid. SOLAR USED: how much of your solar energy you used yourself. |
 | SOLAR | Made by your panels today | TO HOME and TO GRID. |
 | BATTERY | Taken out of the battery today | IN, FROM SOLAR and FROM GRID. |
@@ -43,8 +47,3 @@ percentage.
 
 A bar for each hour of today. Above the line: energy **from the grid** and
 from **solar**. Below the line: energy **returned** to the grid.
-
-## If it says there is no energy dashboard
-
-NO ENERGY DASHBOARD IN HOME ASSISTANT means the energy dashboard hasn't
-been set up in Home Assistant. Set it up there and the frame follows.
