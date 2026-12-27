@@ -56,9 +56,10 @@ defmodule PictureRail.App.SetupTest do
     do: Controller.open(section, Controller.init(nil, deps), deps, callbacks)
 
   # The task's reply, handed to the controller as Solve would.
-  defp settle(state) do
+  defp settle(state, callbacks \\ callbacks()) do
     receive do
-      {ref, _result} = message when is_reference(ref) -> Controller.task_reply(message, state)
+      {ref, _result} = message when is_reference(ref) ->
+        Controller.task_reply(message, state, callbacks)
     after
       5_000 -> flunk("no task reply")
     end
@@ -115,22 +116,11 @@ defmodule PictureRail.App.SetupTest do
     assert state.draft[id] == ["a2"]
     assert_received {:save, %{"photo_source" => %{"album_ids" => []}}}
 
-    # with another address or key typed, the list may be another server's:
-    # its choices wait for SAVE with them
-    for {field, value} <- [{"url", "https://other.example.com"}, {"api_key", "typed"}] do
-      typed = Controller.set({{"photo_source", field}, value}, state)
-
-      typed =
-        if field == "api_key",
-          do: put_in(typed.draft[{"photo_source", field}], %Secret{value: value}),
-          else: typed
-
-      picked = Controller.toggle_choice({id, "a3"}, typed, deps, callbacks())
-      assert picked.draft[id] == ["a2", "a3"]
-      assert picked.pending == %{}
-    end
-
-    refute_received {:save, _}
+    # the list is the saved server's, whatever is typed since
+    typed = Controller.set({{"photo_source", "url"}, "https://other.example.com"}, state)
+    picked = Controller.toggle_choice({id, "a3"}, typed, deps, callbacks()) |> settle()
+    assert picked.draft[{"photo_source", "url"}] == "https://other.example.com"
+    assert_received {:save, %{"photo_source" => %{"url" => "https://photos.example.com"}}}
   end
 
   describe "a switch is saved as it's flipped" do
@@ -197,25 +187,105 @@ defmodule PictureRail.App.SetupTest do
       assert_received {:save, %{"slideshow" => %{"zoom" => false}}}
     end
 
-    test "flipped twice, the last one is what's kept" do
+    test "writes are made one at a time, in the order they were asked for" do
+      deps = deps(%{})
+      zoom = {"slideshow", "zoom"}
+      blur = {"slideshow", "blur"}
+
+      state = open(:display, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.toggle(blur, state, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.save(nil, state, deps, callbacks())
+      state = Controller.toggle(blur, state, deps, callbacks())
+
+      # the first is on its way; of the flips of one switch that wait,
+      # only the last is written
+      assert [{:switch, {_, {:field, ^zoom}}, {_, true}}] = Map.values(state.pending)
+
+      assert [
+               {:switch, _, {{:field, ^zoom}, true}, _},
+               :save,
+               {:switch, _, {{:field, ^blur}, false}, _}
+             ] = state.queue
+
+      assert exposed(state, deps).saving?
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true, "blur" => false}}}, 5_000
+      refute_received {:save, _}
+
+      # each starts when the one before has answered
+      state = settle(state)
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true}}}, 5_000
+      refute_received {:save, _}
+      state = settle(state)
+      assert Map.values(state.pending) == [:save]
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true, "blur" => false}}}, 5_000
+      state = settle(state)
+      assert state.message == {:ok, "Saved"}
+      assert_receive {:save, %{"slideshow" => %{"blur" => false}}}, 5_000
+      state = settle(state)
+      assert state.pending == %{} and state.queue == []
+      assert state.base == state.draft
+    end
+
+    test "closing, or opening something else, still writes what was flipped" do
+      deps = deps(%{})
+      zoom = {"slideshow", "zoom"}
+      blur = {"slideshow", "blur"}
+
+      state = open(:display, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.toggle(blur, state, deps, callbacks())
+      state = Controller.save(nil, state, deps, callbacks())
+      closed = Controller.close(nil, state)
+      assert closed.section == nil and closed.draft == %{}
+      refute exposed(closed, deps).busy?
+      # the SAVE that waited was the editor's
+      assert [{:switch, _, _, _}] = closed.queue
+
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true}}}, 5_000
+      closed = settle(closed)
+      assert_receive {:save, %{"slideshow" => %{"blur" => true}}}, 5_000
+      closed = settle(closed)
+      assert closed.pending == %{} and closed.queue == []
+      assert closed.message == nil
+
+      # through the Wi-Fi screens too
+      state = open(:display, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.toggle(blur, state, deps, callbacks())
+      wifi = Controller.open(:wifi, state, deps, callbacks())
+      wifi = Controller.wifi_other(nil, wifi)
+      wifi = Controller.wifi_list(nil, wifi, deps, callbacks())
+      assert wifi.draft == %{{"wifi", "mode"} => :list}
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true}}}, 5_000
+      wifi = settle(wifi)
+      assert_receive {:save, %{"slideshow" => %{"blur" => true}}}, 5_000
+      assert settle(wifi).pending == %{}
+    end
+
+    test "a SAVE of an editor that was left holds the next write till it has answered" do
       deps = deps(%{})
       zoom = {"slideshow", "zoom"}
 
       state = open(:display, deps, callbacks())
+      state = Controller.step({{"slideshow", "interval_ms"}, 1}, state)
+      state = Controller.save(nil, state, deps, callbacks())
+      assert_receive {:save, %{"slideshow" => %{"interval_ms" => 7_000}}}, 5_000
+      state = Controller.discard(nil, state, deps)
       state = Controller.toggle(zoom, state, deps, callbacks())
-      state = Controller.toggle(zoom, state, deps, callbacks())
-      assert map_size(state.pending) == 1
-      assert_receive {:save, %{"slideshow" => %{"zoom" => true}}}, 5_000
-      assert_receive {:save, %{"slideshow" => %{"zoom" => false}}}, 5_000
+      assert Map.values(state.pending) == [:left_save]
+      refute_received {:save, _}
 
-      # the first one's answer is no longer waited for
-      state = state |> settle() |> settle()
-      assert state.pending == %{}
-      assert state.base[zoom] == false
-      refute exposed(state, deps).busy?
+      state = settle(state)
+      # not this editor's to report
+      assert state.message == nil
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true}}}, 5_000
+      assert settle(state).pending == %{}
     end
 
-    test "another source's tab and back: one on its way is still flipped" do
+    test "another source's tab and back: one on its way is still shown flipped" do
       sources = %{"immich" => @immich, "uploads" => %{"enabled" => false}}
       deps = deps(%{"photo_sources" => sources})
       Req.Test.stub(PictureRail.Immich.Source, fn conn -> Req.Test.json(conn, []) end)
@@ -228,17 +298,20 @@ defmodule PictureRail.App.SetupTest do
       assert_receive {:save, %{"photo_source" => %{"type" => "uploads", "enabled" => true}}},
                      5_000
 
-      # the settings this has are still those from before it
+      # the settings this has are still those from before it; Immich's
+      # own switch isn't the one that was flipped
       away = Controller.set_type("immich", on, deps, callbacks())
       assert away.draft[enabled] == true
-      assert map_size(away.switching) == 1
+      assert away.base[enabled] == true
       back = Controller.set_type("uploads", away, deps, callbacks())
       assert back.draft[enabled] == true
-      assert back.base[enabled] == true
+      # not taken as saved before it is
+      assert back.base[enabled] == false
 
       # both answers (the albums asked for on the way, and the switch)
       back = back |> settle() |> settle()
-      assert back.switching == %{}
+      assert back.pending == %{}
+      assert back.base[enabled] == true
       assert back.errors == %{}
     end
 
@@ -257,23 +330,57 @@ defmodule PictureRail.App.SetupTest do
       assert away.message == {:error, "Not saved: Unexpected: :nonsense"}
     end
 
-    test "DISCARD keeps one that is on its way" do
+    test "DISCARD keeps one that is on its way, and doesn't take it as saved" do
       deps = deps(%{})
       zoom = {"slideshow", "zoom"}
       interval = {"slideshow", "interval_ms"}
+      failing = callbacks(save: fn _change -> {:error, "no room"} end)
 
       state = open(:display, deps, callbacks())
       state = Controller.step({interval, 1}, state)
-      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, failing)
       state = Controller.discard(nil, state, deps)
       assert state.draft[interval] == 6_000
       assert state.draft[zoom] == true
+      assert state.base[zoom] == false
       assert map_size(state.pending) == 1
 
+      # it failed: still to be saved, and SAVE does
       state = settle(state)
       assert state.pending == %{}
-      assert state.switching == %{}
+      assert state.errors == %{zoom => "not saved"}
+      assert state.message == {:error, "Not saved: no room"}
+      assert exposed(state, deps).busy?
+      saved = Controller.save(nil, state, deps, callbacks()) |> settle()
+      assert saved.message == {:ok, "Saved"}
       assert_received {:save, %{"slideshow" => %{"zoom" => true}}}
+    end
+
+    test "a choice from a list loaded with another address isn't the saved server's" do
+      Req.Test.stub(PictureRail.Immich.Source, fn conn ->
+        Req.Test.json(conn, [%{"id" => "a1", "albumName" => "Frame", "assetCount" => 2}])
+      end)
+
+      deps = deps(%{"photo_sources" => %{"immich" => @immich}})
+      id = {"photo_source", "album_ids"}
+      state = open(:photo_source, deps, callbacks()) |> settle()
+
+      typed = Controller.set({{"photo_source", "url"}, "https://other.example.com"}, state)
+      typed = put_in(typed.draft[{"photo_source", "api_key"}], %Secret{value: "its-key"})
+      other = Controller.load_choices(id, typed, deps, callbacks()) |> settle()
+      # DISCARD puts the saved address back, and the list is still the other one's
+      back = Controller.discard(nil, other, deps)
+      assert back.draft[{"photo_source", "url"}] == "https://photos.example.com"
+      assert {:ok, _} = back.choices[id]
+      picked = Controller.toggle_choice({id, "b1"}, back, deps, callbacks())
+      assert picked.draft[id] == ["a1", "b1"]
+      assert picked.pending == %{} and picked.queue == []
+
+      # loaded again, it's the saved server's
+      own = Controller.load_choices(id, back, deps, callbacks()) |> settle()
+      picked = Controller.toggle_choice({id, "a2"}, own, deps, callbacks()) |> settle()
+      assert_received {:save, %{"photo_source" => %{"album_ids" => ["a1", "a2"]}}}
+      assert picked.pending == %{}
     end
   end
 
@@ -700,40 +807,70 @@ defmodule PictureRail.App.SetupTest do
       assert_received {:save, %{"photo_source" => %{"albums" => [_, _, _]}}}
 
       # and what was just saved is what the next save starts from. A
-      # switch that is being saved by itself is no change from elsewhere,
-      # whether or not it has been written when SAVE is
-      written = fn ->
+      # switch that is saved by itself is no change from elsewhere: SAVE
+      # waits for it, and a switch flipped meanwhile waits for SAVE
+      written = fn state ->
         assert_receive {:save, %{"photo_source" => %{"albums" => albums}}}, 5_000
         {:ok, now} = Settings.parse(%{"photo_sources" => %{"icloud" => %{"albums" => albums}}})
         Process.put(:saved_settings, now)
-        albums
+        {albums, settle(state)}
       end
 
       again = Controller.toggle(album(0, "enabled"), saved, later, callbacks())
-      assert [%{"enabled" => false}, %{"enabled" => true}, _] = written.()
       saving = Controller.save(nil, again, later, callbacks())
-      assert [%{"enabled" => false}, %{"enabled" => true}, _] = written.()
-
       flipped = Controller.toggle(album(1, "enabled"), saving, later, callbacks())
-      assert [%{"enabled" => false}, %{"enabled" => false}, _] = written.()
 
-      # the answers in the order that isn't the likely one: the switches'
-      # before the SAVE's
-      replies = for _ <- 1..3, do: assert_receive({ref, _result} when is_reference(ref), 5_000)
+      assert [_, :save] =
+               Enum.map(flipped.queue, &if(is_tuple(&1), do: elem(&1, 0), else: &1))
+               |> Enum.reverse()
 
-      {saves, switches} =
-        Enum.split_with(replies, fn {ref, _} -> flipped.pending[ref] == :save end)
-
-      assert [_] = saves
-      flipped = Enum.reduce(switches ++ saves, flipped, &Controller.task_reply/2)
-      assert [%{"enabled" => false}, %{"enabled" => false}, _] = flipped.base[@albums]
-      assert flipped.pending == %{}
+      {albums, flipped} = written.(flipped)
+      assert [%{"enabled" => false}, %{"enabled" => true}, _] = albums
+      {albums, flipped} = written.(flipped)
+      assert [%{"enabled" => false}, %{"enabled" => false}, _] = albums
       assert flipped.message == {:ok, "Saved"}
+      {albums, flipped} = written.(flipped)
+      assert [%{"enabled" => false}, %{"enabled" => false}, _] = albums
+      assert flipped.pending == %{} and flipped.queue == []
       assert flipped.errors == %{}
-      assert [%{"enabled" => false}, %{"enabled" => false}, _] = flipped.draft[@albums]
+      assert flipped.base == flipped.draft
       last = Controller.save(nil, flipped, later, callbacks()) |> settle()
       assert last.message == {:ok, "Saved"}
       assert_received {:save, %{"photo_source" => %{"albums" => [%{"enabled" => false} | _]}}}
+    end
+
+    test "a new album given a saved one's link doesn't flip that one" do
+      {state, deps} = albums_editor()
+      state = Controller.add_album(@albums, state)
+      state = Controller.set({album(2, "link"), @album <> "one"}, state)
+      state = Controller.album_done(nil, state)
+      assert [_, _, %{"link" => @album <> "one"}] = state.draft[@albums]
+
+      # neither row is told from the other by its link
+      for index <- [0, 2] do
+        flipped = Controller.toggle(album(index, "enabled"), state, deps, callbacks())
+        assert flipped.pending == %{} and flipped.queue == []
+      end
+
+      # nor is a new row with a link of its own saved yet
+      state = Controller.set({album(2, "link"), @album <> "three"}, state)
+      flipped = Controller.toggle(album(2, "enabled"), state, deps, callbacks())
+      assert flipped.pending == %{} and flipped.queue == []
+      refute_received {:save, _}
+    end
+
+    test "a switch that failed is marked where its album is now" do
+      {state, deps} = albums_editor()
+      failing = callbacks(save: fn _change -> {:error, ["no room"]} end)
+
+      flipped = Controller.toggle(album(1, "enabled"), state, deps, failing)
+      moved = Controller.remove_album(album(0), flipped)
+      assert settle(moved).errors == %{album(0) => "not saved"}
+
+      flipped = Controller.toggle(album(1, "enabled"), state, deps, failing)
+      gone = flipped |> then(&Controller.remove_album(album(1), &1)) |> settle()
+      assert gone.errors == %{}
+      assert gone.message == {:error, "Not saved: no room"}
     end
 
     test "a wrong link is marked, until it or the list changes" do

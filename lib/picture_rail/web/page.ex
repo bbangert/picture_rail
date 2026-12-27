@@ -196,7 +196,7 @@ defmodule PictureRail.Web.Page do
   defp switch(i, to, on?, label, anchor) do
     action = "/settings/#{h(Form.slug(i.section))}##{anchor}"
 
-    ~s{<button class="switch#{if on?, do: " on"}" type="submit" name="switch" value="#{h(Form.switch_value(to))}" formaction="#{action}" role="switch" aria-checked="#{on?}" aria-label="#{h(label)}">#{if on?, do: "On", else: "Off"}</button>}
+    ~s{<button class="switch#{if on?, do: " on"}" type="submit" name="switch" value="#{h(Form.switch_value(to))}" formaction="#{action}" formnovalidate role="switch" aria-checked="#{on?}" aria-label="#{h(label)}">#{if on?, do: "On", else: "Off"}</button>}
   end
 
   defp seconds(nil), do: nil

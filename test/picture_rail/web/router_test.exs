@@ -88,7 +88,7 @@ defmodule PictureRail.Web.RouterTest do
   end
 
   defp switch_button(value, anchor, on?, label) do
-    ~s{name="switch" value="#{value}" formaction="/settings/photo_source##{anchor}" } <>
+    ~s{name="switch" value="#{value}" formaction="/settings/photo_source##{anchor}" formnovalidate } <>
       ~s{role="switch" aria-checked="#{on?}" aria-label="#{label}">#{if on?, do: "On", else: "Off"}</button>}
   end
 
@@ -423,7 +423,7 @@ defmodule PictureRail.Web.RouterTest do
     page = request(ctx, :get, "/settings/display", nil, conn)
 
     assert page.resp_body =~
-             ~s{name="switch" value="field slideshow/zoom true" formaction="/settings/display#f-slideshow-zoom"}
+             ~s{name="switch" value="field slideshow/zoom true" formaction="/settings/display#f-slideshow-zoom" formnovalidate}
 
     refute page.resp_body =~ ~s{value="slideshow/zoom"}
 
