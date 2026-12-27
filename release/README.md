@@ -4,6 +4,9 @@ Both targets are cleared for distribution. Read [clearance.md](clearance.md)
 first. Only stable GitHub releases are visible to provisioned devices. Keep
 tests local or in drafts.
 
+Publishing a stable release also publishes the owner's manual (`docs/`)
+from that release's tag, so the manual always describes the newest release.
+
 Releases are not signed. A device installs the file named for its target
 from the newest stable release, so control of the repository's releases is
 the only protection. Keep the GitHub account and release permissions tight.
