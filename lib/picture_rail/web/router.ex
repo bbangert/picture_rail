@@ -386,6 +386,7 @@ defmodule PictureRail.Web.Router do
            {:ok, next} <- Setup.switched(saved, switch) do
         {:ok, Setup.values(section, next, saved)}
       else
+        nil -> {:error, ["That isn't a switch of this page"]}
         _ -> {:error, ["That was changed elsewhere, and is shown here as it is now"]}
       end
     end

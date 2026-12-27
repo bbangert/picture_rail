@@ -136,8 +136,9 @@ defmodule PictureRail.App.Setup do
       # that hasn't answered yet is writing
       base: %{},
       submitted: nil,
-      # the switches being saved by themselves: by what they switch, where
-      # an error goes and the switch
+      # the switches being saved by themselves: by what they're of
+      # (`about/1`) and what they switch, where an error goes and the
+      # switch
       switching: %{},
       # the album whose screen is open: `{id, albums before, new?}`
       album: nil,
@@ -147,8 +148,8 @@ defmodule PictureRail.App.Setup do
     }
   end
 
-  def open(section, _state, deps, callbacks) do
-    state = editor(section, Setup.draft(section, public(deps)))
+  def open(section, state, deps, callbacks) do
+    state = carry(state, editor(section, Setup.draft(section, public(deps))))
 
     cond do
       section == :photo_source ->
@@ -199,27 +200,25 @@ defmodule PictureRail.App.Setup do
 
   def discard(_payload, %{section: nil} = state, _deps), do: state
 
-  # The switches still being saved are taken as saved: the settings this
-  # has may be from before them.
-  def discard(_payload, state, deps) do
-    draft = with_switching(state, saved(state, deps))
-    switches = Map.filter(state.pending, &match?({_ref, {:switch, _target}}, &1))
+  def discard(_payload, state, deps),
+    do: %{carry(state, editor(state.section, saved(state, deps))) | choices: state.choices}
 
-    %{
-      editor(state.section, draft)
-      | choices: state.choices,
-        pending: switches,
-        switching: state.switching
-    }
+  # A fresh editor after another: the switches still being saved go along,
+  # and those of what it shows are taken as saved, as the settings it was
+  # made from may be from before them.
+  defp carry(state, fresh) do
+    draft = with_switching(state, fresh.draft, about(fresh))
+    switches = Map.filter(state.pending, &match?({_ref, {:switch, _key}}, &1))
+    %{fresh | draft: draft, base: draft, pending: switches, switching: state.switching}
   end
 
-  defp with_switching(state, draft) do
-    for {_target, {_at, switch}} <- state.switching, reduce: draft do
-      draft ->
-        case Setup.switched(draft, switch) do
-          {:ok, switched} -> switched
-          :error -> draft
-        end
+  # What an editor's switches are of: its section, and for the photo
+  # sources the one it shows.
+  defp about(%{section: section, draft: draft}), do: {section, draft[Setup.type_id()]}
+
+  defp with_switching(state, draft, about) do
+    for {{^about, _target}, {_marked, switch}} <- state.switching, reduce: draft do
+      draft -> flipped(draft, switch)
     end
   end
 
@@ -445,8 +444,8 @@ defmodule PictureRail.App.Setup do
 
   def set_type(type, %{section: :photo_source} = state, deps, callbacks) do
     if type in PictureRail.PhotoSource.types() do
-      :photo_source
-      |> editor(Setup.draft(:photo_source, public(deps), type))
+      state
+      |> carry(editor(:photo_source, Setup.draft(:photo_source, public(deps), type)))
       |> load_saved_choices(deps, callbacks)
     else
       state
@@ -482,7 +481,7 @@ defmodule PictureRail.App.Setup do
     editing = %{
       section: state.section,
       draft: state.draft,
-      base: with_switching(state, state.base)
+      base: with_switching(state, state.base, about(state))
     }
 
     change = fn settings ->
@@ -499,23 +498,39 @@ defmodule PictureRail.App.Setup do
 
   # A switch flipped in the draft is saved by itself, over the settings as
   # they are when it's written: what else of the draft is unsaved stays
-  # so. One that what's saved has no place for waits for SAVE. Each runs
-  # in a task of its own; a tap is slow next to one, so they are written
-  # in the order they were made.
+  # so. One that what's saved has no place for waits for SAVE, and so does
+  # a choice from a list loaded with another address or key than the saved
+  # ones (it's that server's). Each runs in a task of its own, started as
+  # the switch is flipped: a tap is slow next to one reaching the watcher,
+  # which is what keeps two flips of one switch in order.
   defp save_switch(%{section: nil} = state, _at, _marked, _deps, _callbacks), do: state
 
   defp save_switch(state, at, marked, deps, callbacks) do
     with {target, _on?} = switch <- Setup.switch(state.section, state.draft, at),
          true <- Setup.set_up?(state.draft, public(deps)),
-         {:ok, _draft} <- Setup.switched(saved(state, deps), switch) do
+         saved = saved(state, deps),
+         true <- own_choice?(state, target, saved),
+         {:ok, _draft} <- Setup.switched(saved, switch) do
+      key = {about(state), target}
       change = switch_change(Map.take(state, [:section, :draft]), switch)
-      state = run(state, {:switch, target}, fn -> callbacks.save.(change) end, callbacks)
+      state = run(state, {:switch, key}, fn -> callbacks.save.(change) end, callbacks)
       marked = Setup.album_id(marked) || marked
-      %{state | switching: Map.put(state.switching, target, {marked, switch})}
+      %{state | switching: Map.put(state.switching, key, {marked, switch})}
     else
       _ -> state
     end
   end
+
+  # Whether a choice is one of the saved connection's: nothing the list
+  # was loaded with (an address, a key) is typed differently in the draft.
+  defp own_choice?(state, {:choice, _id, _choice}, saved) do
+    Enum.all?(Setup.fields(state.section, state.draft), fn {name, %Field{} = f} ->
+      f.type not in [:url, :text, :secret] or
+        Map.get(state.draft, {name, f.key}) == Map.get(saved, {name, f.key})
+    end)
+  end
+
+  defp own_choice?(_state, _target, _saved), do: true
 
   # What a switch saves, from the settings as they are when it's written.
   defp switch_change(editing, switch) do
@@ -650,25 +665,25 @@ defmodule PictureRail.App.Setup do
     end
   end
 
-  defp done({:switch, target}, result, state) do
-    {{marked, switch}, switching} = Map.pop(state.switching, target, {nil, nil})
+  defp done({:switch, {about, _target} = key}, result, state) do
+    {{marked, switch}, switching} = Map.pop(state.switching, key, {nil, nil})
     state = %{state | switching: switching}
+    shown? = about == about(state)
 
     case result do
-      :ok when switch != nil ->
-        # it's part of what's saved now
-        case Setup.switched(state.base, switch) do
-          {:ok, base} -> %{state | base: base}
-          :error -> state
-        end
+      :ok when switch != nil and shown? ->
+        # it's part of what's saved now, and of what a SAVE on its way
+        # will be taken to have written
+        %{state | base: flipped(state.base, switch), submitted: flipped(state.submitted, switch)}
 
       :ok ->
         state
 
-      {:error, reason} ->
-        text = if is_list(reason), do: Enum.join(reason, "; "), else: to_string(reason)
-        errors = if marked, do: Map.put(state.errors, marked, "not saved"), else: state.errors
-        %{state | errors: errors, message: {:error, "Not saved: #{text}"}}
+      failed ->
+        errors =
+          if marked && shown?, do: Map.put(state.errors, marked, "not saved"), else: state.errors
+
+        %{state | errors: errors, message: {:error, "Not saved: #{why(failed)}"}}
     end
   end
 
@@ -701,6 +716,20 @@ defmodule PictureRail.App.Setup do
 
   defp done(:save, {:error, message}, state),
     do: %{state | message: {:error, to_string(message)}}
+
+  defp why({:error, reasons}) when is_list(reasons), do: Enum.join(reasons, "; ")
+  defp why({:error, reason}) when is_binary(reason), do: reason
+  defp why(other), do: "Unexpected: #{inspect(other)}"
+
+  # A draft with a switch flipped, if it has the switch.
+  defp flipped(nil, _switch), do: nil
+
+  defp flipped(draft, switch) do
+    case Setup.switched(draft, switch) do
+      {:ok, switched} -> switched
+      :error -> draft
+    end
+  end
 
   # -- Exposed --
 

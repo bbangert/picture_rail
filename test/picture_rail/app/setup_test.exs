@@ -103,19 +103,34 @@ defmodule PictureRail.App.SetupTest do
     assert_received {:stored, {"photo_source", "immich"}}
     assert {:ok, [{"a1", "Frame (2 photos)"}]} = state.choices[id]
 
-    # a choice is saved as it's picked, and nothing else with it
-    state = Controller.set({{"photo_source", "url"}, "https://other.example.com"}, state)
+    # a choice is saved as it's picked
     state = Controller.toggle_choice({id, "a2"}, state, deps, callbacks())
     assert state.draft[id] == ["a1", "a2"]
     state = settle(state)
     assert_received {:save, %{"photo_source" => saved}}
     assert %{"album_ids" => ["a1", "a2"], "url" => "https://photos.example.com"} = saved
     assert state.errors == %{}
-    assert state.draft[{"photo_source", "url"}] == "https://other.example.com"
 
     state = Controller.toggle_choice({id, "a1"}, state, deps, callbacks()) |> settle()
     assert state.draft[id] == ["a2"]
     assert_received {:save, %{"photo_source" => %{"album_ids" => []}}}
+
+    # with another address or key typed, the list may be another server's:
+    # its choices wait for SAVE with them
+    for {field, value} <- [{"url", "https://other.example.com"}, {"api_key", "typed"}] do
+      typed = Controller.set({{"photo_source", field}, value}, state)
+
+      typed =
+        if field == "api_key",
+          do: put_in(typed.draft[{"photo_source", field}], %Secret{value: value}),
+          else: typed
+
+      picked = Controller.toggle_choice({id, "a3"}, typed, deps, callbacks())
+      assert picked.draft[id] == ["a2", "a3"]
+      assert picked.pending == %{}
+    end
+
+    refute_received {:save, _}
   end
 
   describe "a switch is saved as it's flipped" do
@@ -198,6 +213,48 @@ defmodule PictureRail.App.SetupTest do
       assert state.pending == %{}
       assert state.base[zoom] == false
       refute exposed(state, deps).busy?
+    end
+
+    test "another source's tab and back: one on its way is still flipped" do
+      sources = %{"immich" => @immich, "uploads" => %{"enabled" => false}}
+      deps = deps(%{"photo_sources" => sources})
+      Req.Test.stub(PictureRail.Immich.Source, fn conn -> Req.Test.json(conn, []) end)
+      enabled = {"photo_source", "enabled"}
+
+      state = open(:photo_source, deps, callbacks()) |> settle()
+      uploads = Controller.set_type("uploads", state, deps, callbacks())
+      on = Controller.toggle(enabled, uploads, deps, callbacks())
+
+      assert_receive {:save, %{"photo_source" => %{"type" => "uploads", "enabled" => true}}},
+                     5_000
+
+      # the settings this has are still those from before it
+      away = Controller.set_type("immich", on, deps, callbacks())
+      assert away.draft[enabled] == true
+      assert map_size(away.switching) == 1
+      back = Controller.set_type("uploads", away, deps, callbacks())
+      assert back.draft[enabled] == true
+      assert back.base[enabled] == true
+
+      # both answers (the albums asked for on the way, and the switch)
+      back = back |> settle() |> settle()
+      assert back.switching == %{}
+      assert back.errors == %{}
+    end
+
+    test "one that fails after its source's tab was left says so, and marks nothing" do
+      sources = %{"immich" => @immich, "uploads" => %{"enabled" => false}}
+      deps = deps(%{"photo_sources" => sources})
+      Req.Test.stub(PictureRail.Immich.Source, fn conn -> Req.Test.json(conn, []) end)
+      failing = callbacks(save: fn _change -> :nonsense end)
+
+      state = open(:photo_source, deps, callbacks()) |> settle()
+      uploads = Controller.set_type("uploads", state, deps, callbacks())
+      on = Controller.toggle({"photo_source", "enabled"}, uploads, deps, failing)
+      away = Controller.set_type("immich", on, deps, callbacks()) |> settle() |> settle()
+      assert away.pending == %{}
+      assert away.errors == %{}
+      assert away.message == {:error, "Not saved: Unexpected: :nonsense"}
     end
 
     test "DISCARD keeps one that is on its way" do
@@ -659,7 +716,17 @@ defmodule PictureRail.App.SetupTest do
 
       flipped = Controller.toggle(album(1, "enabled"), saving, later, callbacks())
       assert [%{"enabled" => false}, %{"enabled" => false}, _] = written.()
-      flipped = flipped |> settle() |> settle() |> settle()
+
+      # the answers in the order that isn't the likely one: the switches'
+      # before the SAVE's
+      replies = for _ <- 1..3, do: assert_receive({ref, _result} when is_reference(ref), 5_000)
+
+      {saves, switches} =
+        Enum.split_with(replies, fn {ref, _} -> flipped.pending[ref] == :save end)
+
+      assert [_] = saves
+      flipped = Enum.reduce(switches ++ saves, flipped, &Controller.task_reply/2)
+      assert [%{"enabled" => false}, %{"enabled" => false}, _] = flipped.base[@albums]
       assert flipped.pending == %{}
       assert flipped.message == {:ok, "Saved"}
       assert flipped.errors == %{}

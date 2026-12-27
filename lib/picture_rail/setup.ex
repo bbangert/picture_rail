@@ -333,7 +333,7 @@ defmodule PictureRail.Setup do
     do: link != "" and match?(%Field{type: :albums}, field(section, draft, id))
 
   def switch?(section, draft, {:choice, {_name, _key} = id, choice}) when is_binary(choice),
-    do: match?(%Field{type: {:choices, :multi}}, field(section, draft, id))
+    do: choice != "" and match?(%Field{type: {:choices, :multi}}, field(section, draft, id))
 
   def switch?(_section, _draft, _target), do: false
 
@@ -352,9 +352,6 @@ defmodule PictureRail.Setup do
       else: :error
   end
 
-  defp switch_album(%{"link" => link} = album, link, on?), do: %{album | "enabled" => on?}
-  defp switch_album(album, _link, _on?), do: album
-
   def switched(draft, {{:choice, id, choice}, on?}) do
     list = List.wrap(draft[id])
 
@@ -367,6 +364,9 @@ defmodule PictureRail.Setup do
 
     {:ok, Map.put(draft, id, list)}
   end
+
+  defp switch_album(%{"link" => link} = album, link, on?), do: %{album | "enabled" => on?}
+  defp switch_album(album, _link, _on?), do: album
 
   @doc """
   Whether what a draft is about can be saved a switch at a time: a photo

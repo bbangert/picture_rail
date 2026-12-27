@@ -377,9 +377,8 @@ defmodule PictureRail.Web.RouterTest do
     off = press(ctx, result, "immich", "field photo_source/enabled false")
     assert off.status == 200
 
-    assert off.resp_body =~ ~s{<p class="message "></p>} or
-             not (off.resp_body =~ "class=\"message")
-
+    # nothing to say: the switch shows it
+    refute off.resp_body =~ ~s{<p class="message}
     assert saved(ctx)["photo_sources"]["immich"]["enabled"] == false
     assert press(ctx, off, "immich", "field photo_source/enabled false").status == 200
     assert saved(ctx)["photo_sources"]["immich"]["enabled"] == false
@@ -407,7 +406,7 @@ defmodule PictureRail.Web.RouterTest do
         ] do
       refused = press(ctx, off, "immich", switch)
       assert refused.status == 422, switch
-      assert refused.resp_body =~ "Not saved"
+      assert refused.resp_body =~ "Not saved: That isn&#39;t a switch of this page"
     end
 
     assert press(ctx, off, "icloud", "field photo_source/enabled false").status == 422
