@@ -3,7 +3,7 @@ defmodule PictureRail.ManualTest do
   Keeps the owner's manual (`docs/`) in step with the frame.
 
   The manual names every setting by the label the frame shows, in bold or
-  as a heading, on the page for that setting's section. So a setting that
+  as a heading, on the page for that setting's section (`@page_of`). So a setting that
   is added or renamed here fails until the manual follows. The manual is
   for owners, not developers: it has no code blocks and never names a
   setting by its key in the settings file.
@@ -15,53 +15,78 @@ defmodule PictureRail.ManualTest do
 
   @pages Path.expand("../../docs/src/content/docs", __DIR__)
 
-  # The page that describes each section's settings.
+  # The page that describes each section's settings, without its ending:
+  # a page is a `.md` or an `.mdx` file.
   @page_of %{
-    "home_assistant" => "settings/home-assistant.mdx",
-    "screen" => "settings/screen.mdx",
-    "slideshow" => "settings/slideshow.mdx",
-    "cache" => "settings/slideshow.mdx",
-    "panel" => "settings/panel.md",
-    "immich" => "photos/immich.mdx",
-    "icloud" => "photos/icloud.mdx",
-    "lightroom" => "photos/lightroom.mdx",
-    "uploads" => "photos/uploads.mdx"
+    "home_assistant" => "settings/home-assistant",
+    "screen" => "settings/screen",
+    "slideshow" => "settings/slideshow",
+    "cache" => "settings/slideshow",
+    "panel" => "settings/panel",
+    "immich" => "photos/immich",
+    "icloud" => "photos/icloud",
+    "lightroom" => "photos/lightroom",
+    "uploads" => "photos/uploads"
   }
 
   # Sections whose page isn't written yet. The list goes when they are.
   @pending ~w(home_assistant screen panel immich icloud lightroom uploads)
 
-  # Section names that aren't ordinary words, and so never belong in the
-  # manual. `photo_source` is the settings file's older name for them.
-  @section_keys ~w(home_assistant live_photo photo_sources photo_source)
+  # Names from the settings file that no section's own name covers.
+  # `photo_source` is the file's older name for `photo_sources`.
+  @file_keys ~w(photo_sources photo_source)
+
+  # Without the manual every check below would pass with nothing to check.
+  setup do
+    assert File.dir?(@pages), "the manual's pages aren't at #{@pages}"
+    assert pages() != [], "no pages in #{@pages}"
+    :ok
+  end
 
   test "every section with settings to show has a page" do
     with_settings = for {section, fields} <- sections(), shown(fields) != [], do: section
+    unmapped = with_settings -- Map.keys(@page_of)
 
-    assert with_settings -- Map.keys(@page_of) == []
+    assert unmapped == [],
+           "add these sections to @page_of, with the page that describes them: " <>
+             inspect(unmapped)
+  end
+
+  test "the page map and the pending list name sections that exist" do
+    names = for {section, _fields} <- sections(), do: section
+
+    assert Map.keys(@page_of) -- names == []
+    assert @pending -- Map.keys(@page_of) == []
+  end
+
+  test "every section's page is written, unless it's pending" do
+    unwritten =
+      for {section, page} <- @page_of, section not in @pending, file(page) == nil, do: page
+
+    assert Enum.uniq(unwritten) == [], "no .md or .mdx file for these pages"
   end
 
   test "the manual names every setting the frame shows" do
     missing =
       for {section, fields} <- sections(),
           section not in @pending,
+          path = file(@page_of[section]),
+          text = File.read!(path),
           field <- shown(fields),
-          page = Map.fetch!(@page_of, section),
-          not named?(read(page), label(field)),
-          do: "#{label(field)} (#{section}) in #{page}"
+          not named?(text, label(field)),
+          do: "#{label(field)} (#{section}) in #{Path.relative_to(path, @pages)}"
 
-    assert missing == []
+    assert missing == [],
+           "name each of these on its page, in bold or as a heading: " <> inspect(missing)
   end
 
   test "a pending section's page isn't written yet" do
-    written = for section <- @pending, File.exists?(path(@page_of[section])), do: section
+    written = for section <- @pending, file(@page_of[section]) != nil, do: section
 
     assert written == [], "take these out of @pending: #{inspect(written)}"
   end
 
   test "the manual has no code blocks" do
-    assert pages() != []
-
     fenced = for page <- pages(), read(page) =~ ~r/^\s*(```|~~~)/m, do: page
 
     assert fenced == []
@@ -89,8 +114,9 @@ defmodule PictureRail.ManualTest do
   # "Brightness (%)" is "Brightness" in a sentence.
   defp label(field), do: String.replace(field.label, ~r/\s*\([^)]*\)$/, "")
 
+  # In bold (which may run over a line's end) or as a heading by itself.
   defp named?(text, label) do
-    String.contains?(text, "**#{label}**") or
+    String.contains?(String.replace(text, ~r/\s+/, " "), "**#{label}**") or
       text =~ Regex.compile!("^\#{1,6} +#{Regex.escape(label)} *$", "m")
   end
 
@@ -103,7 +129,7 @@ defmodule PictureRail.ManualTest do
     plain = for {_section, fields} <- sections, %{key: key} <- fields, key =~ "_", do: key
     dotted = for {section, fields} <- sections, %{key: key} <- fields, do: "#{section}.#{key}"
 
-    Enum.uniq(plain ++ dotted ++ Enum.filter(names ++ @section_keys, &(&1 =~ "_")))
+    Enum.uniq(plain ++ dotted ++ Enum.filter(names, &(&1 =~ "_")) ++ @file_keys)
   end
 
   defp whole(key), do: Regex.compile!("(?<![\\w.])#{Regex.escape(key)}(?!\\w)")
@@ -115,6 +141,10 @@ defmodule PictureRail.ManualTest do
     |> Enum.map(&Path.relative_to(&1, @pages))
   end
 
-  defp path(page), do: Path.join(@pages, page)
-  defp read(page), do: File.read!(path(page))
+  # A page's file, whichever ending it has, or `nil` when it isn't written.
+  defp file(page) do
+    Enum.find(["#{page}.md", "#{page}.mdx"] |> Enum.map(&Path.join(@pages, &1)), &File.exists?/1)
+  end
+
+  defp read(page), do: File.read!(Path.join(@pages, page))
 end
