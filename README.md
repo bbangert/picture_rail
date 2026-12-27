@@ -2,6 +2,10 @@
 
 A Home Assistant dashboard and photo frame for Nerves touch displays.
 
+**Using a frame?** The [owner's manual](https://bbangert.github.io/picture_rail/) explains the taps,
+every setting, adding photos and what to do when something looks wrong.
+This README is for installing, building and changing Picture Rail.
+
 - Full-screen photos from your [Immich](https://immich.app) albums, with
   GPU crossfades. A rolling cache of the next photos (in memory, to
   spare the frame's storage) keeps the slideshow going when the network is
@@ -17,7 +21,8 @@ A Home Assistant dashboard and photo frame for Nerves touch displays.
   hides itself after a while and the slideshow resumes.
 - In landscape, where you tap the photos matters: the bottom opens the
   panel, the left goes back a photo, the right shows the next one now, and
-  the top holds the photo on screen ([Taps on the photos](#taps-on-the-photos)).
+  the top holds the photo on screen
+  ([Tapping the photos](https://bbangert.github.io/picture_rail/using/photo-taps/)).
 - The UI and photos rotate with the device when it has an orientation
   sensor.
 
@@ -247,111 +252,62 @@ ssh -i .ssh/picture_rail_ed25519 -s <device-ip> fwup < _build/frame156_dev/nerve
 
 ## Setting up
 
-Everything can be set up on the frame. Editing the settings file
-([Settings](#settings)) still works too.
+Everything can be set up on the frame, in **Setup**, the last item in the
+panel's navigation: Wi-Fi, the photo sources, Home Assistant, and the
+slideshow, screen and panel. On first boot (no Wi-Fi saved, no Ethernet
+and nothing set up) the frame opens Setup on its Wi-Fi page by itself.
+The manual has a page for each part, starting at
+[Opening Setup](https://bbangert.github.io/picture_rail/settings/setup/).
 
-On first boot (no Wi-Fi saved, no Ethernet and nothing set up), the frame
-opens Setup on its Wi-Fi page a few seconds after it starts. Any other
-time, tap the screen (in landscape, the bottom of it:
-[Taps on the photos](#taps-on-the-photos)) and choose **Setup**, the last
-item in the panel's navigation. Setup has four sections:
-
-- **Wi-Fi**: choose a network (or OTHER NETWORK... for a hidden one), type
-  the password on the on-screen keyboard and tap JOIN. The frame tries the
-  network for up to 30 seconds and saves it only once it has an address.
-  A wrong password, or a network out of reach, puts the previous one back.
-- **Photos**: the photo sources, a pill for each, saying whether it's
-  on. Each has its own settings and a switch to show its photos; the
-  frame mixes the photos of every source that is turned on, and one
-  turned off keeps its settings. For Immich, the settings are the
-  server URL and the API key, then LOAD lists your albums to choose from.
-  TEST checks the connection without saving. For iCloud, it's a list
-  of shared albums, each with a name, its link and a switch of its own
-  ([iCloud shared albums](#icloud-shared-albums)); the link is easiest to
-  paste [from a phone](#from-a-phone-or-laptop). Lightroom has the same
-  list, of its own links ([Lightroom shared albums](#lightroom-shared-albums)). Uploads has nothing to set up: turn it on, save, and add photos from a phone
-  ([Uploading photos](#uploading-photos)).
-- **Home Assistant**: the URL and a long-lived access token.
-- **Slideshow & panel**: the photo interval and fade, whether to show
-  [only photos that fit, or zoom them](#avoiding-black-bars), how many photos
-  are kept ready, Live Photos, and the panel's timings.
-
-Changes are kept as a draft until SAVE, which checks them as the settings
-file is checked. DISCARD drops the draft.
+Editing the settings file ([Settings](#settings)) still works too.
 
 ### From a phone or laptop
 
-Keys and tokens are long to type on the frame, so the frame also serves a
-settings page on your network (port 80, or 4080 on the host):
-`http://<hostname>.local`, advertised over mDNS. While the frame is
-connected, Setup shows a QR code, the address and an 8-digit code beside
-its sections.
-
-- Scanning the QR code opens the page with the code filled in: tap Pair.
-- In any other browser, open the address and type the code.
+The frame serves a settings page on your network (port 80, or 4080 on the
+host) at `http://<hostname>.local`, advertised over mDNS. A browser pairs
+with the 8-digit code that Setup shows, or by scanning its QR code. How to
+pair, what the page offers and how long a pairing lasts are in the manual:
+[Settings from a phone or computer](https://bbangert.github.io/picture_rail/settings/phone-or-computer/).
 
 Each code pairs one device and then changes; it also changes by itself
 every 30 minutes, and five wrong tries change it and lock pairing for a
 minute (doubling each time, up to an hour; an hour without wrong tries
 starts it over). A paired browser stays paired for 12 hours. FORGET
 DEVICES on the frame logs every paired browser out and lifts a lockout.
-The page only answers to the frame's own name or an IP address, and
-refuses posts from other sites.
 
-The page has the same sections as the frame, apart from Wi-Fi (changing it
-from the network you're on would cut the page off). Keys and tokens are
-never shown back: leave the field empty to keep the saved one. Changing a
-server's address (or turning off its certificate check) needs its key or
-token entered again, so a saved one is only ever sent to the server it was
-saved for. Albums are
-listed from the saved connection, so on a new frame save the URL and key
-first. The page is plain HTTP on your local network, like the Home
-Assistant connection can be: pair only on a network you trust.
+Keys and tokens are never shown back. Changing a server's address (or
+turning off its certificate check) needs its key or token entered again,
+so a saved one is only ever sent to the server it was saved for.
+
+The page only answers to the frame's own name or an IP address, and
+refuses posts from other sites. It is plain HTTP on your local network,
+like the Home Assistant connection can be: pair only on a network you
+trust.
 
 ### Uploading photos
 
-With **Uploads** turned on, the frame shows the photos you send it from
-the settings page. Pair a phone, tablet or laptop as above,
-open **Uploaded photos**, choose photos and tap Send.
+With **Uploads** turned on, the frame shows the photos sent to it from the
+settings page: see
+[Photos from your phone or computer](https://bbangert.github.io/picture_rail/photos/uploads/).
 
-Each photo is resized in the browser to the frame's screen before it's
-sent, so a camera original becomes a few hundred kilobytes, turned the
-right way up, without its location or other metadata. The frame keeps
-JPEGs and PNGs, up to 1000 of them, under `uploads/` in its data
-directory (`/root/uploads` on a device), and the same photo sent twice is
-kept once. The page lists what's on the frame, with a Remove button for
-each.
-
-A new photo is shown after the one the frame already has ready. Otherwise
-the slideshow goes through every photo once, in a shuffled order, before
-any comes round again. Photos can be uploaded while Uploads is turned
-off; they're shown once it's on. A Live Photo arrives as a still.
-
-Anyone you pair can also change the frame's settings: pairing is for
-people you'd hand the frame to.
+The frame keeps JPEGs and PNGs, up to 1000 of them, under `uploads/` in
+its data directory (`/root/uploads` on a device). The page's script resizes
+each photo to the frame's screen before it's sent, which also drops its
+metadata; with JavaScript off the file is sent as it is. The frame takes
+a file of up to 8 MB and 8192 pixels on its longer edge, and keeps the
+same photo once however often it's sent.
 
 ## Taps on the photos
 
-With the frame in landscape, the screen is divided in four by its two
-diagonals, and a tap on the photos does what its part is for:
-
-| Where | What a tap does |
-|---|---|
-| Left | Goes back one photo, up to three. The older photo stays for the usual time, then new photos carry on |
-| Right | Shows the next new photo now, also after going back |
-| Top | Holds the photo on screen. A pause symbol shows in the top right corner until the next tap, anywhere, lets it go |
-| Bottom | Opens the panel |
-
-A symbol in the top right corner also shows for a moment when there's no
-older photo to go back to, and while the next photo isn't ready yet: it's
-shown as soon as it is.
+In landscape, the screen is divided in four by its two diagonals: the
+left goes back a photo, the right shows the next one now, the top holds
+the photo and the bottom opens the panel. In portrait, and before the
+first photo, a tap anywhere opens the panel. The manual has the details:
+[Tapping the photos](https://bbangert.github.io/picture_rail/using/photo-taps/).
 
 The last three photos are kept in memory with the one on screen, so going
 back works at once and without the network. Changing the photo sources
 empties that history.
-
-With the frame in portrait, and before the first photo, a tap anywhere
-opens the panel.
 
 ## Settings
 
@@ -423,47 +379,34 @@ self-signed certificate on an `https://` URL.
 
 ### Brightness
 
-On frames whose backlight can be set (the PF1007L and the FRAME156),
-`screen.brightness` is the brightness in percent in a well-lit room. With
-`screen.auto_brightness` on ("Dim with the room") a frame with a light
-sensor (the PF1007L) follows it, down to 5% in the dark.
+`screen.brightness` ("Brightness") is the brightness in percent in a
+well-lit room, on frames whose backlight can be set (the PF1007L and the
+FRAME156). `screen.auto_brightness` ("Dim with the room") follows the
+light sensor on a frame that has one (the PF1007L), down to 5% in the
+dark. See
+[Screen](https://bbangert.github.io/picture_rail/settings/screen/) in the manual.
 
 ### Display hours
 
-With `screen.schedule` on ("Off outside display hours"), the backlight is
-off except from `screen.on_at` to `screen.off_at` (`"07:00"` and
-`"22:00"` unless set; 24 hours, and a day may end after midnight). The
-times are those of `screen.time_zone`, an IANA name such as
-`"America/Los_Angeles"`, which has to be set: the frame's own clock runs
-in UTC. Daylight saving time is followed.
-
-A touch lights the screen for a minute after the last one, so the panel
-can be used at night. The touch that lights it does nothing else: it
-doesn't open the panel or change the photo, and the next one does. The
-slideshow carries on behind the dark screen.
+`screen.schedule` ("Off outside display hours") turns the backlight off
+except from `screen.on_at` to `screen.off_at` (`"07:00"` and `"22:00"`
+unless set; 24 hours, and a day may end after midnight). Daylight saving
+time is followed. The times are those of `screen.time_zone`, an IANA name such
+as `"America/Los_Angeles"`, which has to be set: the frame's own clock
+runs in UTC. What an owner sees is in the manual, under
+[Display hours](https://bbangert.github.io/picture_rail/settings/screen/#display-hours).
 
 ### Avoiding black bars
 
-Photos are shown whole, so a portrait photo on a landscape screen has
-large black bars beside it. With `slideshow.fitting_only` set to `true`
-("Only photos that fit"), the frame skips photos that would cover less
-than 70% of the screen. In landscape it shows the usual landscape photos
-(4:3, 3:2, 16:9), and leaves out portrait ones, squares and wide
-panoramas; stand the frame upright and it's the other way round. If none
-of the photos fits, it shows them all.
-
-With `slideshow.zoom` ("Zoom to fill") there are no bars at all: each
-photo fills the screen, and what sticks out is cut off. On its own that
-cuts a lot off a portrait photo on a landscape screen (over half of it).
-With both settings on, a photo loses at most 30%, and usual ones much
-less.
-
-`slideshow.blur` ("Blurred edges") is the way between: a photo is enlarged
-until it fills the screen or has lost a fifth, and what's left of the
-screen shows a dark, blurred copy of it. On a 16:10 screen the usual
-shapes (4:3, 3:2, 16:9) fill it; squares and photos of the other
-orientation get blurred edges. With `slideshow.zoom` on as well, photos
-fill the screen.
+Photos are shown whole unless one of these is on: `slideshow.fitting_only`
+("Only photos that fit") skips photos that would cover less than 70% of
+the screen, `slideshow.zoom` ("Zoom to fill") fills the screen and cuts
+off what sticks out, and `slideshow.blur` ("Blurred edges") puts a dark,
+blurred copy behind a photo enlarged until it fills the screen or has
+lost a fifth. With fitting and zoom both on, a photo loses at most 30%.
+What each looks like, and how they
+combine, is in the manual:
+[Photos that leave black bars](https://bbangert.github.io/picture_rail/settings/slideshow/#photos-that-leave-black-bars).
 
 With `slideshow.smart_crop` ("Smart crop", on unless you turn it off),
 what's cut off isn't simply the same on both sides. People's faces stay in
@@ -527,72 +470,46 @@ config :picture_rail,
 
 ### iCloud shared albums
 
-In Photos on iOS 27 or later, share the album, let **Anyone with the
-Link** open it, and copy the link. It looks like
-`https://photos.icloud.com/shared/album/...`. The frame needs no Apple
-Account; it checks for new and removed photos every ten minutes, and
-whenever the frame is turned.
+The frame shows an album shared from Photos with **Anyone with the Link**,
+given only its link (`https://photos.icloud.com/shared/album/...`). Owners'
+steps and caveats are in the manual:
+[iCloud shared albums](https://bbangert.github.io/picture_rail/photos/icloud/).
 
-The albums are a list, on the frame and on the [settings
-page](#from-a-phone-or-laptop). Each has a name and a switch: the frame
-shows the photos of the albums that are turned on, and one turned off
-keeps its link. ADD ALBUM LINK opens a screen for a new album's name and
-its link; EDIT opens the same for one there is, where it can also be
-removed. Without a name an album is called "Album 1", "Album 2" and so
-on. On the frame, SAVE keeps the changes. On the settings page the
-switches are saved with Save, and an album's own page saves that album
-as soon as you add, change or remove it.
-
-- Anyone who has the link can see the album, and Apple also gives them
-  the owner's name and Apple Account email address. Treat the link like a
-  password. The frame keeps it in its settings and out of its log.
 - The frame shows the 2048-pixel JPEG iCloud makes of each photo. iCloud
   makes none for a photo smaller than that: if it isn't a JPEG or PNG
-  itself (a cropped HEIC, say), the frame only gets its thumbnail, which
-  looks soft.
-- Videos are left out, and Live Photos are stills.
-- Links to the older public websites
-  (`www.icloud.com/sharedalbum/#...`) don't work.
+  itself (a cropped HEIC, say), the frame only gets its thumbnail.
+- It checks for new and removed photos every ten minutes, and whenever
+  the frame is turned.
+- The link is kept in the settings and out of the log.
 - Apple has no documented way to read these albums. The frame does what
   the album's web page does, so a change there can break it until Picture
-  Rail is updated. The photos already on the frame keep showing.
+  Rail is updated.
 
 ### Lightroom shared albums
 
-In Lightroom, share the album, let **Anyone can view** it, and copy the
-link. The frame takes the short link the Share button gives
-(`https://adobe.ly/...`) and the long one a browser ends up at
-(`https://lightroom.adobe.com/shares/...`). Photos picked and shared
-without an album work the same way: Adobe keeps them as an album of their
-own. The frame needs no Adobe account.
+The frame shows an album shared from Lightroom with **Anyone can view**,
+given its short link (`https://adobe.ly/...`) or the long one
+(`https://lightroom.adobe.com/shares/...`). Owners' steps and caveats are
+in the manual: [Lightroom shared albums](https://bbangert.github.io/picture_rail/photos/lightroom/).
 
-The albums are a list with names and switches, as for
-[iCloud](#icloud-shared-albums), on the frame and on the [settings
-page](#from-a-phone-or-laptop).
-
-- Anyone who has the link can see the album. Treat it like a password. The
-  frame keeps it in its settings and out of its log.
 - The frame shows the JPEG Adobe makes of each photo, raw files included:
   1280 pixels on the long side for a screen no larger than that, 2048 for
   a larger one. A smaller photo comes at its own size.
 - Photos added to an album are noticed within ten minutes, or when the
-  frame is turned. A photo edited in Lightroom shows as edited within a
-  day: the frame lists every album again once a day, and when it starts.
+  frame is turned. The frame lists every album again once a day, and when
+  it starts, which is when edits and removals show.
 - A short link is kept as you gave it, and the frame asks Adobe where it
   leads when it needs to. So a short link and a long one to the same album
   are both taken; its photos are shown once.
-- An album whose link stops working is left out, and the others keep
-  showing.
-- Videos are left out. Albums shared by invitation only don't work.
+- The link is kept in the settings and out of the log.
 - Adobe has no documented way to read these albums signed out. The frame
   does what the share's web page does, so a change there can break it
-  until Picture Rail is updated. The photos already on the frame keep
-  showing.
+  until Picture Rail is updated.
 
 ### Immich API key
 
-Create an API key in Immich (Account settings, API keys) with these
-permissions:
+The key needs three permissions (owners' steps:
+[Immich](https://bbangert.github.io/picture_rail/photos/immich/) in the manual):
 
 - `album.read` - list albums and notice changes
 - `asset.read` - list the photos in the selected albums
@@ -607,9 +524,9 @@ Album ids are the last part of an album's URL in the Immich web app.
 
 ### Home Assistant token
 
-Create a long-lived access token in Home Assistant (your profile,
-Security, Long-lived access tokens). The panel shows every device the
-token's user can see.
+The frame connects with a long-lived access token, and the panel shows
+every device the token's user can see. Owners' steps are in the manual:
+[Home Assistant](https://bbangert.github.io/picture_rail/settings/home-assistant/).
 
 With an `https://` URL the certificate is verified against the system CA
 store. Nerves systems usually don't have one, in which case hassock logs
