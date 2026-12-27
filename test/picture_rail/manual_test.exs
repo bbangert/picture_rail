@@ -29,9 +29,6 @@ defmodule PictureRail.ManualTest do
     "uploads" => "photos/uploads"
   }
 
-  # Sections whose page isn't written yet. The list goes when they are.
-  @pending ~w(home_assistant screen panel immich icloud lightroom uploads)
-
   # Names from the settings file that no section's own name covers.
   # `photo_source` is the file's older name for `photo_sources`.
   @file_keys ~w(photo_sources photo_source)
@@ -52,16 +49,14 @@ defmodule PictureRail.ManualTest do
              inspect(unmapped)
   end
 
-  test "the page map and the pending list name sections that exist" do
+  test "the page map names sections that exist" do
     names = for {section, _fields} <- sections(), do: section
 
     assert Map.keys(@page_of) -- names == []
-    assert @pending -- Map.keys(@page_of) == []
   end
 
-  test "every section's page is written, unless it's pending" do
-    unwritten =
-      for {section, page} <- @page_of, section not in @pending, file(page) == nil, do: page
+  test "every section's page is written" do
+    unwritten = for {_section, page} <- @page_of, file(page) == nil, do: page
 
     assert Enum.uniq(unwritten) == [], "no .md or .mdx file for these pages"
   end
@@ -69,7 +64,6 @@ defmodule PictureRail.ManualTest do
   test "the manual names every setting the frame shows" do
     missing =
       for {section, fields} <- sections(),
-          section not in @pending,
           path = file(@page_of[section]),
           text = File.read!(path),
           field <- shown(fields),
@@ -78,12 +72,6 @@ defmodule PictureRail.ManualTest do
 
     assert missing == [],
            "name each of these on its page, in bold or as a heading: " <> inspect(missing)
-  end
-
-  test "a pending section's page isn't written yet" do
-    written = for section <- @pending, file(@page_of[section]) != nil, do: section
-
-    assert written == [], "take these out of @pending: #{inspect(written)}"
   end
 
   test "the manual has no code blocks" do

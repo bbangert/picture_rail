@@ -1,0 +1,119 @@
+---
+title: Settings from a phone or computer
+description: Open the frame's settings in a browser on your phone, tablet or computer. Good for pasting long keys and links, and for sending photos.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The frame has a page of its own that opens in any browser: on a phone, a
+tablet or a computer. Use it to paste long keys and album links instead of
+typing them on the frame, and to send photos.
+
+Your device has to be on the same network as the frame. Nothing needs
+installing.
+
+![The frame shows a square code and an 8-digit code. A phone scans the square code.](../../../assets/diagrams/pairing.svg)
+
+## Find the code on the frame
+
+Open the panel on the frame and tap **Setup**. Under **Settings on your
+phone** the frame shows three things:
+
+- a square code to scan
+- an address, beginning http:// and ending .local
+- an 8-digit code
+
+They are there whenever the frame is connected to your network.
+
+## Pair a phone or tablet
+
+<Steps>
+
+1. Point the camera at the square code on the frame and open the link it
+   offers.
+
+2. The page opens with the code already filled in. Tap **Pair**.
+
+</Steps>
+
+## Pair a computer
+
+<Steps>
+
+1. Open a browser and type the address the frame shows, exactly as it is
+   written.
+
+2. Type the 8-digit code. Spaces don't matter.
+
+3. Click **Pair**.
+
+</Steps>
+
+A phone works this way too, if you would rather not scan.
+
+:::note
+Pairing is by browser. Another browser on the same computer has to be
+paired again.
+:::
+
+## What you can do there
+
+| On the page | What it is for |
+| --- | --- |
+| Photos | [Where photos come from](/picture_rail/photos/sources/): keys, album links and each source's switch |
+| Home Assistant | The [connection to your smart home](/picture_rail/settings/home-assistant/) |
+| Slideshow & panel | The [screen](/picture_rail/settings/screen/), the [slideshow](/picture_rail/settings/slideshow/) and the [panel](/picture_rail/settings/panel/) |
+| Uploaded photos | [Send photos](/picture_rail/photos/uploads/) to the frame, and remove them |
+| Log out | Ends the pairing for this browser |
+
+The settings are the same ones the frame shows, with the same names.
+Change what you like and press **Save**. **Test**, on a photo source,
+checks the connection without saving.
+
+A few things are different from the frame:
+
+- **Wi-Fi isn't there.** It is set on the frame itself, because changing
+  it from the network you are on would cut the page off.
+- **Saved keys and passwords are never shown.** Their fields are empty.
+  Leave one empty to keep what is saved.
+- **A key you typed isn't kept until it is saved.** If you press Test, or
+  saving fails, paste the key again before you save.
+- **Immich albums appear after the first save.** Save the address and key,
+  then choose the albums.
+
+## How long pairing lasts
+
+- A paired browser stays paired for 12 hours. After that, pair again.
+- Each code pairs one device and then changes. The frame also changes it
+  every 30 minutes, so always read the code from the frame.
+- **FORGET DEVICES**, beside the code on the frame, ends every pairing at
+  once.
+
+## If the code is refused
+
+After five wrong codes the frame shows a new code and pauses pairing for a
+minute. Each further round of wrong codes doubles the wait, up to an hour.
+
+To carry on straight away, tap **FORGET DEVICES** on the frame and use the
+code it shows then.
+
+## If the page doesn't open
+
+- Check that your device is on the same Wi-Fi as the frame, not on mobile
+  data or a guest network.
+- Type the address in full, with http:// at the front. The page doesn't
+  open with https://
+- Scan the square code instead of typing the address, or the other way
+  round.
+- "Wrong address. Open the frame's own address" means the page was reached
+  by another name. Use the address the frame shows.
+- "This page was open too long, or came from somewhere else" means the
+  page went stale. Go back and try again.
+
+## Who to pair
+
+Anyone you pair can change the frame's settings and its photos. Pair only
+the people you would hand the frame to.
+
+The page is for your home network. It isn't encrypted, so pair only on a
+network you trust.

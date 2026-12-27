@@ -16,8 +16,42 @@ export default defineConfig({
       favicon: '/favicon.svg',
       // In reading order. A page has to exist before it is listed here.
       sidebar: [
-        { label: 'Using the frame', items: ['using/photo-taps'] },
-        { label: 'Settings', items: ['settings/slideshow'] },
+        {
+          label: 'Using the frame',
+          items: [
+            'using/photo-taps',
+            'using/turning-the-frame',
+            'using/panel',
+            'using/controlling-devices',
+            'using/energy',
+          ],
+        },
+        {
+          label: 'Photos',
+          items: [
+            'photos/sources',
+            'photos/immich',
+            'photos/icloud',
+            'photos/lightroom',
+            'photos/uploads',
+          ],
+        },
+        {
+          label: 'Settings',
+          items: [
+            'settings/setup',
+            'settings/phone-or-computer',
+            'settings/wifi',
+            'settings/home-assistant',
+            'settings/slideshow',
+            'settings/screen',
+            'settings/panel',
+          ],
+        },
+        {
+          label: 'Help',
+          items: ['help/updates', 'help/messages', 'help/troubleshooting'],
+        },
       ],
       customCss: [
         '@fontsource/antonio/latin-400.css',

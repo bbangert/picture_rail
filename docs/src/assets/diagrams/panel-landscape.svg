@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-labelledby="pl-title pl-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">
+  <title id="pl-title">The panel with the frame in landscape</title>
+  <desc id="pl-desc">The panel on a landscape screen, with its parts numbered. 1: the navigation down the left side. 2: the title of the page. 3: the summary buttons. 4: BACK and CLOSE. 5: the buttons for your devices, in four columns. 6: PREV, NEXT and the page count at the bottom.</desc>
+  <rect width="800" height="500" rx="26" fill="#2b2a27"/>
+  <rect x="22" y="22" width="756" height="456" rx="6" fill="#000"/>
+  <!-- elbow and header -->
+  <path d="M40 40h132v52h-52a26 26 0 0 0-26 26v0H40z" fill="#ff9900"/>
+  <rect x="186" y="40" width="150" height="52" rx="8" fill="#3a3a44"/>
+  <g fill="#8899ff"><rect x="352" y="48" width="74" height="36" rx="18"/><rect x="434" y="48" width="74" height="36" rx="18"/><rect x="516" y="48" width="74" height="36" rx="18"/></g>
+  <g fill="#cc6666"><rect x="610" y="48" width="70" height="36" rx="18"/><rect x="688" y="48" width="72" height="36" rx="18"/></g>
+  <!-- navigation -->
+  <g><rect x="40" y="126" width="118" height="50" fill="#ffcc99"/><rect x="40" y="182" width="118" height="50" fill="#cc99cc"/><rect x="40" y="238" width="118" height="50" fill="#99ccff"/><rect x="40" y="294" width="118" height="50" fill="#ffaa44"/><rect x="40" y="350" width="118" height="50" fill="#c082a9"/><path d="M40 406h118v54H66a26 26 0 0 1-26-26z" fill="#9977cc"/></g>
+  <!-- device buttons -->
+  <g fill="#ffaa44">
+    <rect x="186" y="126" width="134" height="62" rx="31"/><rect x="332" y="126" width="134" height="62" rx="31"/><rect x="478" y="126" width="134" height="62" rx="31"/><rect x="624" y="126" width="134" height="62" rx="31"/>
+    <rect x="186" y="200" width="134" height="62" rx="31"/><rect x="332" y="200" width="134" height="62" rx="31" fill="#99ccff"/><rect x="478" y="200" width="134" height="62" rx="31"/><rect x="624" y="200" width="134" height="62" rx="31" fill="#c082a9"/>
+    <rect x="186" y="274" width="134" height="62" rx="31" fill="#99ccff"/><rect x="332" y="274" width="134" height="62" rx="31"/><rect x="478" y="274" width="134" height="62" rx="31" fill="#c082a9"/><rect x="624" y="274" width="134" height="62" rx="31"/>
+  </g>
+  <!-- bottom bar -->
+  <rect x="186" y="424" width="250" height="36" rx="6" fill="#3a3a44"/>
+  <g fill="#cc99cc"><rect x="530" y="416" width="110" height="44" rx="22"/><rect x="650" y="416" width="110" height="44" rx="22"/></g>
+  <!-- numbers -->
+  <g fill="#f3f3fc" stroke="#000" stroke-width="3"><circle cx="99" cy="263" r="25"/><circle cx="261" cy="66" r="25"/><circle cx="471" cy="66" r="25"/><circle cx="685" cy="66" r="25"/><circle cx="472" cy="231" r="25"/><circle cx="645" cy="438" r="25"/></g>
+  <g font-size="32" font-weight="700" fill="#000"><text x="99" y="274">1</text><text x="261" y="77">2</text><text x="471" y="77">3</text><text x="685" y="77">4</text><text x="472" y="242">5</text><text x="645" y="449">6</text></g>
+</svg>

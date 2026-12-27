@@ -1,0 +1,88 @@
+---
+title: Screen
+description: How bright the screen is, and the hours it stays on.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+These settings decide how bright the screen is and when it is on.
+
+## Where to find them
+
+<Steps>
+
+1. Open the panel and tap **Setup**, then **Slideshow & panel**.
+
+2. The screen's settings come first. Change what you like, then tap
+   **SAVE**.
+
+</Steps>
+
+## Brightness
+
+### Brightness
+
+How bright the screen is, from 10% to 100%.
+
+The frame starts at 80%.
+
+### Dim with the room
+
+:::note
+On the 10-inch frame only. The 15.6-inch frame keeps the brightness you
+set.
+:::
+
+The frame watches the light in the room and dims the screen as the room
+gets darker, down to 5% in the dark. **Brightness** is then how bright the
+screen is in a well-lit room.
+
+It changes slowly, so a passing shadow doesn't show.
+
+The frame starts with this turned on.
+
+## Display hours
+
+The frame can turn its screen off at night and on again in the morning.
+
+![Two days. In the first the screen is on from 07:00 to 22:00. In the second it is on from 16:00 until 01:00 the next morning.](../../../assets/diagrams/display-hours.svg)
+
+### Off outside display hours
+
+Turn this on and the screen goes dark outside the hours below. It needs a
+**Time zone** before it can be saved.
+
+The frame starts with this turned off: the screen is always on.
+
+### On at
+
+When the screen comes on. The **−** and **+** buttons move the time by 15
+minutes. Times are on the 24-hour clock.
+
+The frame starts at 07:00.
+
+### Off at
+
+When the screen goes dark. Set it earlier than **On at** for a day that
+ends after midnight: on at 16:00 and off at 01:00 keeps the screen on
+through the evening and the first hour of the night.
+
+The two times can't be the same.
+
+The frame starts at 22:00.
+
+### Time zone
+
+Where the frame is, so that it knows what time it is for you. Tap
+**CHOOSE**, pick your part of the world, then the city nearest you in your
+time zone.
+
+Summer time is followed by itself.
+
+## Using the frame while it is dark
+
+A touch lights the screen for a minute. That first touch does nothing
+else: it doesn't change the photo or open the panel. The next one does.
+
+Each further touch keeps the screen lit for another minute. The slideshow
+carries on behind the dark screen.
