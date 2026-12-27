@@ -43,7 +43,7 @@ defmodule PictureRail.App.Slideshow do
       `:no_older` for `@mark_ms`
     * `:skip` - show the next new photo now, also after going back. One
       that isn't ready is shown the moment it is, and `mark` is `:coming`
-      until then, or for `@skip_wait_ms` when none comes
+      until then; when none comes, for `@skip_wait_ms`
     * `:hold` - keep the photo on screen until it's released: `held?`, and
       `mark` is `:paused`. The next photo is still made ready. A hold lasts
       through the panel being up and ends when the frame is turned to
@@ -174,8 +174,8 @@ defmodule PictureRail.App.Slideshow do
     |> prepare(deps, callbacks)
   end
 
-  def handle_info({:clear_mark, token}, %{mark_token: token} = state, _deps, _callbacks),
-    do: clear_mark(state)
+  def handle_info({:clear_mark, token}, %{mark_token: token} = state, _deps, callbacks),
+    do: mark_time_up(state, callbacks)
 
   def handle_info({:forgotten, photos}, state, _deps, callbacks),
     do: discard_backdrops(state, photos, callbacks)
@@ -248,10 +248,10 @@ defmodule PictureRail.App.Slideshow do
   @doc """
   Show the next new photo now, whichever photo is on screen. One that isn't
   ready yet (it's being looked at, or the renderer hasn't had its time with
-  it) is shown the moment it is; `mark` is `:coming` until then. With none
-  to be had it looks every `@empty_retry_ms`, and gives up after
-  `@skip_wait_ms` (the `:skip_wait_ms` callback option). Nothing while a
-  photo is held.
+  it) is shown the moment it is; `mark` is `:coming` until then, however
+  long its look takes. With none to be had it looks every
+  `@empty_retry_ms`, and gives up after `@skip_wait_ms` (the
+  `:skip_wait_ms` callback option). Nothing while a photo is held.
   """
   @spec skip(term(), map(), map(), map()) :: map()
   def skip(_payload, %{held?: true} = state, _deps, _callbacks), do: state
@@ -313,6 +313,13 @@ defmodule PictureRail.App.Slideshow do
   end
 
   defp clear_mark(state), do: %{state | mark: nil, mark_token: nil}
+
+  # A skip gives up when no photo has come. One that has, and is only being
+  # looked at still (that can take longer), keeps its mark until it's shown.
+  defp mark_time_up(%{mark: :coming, next: %{due?: true}} = state, callbacks),
+    do: put_mark(state, :coming, Map.get(callbacks, :skip_wait_ms, @skip_wait_ms))
+
+  defp mark_time_up(state, _callbacks), do: clear_mark(state)
 
   # Photos before the one on screen whose files are gone (removed on the web
   # page) can't be gone back to.

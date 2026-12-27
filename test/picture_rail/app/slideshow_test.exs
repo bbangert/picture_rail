@@ -606,6 +606,28 @@ defmodule PictureRail.App.SlideshowTest do
                Slideshow.expose(state, @blur, nil)
     end
 
+    test "keeps its mark while the photo's look takes longer than it waits for none" do
+      callbacks = Map.put(with_backdrops(photos(entries(1..2))), :skip_wait_ms, 10)
+      state = tick(init(), @blur, callbacks)
+
+      state = Slideshow.skip(nil, state, @blur, callbacks)
+      assert state.next.looking
+      first = state.mark_token
+
+      assert_receive {:clear_mark, ^first} = time_up, 1_000
+      state = Slideshow.handle_info(time_up, state, @blur, callbacks)
+      assert %{current: %{id: "p1"}, mark: :coming} = Slideshow.expose(state, @blur, nil)
+      # it's asked again later, not kept for good
+      assert state.mark_token != first
+      assert_receive {:clear_mark, second}, 1_000
+      assert second == state.mark_token
+
+      state = looked(state, @blur, callbacks)
+      assert_receive :tick, 1_000
+      state = Slideshow.tick(state, @blur, callbacks)
+      assert %{current: %{id: "p2"}, mark: nil} = Slideshow.expose(state, @blur, nil)
+    end
+
     test "with none to be had, looks often and shows the first that comes" do
       state = tick(init(), @slow, photos(entries(1..1)))
 
