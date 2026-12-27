@@ -111,4 +111,6 @@ See [Updates](/picture_rail/help/updates/#if-the-frame-seems-out-of-date).
 ## When nothing else helps
 
 Restart the frame: unplug it, wait a few seconds and plug it in again.
-Your settings and photos are kept.
+Your settings and the photos you sent to the frame are kept. Photos from
+Immich, iCloud and Lightroom are fetched again after the restart, so
+their service has to be reachable.

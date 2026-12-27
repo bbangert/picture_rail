@@ -16,8 +16,10 @@ Open the panel and stay on the Overview. Tap **ENERGY** at the top. With
 electricity in your energy dashboard, the button also shows how much your
 home has used today.
 
-No **ENERGY** button means Home Assistant has no energy dashboard yet.
-Set it up there and the button appears.
+If there is no **ENERGY** button, first check that the frame is connected
+to Home Assistant, and give it a moment after starting. If it still
+isn't there, Home Assistant has no energy dashboard yet: set it up there
+and the button appears.
 
 ## What it shows
 
