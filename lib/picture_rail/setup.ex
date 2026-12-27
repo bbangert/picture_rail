@@ -381,6 +381,43 @@ defmodule PictureRail.Setup do
     end
   end
 
+  @doc """
+  What tells the connection a photo source's settings (`config`, with its
+  credentials) make from another: a word that is the same for the same
+  address and key, and says nothing of them (a keyed hash, with a key
+  made when the frame starts). `draft` says which source. A list of
+  choices is that connection's, and a choice from it is only saved to it.
+  """
+  @spec connection_id(draft(), map() | nil) :: String.t()
+  def connection_id(draft, config) do
+    config = config || %{}
+
+    values =
+      for {_name, %Field{type: type, key: key}} <- fields(:photo_source, draft),
+          type in [:url, :text, :secret],
+          do: {key, config[key]}
+
+    :hmac
+    |> :crypto.mac(:sha256, connection_key(), :erlang.term_to_binary({draft[type_id()], values}))
+    |> Base.url_encode64(padding: false)
+  end
+
+  defp connection_key do
+    name = {__MODULE__, :connection_key}
+
+    # one key, whoever asks first
+    with nil <- :persistent_term.get(name, nil),
+         do: :global.trans({name, self()}, fn -> make_connection_key(name) end)
+  end
+
+  defp make_connection_key(name) do
+    with nil <- :persistent_term.get(name, nil) do
+      key = :crypto.strong_rand_bytes(32)
+      :persistent_term.put(name, key)
+      key
+    end
+  end
+
   defp source_fields(draft) do
     case source(draft) do
       nil -> nil

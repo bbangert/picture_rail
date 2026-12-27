@@ -381,8 +381,9 @@ defmodule PictureRail.Web.Router do
       public = Settings.public(now)
       saved = saved_draft(section, public, type)
 
-      with {_target, _on?} <- switch,
+      with {target, _on?} <- switch,
            true <- Setup.set_up?(saved, public),
+           true <- own_choice?(target, params["connection"], saved, now),
            {:ok, next} <- Setup.switched(saved, switch) do
         {:ok, Setup.values(section, next, saved)}
       else
@@ -402,9 +403,20 @@ defmodule PictureRail.Web.Router do
 
       {:error, messages} ->
         text = messages |> List.wrap() |> Enum.map_join("; ", &to_string/1)
-        render_section(conn, 422, section, draft, settings, %{}, {:error, "Not saved: #{text}"})
+        message = {:error, retype("Not saved: #{text}", draft)}
+        render_section(conn, 422, section, draft, settings, %{}, message)
     end
   end
+
+  # A choice is of the connection its page listed it from: not saved to
+  # another, when the address or key was changed since the page was drawn.
+  defp own_choice?({:choice, _id, _choice}, from, saved, settings),
+    do: is_binary(from) and from == connection_id(saved, settings)
+
+  defp own_choice?(_target, _from, _saved, _settings), do: true
+
+  defp connection_id(draft, settings),
+    do: Setup.connection_id(draft, Settings.values(settings, source_name(draft)))
 
   # -- An album's own page --
 
@@ -558,6 +570,7 @@ defmodule PictureRail.Web.Router do
       inputs: Form.inputs(section, draft, public, errors, choices(section, draft, settings)),
       types: for(m <- PhotoSource.sources(), do: {m.type(), m.label(), on?(public, m.type())}),
       type: draft[Setup.type_id()],
+      connection: if(section == :photo_source, do: connection_id(draft, settings)),
       message: message
     }
 

@@ -81,8 +81,17 @@ defmodule PictureRail.Web.RouterTest do
 
   # A switch's button pressed on a page: the form as it is, with `switch`.
   defp press(ctx, page, type, switch, form \\ %{}) do
+    # with what the page says its lists are of
+    connection =
+      case Regex.run(~r/name="connection" value="([^"]+)"/, page.resp_body) do
+        [_, id] -> %{"connection" => id}
+        nil -> %{}
+      end
+
     params =
-      Map.merge(%{"_csrf_token" => csrf(page), "type" => type, "switch" => switch}, form)
+      %{"_csrf_token" => csrf(page), "type" => type, "switch" => switch}
+      |> Map.merge(connection)
+      |> Map.merge(form)
 
     request(ctx, :post, "/settings/photo_source", params, page)
   end
@@ -412,6 +421,29 @@ defmodule PictureRail.Web.RouterTest do
     assert press(ctx, off, "icloud", "field photo_source/enabled false").status == 422
     assert press(ctx, off, "lightroom", "field photo_source/enabled true").status == 422
     assert saved(ctx) == before
+
+    # a choice from a page drawn for another address or key isn't this
+    # connection's: with the key changed since, it isn't saved
+    refute off.resp_body =~ "secret-key"
+    :ok = Watcher.update(%{"photo_source" => %{@immich | "api_key" => "another"}}, ctx.watcher)
+
+    typed = %{
+      "f" => %{"photo_source" => %{"api_key" => "new"}},
+      "shown" => ["photo_source/api_key"]
+    }
+
+    stale = press(ctx, off, "immich", "choice photo_source/album_ids true a3", typed)
+    assert stale.status == 422
+    assert stale.resp_body =~ "Not saved: That was changed elsewhere"
+    assert stale.resp_body =~ "Paste the key again before saving"
+    refute "a3" in saved(ctx)["photo_sources"]["immich"]["album_ids"]
+
+    assert press(ctx, off, "immich", "choice photo_source/album_ids true a3", %{"connection" => 1}).status ==
+             422
+
+    assert press(ctx, stale, "immich", "choice photo_source/album_ids true a3").status == 200
+    assert "a3" in saved(ctx)["photo_sources"]["immich"]["album_ids"]
+    before = saved(ctx)
 
     # without the token, nothing
     forged = request(ctx, :post, "/settings/photo_source", %{"switch" => "nonsense"}, off)

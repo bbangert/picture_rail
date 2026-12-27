@@ -335,6 +335,7 @@ defmodule PictureRail.Web.Page do
     <% end %></nav>
     <p class="note lead">The frame shows the photos of every source that is turned on.</p>
     <% end %><input type="hidden" name="type" value="<%= h(a.type) %>">
+    <%= if a[:connection] do %><input type="hidden" name="connection" value="<%= h(a.connection) %>"><% end %>
     <%= for i <- a.inputs do %><div class="field"<%= if i.switch? and i.field.type == :toggle do %> id="<%= dom_id(i.id) %>"<% end %>>
     <%= if labelled?(i) do %><label for="<%= dom_id(i.id) %>"><%= h(i.field.label) %></label><% end %>
     <%= if i.field.type in [{:choices, :multi}, :albums] do %><label><%= h(i.field.label) %></label><% end %>

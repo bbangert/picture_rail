@@ -206,7 +206,7 @@ defmodule PictureRail.App.SetupTest do
 
       assert [
                {:switch, _, {{:field, ^zoom}, true}, _},
-               :save,
+               {:save, %{^blur => true, ^zoom => true}},
                {:switch, _, {{:field, ^blur}, false}, _}
              ] = state.queue
 
@@ -220,13 +220,81 @@ defmodule PictureRail.App.SetupTest do
       refute_received {:save, _}
       state = settle(state)
       assert Map.values(state.pending) == [:save]
-      assert_receive {:save, %{"slideshow" => %{"zoom" => true, "blur" => false}}}, 5_000
+      # as it was when SAVE was tapped
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true, "blur" => true}}}, 5_000
       state = settle(state)
       assert state.message == {:ok, "Saved"}
       assert_receive {:save, %{"slideshow" => %{"blur" => false}}}, 5_000
       state = settle(state)
       assert state.pending == %{} and state.queue == []
       assert state.base == state.draft
+    end
+
+    test "SAVE writes the draft it was tapped on, not what was changed while it waited" do
+      deps = deps(%{})
+      interval = {"slideshow", "interval_ms"}
+
+      state = open(:display, deps, callbacks())
+      state = Controller.toggle({"slideshow", "zoom"}, state, deps, callbacks())
+      state = Controller.step({interval, 1}, state)
+      state = Controller.save(nil, state, deps, callbacks())
+      state = Controller.step({interval, 1}, state)
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true, "interval_ms" => 6_000}}}, 5_000
+
+      state = settle(state)
+      assert_receive {:save, %{"slideshow" => %{"interval_ms" => 7_000}}}, 5_000
+      state = settle(state)
+      assert state.message == {:ok, "Saved"}
+      assert state.draft[interval] == 8_000
+      assert state.base[interval] == 7_000
+    end
+
+    test "a switch that failed and then was saved is no longer marked" do
+      deps = deps(%{})
+      zoom = {"slideshow", "zoom"}
+      blur = {"slideshow", "blur"}
+      failing = callbacks(save: fn _change -> {:error, "no room"} end)
+
+      state = open(:display, deps, callbacks())
+      state = Controller.toggle(blur, state, deps, failing) |> settle(failing)
+      # flipped again before the first try has answered
+      state = Controller.toggle(zoom, state, deps, failing)
+      state = Controller.toggle(zoom, state, deps, failing)
+      assert state.errors == %{blur => "not saved"}
+
+      state = settle(state)
+      assert state.errors == %{blur => "not saved", zoom => "not saved"}
+      state = settle(state)
+      # the other one's is left
+      assert state.errors == %{blur => "not saved"}
+      assert {:error, "Not saved: " <> _} = state.message
+
+      state = Controller.toggle(blur, state, deps, callbacks()) |> settle()
+      assert state.errors == %{}
+      assert state.message == nil
+    end
+
+    test "a choice isn't saved to a connection its list isn't of" do
+      Req.Test.stub(PictureRail.Immich.Source, fn conn ->
+        Req.Test.json(conn, [%{"id" => "a1", "albumName" => "Frame", "assetCount" => 2}])
+      end)
+
+      deps = deps(%{"photo_sources" => %{"immich" => @immich}})
+      id = {"photo_source", "album_ids"}
+      state = open(:photo_source, deps, callbacks()) |> settle()
+
+      # the key changed from the web page since: the address is the same,
+      # and nothing here shows it
+      {:ok, now} =
+        Settings.parse(%{"photo_sources" => %{"immich" => %{@immich | "api_key" => "another"}}})
+
+      Process.put(:saved_settings, now)
+      picked = Controller.toggle_choice({id, "a2"}, state, deps, callbacks()) |> settle()
+      refute_received {:save, _}
+      assert picked.errors == %{id => "not saved"}
+      assert {:error, "Not saved: It was changed elsewhere" <> _} = picked.message
+      # neither the key nor anything made of it is shown
+      refute inspect(exposed(picked, deps)) =~ "secret-key"
     end
 
     test "closing, or opening something else, still writes what was flipped" do
@@ -826,8 +894,9 @@ defmodule PictureRail.App.SetupTest do
 
       {albums, flipped} = written.(flipped)
       assert [%{"enabled" => false}, %{"enabled" => true}, _] = albums
+      # SAVE writes what it was tapped on
       {albums, flipped} = written.(flipped)
-      assert [%{"enabled" => false}, %{"enabled" => false}, _] = albums
+      assert [%{"enabled" => false}, %{"enabled" => true}, _] = albums
       assert flipped.message == {:ok, "Saved"}
       {albums, flipped} = written.(flipped)
       assert [%{"enabled" => false}, %{"enabled" => false}, _] = albums
