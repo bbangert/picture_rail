@@ -114,6 +114,27 @@ tried: an older file with iCloud `links` on a frame (tests cover reading
 one), and a frame put back on 0.1.2 after saving in the new form, which
 would not find its photo source.
 
+## 0.1.4, 2026-12-27
+
+0.1.4 adds the taps on the photos in landscape (left goes back a photo,
+right shows the next one now, top holds the photo, bottom opens the panel)
+and makes the touch that lights a dark screen do nothing else. Before the
+release a build of the change was put on the FRAME156 RK809 frame and the
+PF1007L, and the owner tried the taps on the PF1007L standing in landscape.
+
+After 0.1.4 was published, each frame that was on the network was told to
+check at once:
+
+| Trial | Result |
+| --- | --- |
+| Update from the GitHub release, FRAME156 RK809 | It took 0.1.4, restarted into the other slot, validated it and recorded the trial as accepted, within two minutes. |
+| Update from the GitHub release, PF1007L | The same. |
+
+The two RK805 frames were not checked. Not reported from a frame: the taps
+on the FRAME156, the PF1007L standing the other way up in landscape, holding
+a photo, the touch that only lights the screen, and the memory used by the
+three photos kept to go back to.
+
 ## Closed
 
 | # | What | How it closed |
