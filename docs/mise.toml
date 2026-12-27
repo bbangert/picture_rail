@@ -1,0 +1,4 @@
+# Node for the owner's manual only. The firmware toolchain is in the
+# mise.toml at the top of the repository and has no Node in it.
+[tools]
+node = "24.24.0"

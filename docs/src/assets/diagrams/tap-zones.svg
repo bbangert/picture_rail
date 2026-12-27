@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" role="img" aria-labelledby="tz-title tz-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">
+  <title id="tz-title">Where to tap on a photo</title>
+  <desc id="tz-desc">A frame standing in landscape. Its screen is divided by its two diagonals into four parts. A tap in the left part goes back to the photo before. A tap in the top part holds the photo. A tap in the right part shows a new photo now. A tap in the bottom part opens the panel.</desc>
+
+  <defs>
+    <clipPath id="tz-screen">
+      <rect x="22" y="22" width="756" height="456" rx="6"/>
+    </clipPath>
+  </defs>
+
+  <!-- The frame and its screen -->
+  <rect width="800" height="500" rx="26" fill="#2b2a27"/>
+  <rect x="22" y="22" width="756" height="456" rx="6" fill="#0c0c0c"/>
+
+  <!-- The four parts -->
+  <g clip-path="url(#tz-screen)">
+    <polygon points="22,22 778,22 400,250" fill="#99ccff" fill-opacity="0.16"/>
+    <polygon points="778,22 778,478 400,250" fill="#ff9900" fill-opacity="0.2"/>
+    <polygon points="778,478 22,478 400,250" fill="#cc99cc" fill-opacity="0.18"/>
+    <polygon points="22,478 22,22 400,250" fill="#ffcc99" fill-opacity="0.16"/>
+    <g stroke="#f3f3fc" stroke-opacity="0.55" stroke-width="2">
+      <line x1="22" y1="22" x2="778" y2="478"/>
+      <line x1="778" y1="22" x2="22" y2="478"/>
+    </g>
+  </g>
+
+  <!-- What a tap does in each -->
+  <g font-weight="700" font-size="54">
+    <text x="400" y="104" fill="#99ccff">Hold</text>
+    <text x="640" y="246" fill="#ff9900">Next</text>
+    <text x="400" y="408" fill="#cc99cc">Panel</text>
+    <text x="160" y="246" fill="#ffcc99">Back</text>
+  </g>
+  <g font-size="30" fill="#f3f3fc">
+    <text x="400" y="146">keep this photo</text>
+    <text x="640" y="290">a new photo now</text>
+    <text x="400" y="450">controls for your home</text>
+    <text x="160" y="290">the photo before</text>
+  </g>
+</svg>
