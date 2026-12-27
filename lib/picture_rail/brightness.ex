@@ -121,6 +121,10 @@ defmodule PictureRail.Brightness do
     {:noreply, write(state)}
   end
 
+  # Exits are trapped only so that `terminate/2` runs; nothing is linked
+  # whose exit matters here.
+  def handle_info(_message, state), do: {:noreply, state}
+
   @impl GenServer
   def handle_cast(:wake, state) do
     state = %{state | awake_until: System.monotonic_time(:millisecond) + state.wake_ms}
