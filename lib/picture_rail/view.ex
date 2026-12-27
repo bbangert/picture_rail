@@ -431,12 +431,11 @@ defmodule PictureRail.View do
   end
 
   def handle_input({:touch, {id, :down, pos}}, state) do
-    # before asking, which can take a moment: a hold is timed from here
-    at = now()
-    # whether this touch lit a dark screen: then it does nothing else
+    # whether this touch lit a dark screen: then it does nothing else.
+    # (Asking doesn't wait: a hold is timed from the touches as they come.)
     woke? = PictureRail.Brightness.wake() == :woke
     if panel_visible?(), do: send_event(:panel, :activity, nil)
-    touch = %{at: at, pos: pos, moved: 0.0, woke?: woke?}
+    touch = %{at: now(), pos: pos, moved: 0.0, woke?: woke?}
     state = %{state | touches: Map.put(state.touches, id, touch), last_touch: pos}
     {:noreply, if(state.spike?, do: Viewport.rerender(state), else: state)}
   end

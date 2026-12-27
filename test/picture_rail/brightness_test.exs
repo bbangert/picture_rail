@@ -102,6 +102,7 @@ defmodule PictureRail.BrightnessTest do
 
       assert Brightness.wake(pid) == :woke
       # the next one, within the minute, finds it lit
+      :sys.get_state(pid)
       assert Brightness.wake(pid) == :ok
       assert Brightness.wake(pid) == :ok
     end
@@ -116,11 +117,30 @@ defmodule PictureRail.BrightnessTest do
       await(dir, "204")
 
       :sys.suspend(pid)
-      assert Brightness.wake(pid) == :ok
+      {micros, answer} = :timer.tc(fn -> Brightness.wake(pid) end)
+      assert answer == :ok
+      assert micros < 100_000
       :sys.resume(pid)
 
       stop_supervised!(Brightness)
       assert Brightness.wake(pid) == :ok
+      # nothing of it is left behind
+      assert :persistent_term.get({Brightness, pid}, nil) == nil
+    end
+
+    test "a touch on a dark screen hears so though the process is busy", %{tmp_dir: dir} = ctx do
+      {:ok, clock} = Agent.start_link(fn -> ~U[2026-12-18 23:00:00Z] end)
+      hours = %{schedule: true, on_at: "07:00", off_at: "22:00", time_zone: "Etc/UTC"}
+      Agent.update(ctx.settings, fn _ -> Map.merge(@manual, hours) end)
+      pid = start_supervised!({Brightness, ctx.opts ++ [now: fn -> Agent.get(clock, & &1) end]})
+      await(dir, "0")
+      :sys.get_state(pid)
+
+      :sys.suspend(pid)
+      assert Brightness.wake(pid) == :woke
+      :sys.resume(pid)
+      # and it's lit when it gets to it
+      await(dir, "204")
     end
 
     test "without a backlight it isn't started, or says so once", %{tmp_dir: dir} = ctx do
