@@ -15,6 +15,9 @@ A Home Assistant dashboard and photo frame for Nerves touch displays.
   areas, then lights, climate, media and the rest. Tap to toggle, long-press
   for details (brightness, setpoints, cover position, volume). The panel
   hides itself after a while and the slideshow resumes.
+- In landscape, where you tap the photos matters: the bottom opens the
+  panel, the left goes back a photo, the right shows the next one now, and
+  the top holds the photo on screen ([Taps on the photos](#taps-on-the-photos)).
 - The UI and photos rotate with the device when it has an orientation
   sensor.
 
@@ -249,8 +252,9 @@ Everything can be set up on the frame. Editing the settings file
 
 On first boot (no Wi-Fi saved, no Ethernet and nothing set up), the frame
 opens Setup on its Wi-Fi page a few seconds after it starts. Any other
-time, tap the screen and choose **Setup**, the last item in the panel's
-navigation. Setup has four sections:
+time, tap the screen (in landscape, the bottom of it:
+[Taps on the photos](#taps-on-the-photos)) and choose **Setup**, the last
+item in the panel's navigation. Setup has four sections:
 
 - **Wi-Fi**: choose a network (or OTHER NETWORK... for a hidden one), type
   the password on the on-screen keyboard and tap JOIN. The frame tries the
@@ -325,6 +329,29 @@ off; they're shown once it's on. A Live Photo arrives as a still.
 
 Anyone you pair can also change the frame's settings: pairing is for
 people you'd hand the frame to.
+
+## Taps on the photos
+
+With the frame in landscape, the screen is divided in four by its two
+diagonals, and a tap on the photos does what its part is for:
+
+| Where | What a tap does |
+|---|---|
+| Left | Goes back one photo, up to three. The older photo stays for the usual time, then new photos carry on |
+| Right | Shows the next new photo now, also after going back |
+| Top | Holds the photo on screen. A pause symbol shows in the top right corner until the next tap, anywhere, lets it go |
+| Bottom | Opens the panel |
+
+A symbol in the top right corner also shows for a moment when there's no
+older photo to go back to, and while the next photo isn't ready yet: it's
+shown as soon as it is.
+
+The last three photos are kept in memory with the one on screen, so going
+back works at once and without the network. Changing the photo sources
+empties that history.
+
+With the frame in portrait, and before the first photo, a tap anywhere
+opens the panel.
 
 ## Settings
 
@@ -411,7 +438,9 @@ times are those of `screen.time_zone`, an IANA name such as
 in UTC. Daylight saving time is followed.
 
 A touch lights the screen for a minute after the last one, so the panel
-can be used at night. The slideshow carries on behind the dark screen.
+can be used at night. The touch that lights it does nothing else: it
+doesn't open the panel or change the photo, and the next one does. The
+slideshow carries on behind the dark screen.
 
 ### Avoiding black bars
 

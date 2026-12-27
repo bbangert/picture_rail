@@ -8,7 +8,7 @@ defmodule PictureRail.App do
   | `:orientation` | the UI's orientation and rotation |
   | `:panel` | whether the panel is up, its view, the idle timeout |
   | `:photos` | the photo source's status and counts |
-  | `:slideshow` | the photo on screen and the one fading out |
+  | `:slideshow` | the photo on screen, the one fading out, whether it's held |
   | `:setup` | the Setup page's editor |
   | `:network` | Wi-Fi status, networks around, a join on trial |
   | `:pairing` | the code for pairing a phone with the settings web page |

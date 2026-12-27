@@ -228,8 +228,9 @@ defmodule PictureRail.App.SlideshowTest do
     assert_received {:showing, ["/cache/p2.jpg", "/cache/p1.jpg"]}
     state = looked(state, deps, waiting)
 
+    # faded out, but it can be gone back to
     state = Slideshow.handle_info({:clear_previous, 2}, state, deps, waiting)
-    assert_received {:discard, "/b/p1"}
+    refute_received {:discard, _}
 
     # removed before it was shown
     gone = %{asked(:none) | exists?: fn _ -> false end}
@@ -237,6 +238,565 @@ defmodule PictureRail.App.SlideshowTest do
     assert_received {:discard, "/b/p3"}
     refute_received {:discard, _}
     assert state.current.backdrop == "/b/p2"
+  end
+
+  # -- Taps on the photos --
+
+  # A minute between photos: a timer set for the interval is told from one
+  # set for less.
+  @slow put_in(@deps.settings.settings.slideshow.interval_ms, 60_000)
+
+  @blur @deps
+        |> put_in([:settings, :settings, :slideshow, :blur], true)
+        |> put_in([:settings, :settings, :slideshow, :smart_crop], false)
+
+  defp entries(numbers), do: Enum.map(numbers, &entry/1)
+
+  # As many ticks, each of which shows a photo.
+  defp show(state, count, deps, callbacks),
+    do: Enum.reduce(1..count, state, fn _, state -> tick(state, deps, callbacks) end)
+
+  # Has the test told which files the source was asked to keep.
+  defp telling(callbacks) do
+    test = self()
+
+    Map.update!(callbacks, :next_photo, fn next ->
+      fn screen, showing ->
+        send(test, {:showing, showing})
+        next.(screen, showing)
+      end
+    end)
+  end
+
+  defp with_backdrops(callbacks),
+    do: Map.put(callbacks, :look, fn photo, [:backdrop] -> %{backdrop: "/b/#{photo.id}"} end)
+
+  defp faded(state, index, deps, callbacks),
+    do: Slideshow.handle_info({:clear_previous, index}, state, deps, callbacks)
+
+  defp paths(state), do: Enum.map(state.timeline, & &1.photo.path)
+
+  # The timer that ran before was stopped, and a new one runs for the
+  # (minute-long) interval.
+  defp assert_interval_restarted(before, state) do
+    assert state.timer != before.timer
+    if before.timer, do: assert(Process.read_timer(before.timer) == false)
+    left = Process.read_timer(state.timer)
+    assert is_integer(left) and left > 50_000
+  end
+
+  describe "going back" do
+    test "shows the photo before, one more each time, and no further than three" do
+      callbacks = Map.put(photos(entries(1..5)), :mark_ms, 10)
+      state = show(init(), 5, @slow, callbacks)
+
+      assert %{current: %{id: "p5"}, index: 5, mark: nil} = Slideshow.expose(state, @slow, nil)
+
+      before = state
+      state = Slideshow.back(nil, state, @slow, callbacks)
+
+      assert %{current: %{id: "p4"}, previous: %{id: "p5"}, index: 6, mark: nil} =
+               Slideshow.expose(state, @slow, nil)
+
+      assert_receive {:clear_previous, 6}, 1_000
+      # it stays for a full interval
+      assert_interval_restarted(before, state)
+
+      state = Slideshow.back(nil, state, @slow, callbacks)
+
+      assert %{current: %{id: "p3"}, previous: %{id: "p4"}, index: 7} =
+               Slideshow.expose(state, @slow, nil)
+
+      state = Slideshow.back(nil, state, @slow, callbacks)
+      assert %{current: %{id: "p2"}, index: 8, mark: nil} = Slideshow.expose(state, @slow, nil)
+
+      # p1 is more than three back
+      state = Slideshow.back(nil, state, @slow, callbacks)
+
+      assert %{current: %{id: "p2"}, previous: %{id: "p3"}, index: 8, mark: :no_older} =
+               Slideshow.expose(state, @slow, nil)
+
+      # another tap: the first mark's timer doesn't take the second with it
+      first = state.mark_token
+      state = Slideshow.back(nil, state, @slow, callbacks)
+      assert state.mark_token != first
+      assert_receive {:clear_mark, ^first} = stale, 1_000
+      state = Slideshow.handle_info(stale, state, @slow, callbacks)
+      assert Slideshow.expose(state, @slow, nil).mark == :no_older
+
+      assert_receive {:clear_mark, token} = clear, 1_000
+      assert token == state.mark_token
+      state = Slideshow.handle_info(clear, state, @slow, callbacks)
+      assert Slideshow.expose(state, @slow, nil).mark == nil
+    end
+
+    test "from the first photo, and with none, there's nothing older" do
+      callbacks = photos(entries(1..1))
+
+      state = Slideshow.back(nil, init(), @deps, callbacks)
+      assert %{current: nil, index: 0, mark: :no_older} = Slideshow.expose(state, @deps, nil)
+
+      state = tick(state, @deps, callbacks)
+      assert %{current: %{id: "p1"}, mark: nil} = Slideshow.expose(state, @deps, nil)
+
+      state = Slideshow.back(nil, state, @deps, callbacks)
+
+      assert %{current: %{id: "p1"}, index: 1, mark: :no_older} =
+               Slideshow.expose(state, @deps, nil)
+    end
+
+    test "new photos carry on after it, and the ones passed can be gone back to" do
+      callbacks = photos(entries(1..5))
+      state = show(init(), 4, @deps, callbacks)
+
+      state = Slideshow.back(nil, state, @deps, callbacks)
+      state = Slideshow.back(nil, state, @deps, callbacks)
+      assert state.current.id == "p2"
+
+      # not p3, which it went back over
+      state = tick(state, @deps, callbacks)
+
+      assert %{current: %{id: "p5"}, previous: %{id: "p2"}, index: 7} =
+               Slideshow.expose(state, @deps, nil)
+
+      state = Slideshow.back(nil, state, @deps, callbacks)
+      assert state.current.id == "p4"
+    end
+
+    test "the photo made ready stays, and waits for the interval" do
+      waiting = Map.put(photos(entries(1..3)), :lead_ms, 60_000)
+      state = show(init(), 2, @slow, photos(entries(1..2)))
+      state = Slideshow.skip(nil, state, @slow, %{waiting | next_photo: one(3)})
+      assert state.next.due?
+
+      before = state
+      state = Slideshow.back(nil, state, @slow, waiting)
+
+      assert %{current: %{id: "p1"}, next: %{id: "p3"}, mark: nil} =
+               Slideshow.expose(state, @slow, nil)
+
+      refute state.next.due?
+      assert_interval_restarted(before, state)
+    end
+
+    test "a photo whose file is gone is passed over" do
+      callbacks = with_backdrops(photos(entries(1..3)))
+      state = show(init(), 3, @blur, callbacks)
+
+      removed = %{callbacks | exists?: &(&1 != entry(2).path)}
+      state = Slideshow.back(nil, state, @blur, removed)
+      assert %{current: %{id: "p1"}, index: 4} = Slideshow.expose(state, @blur, nil)
+      assert_received {:discard, "/b/p2"}
+      refute_received {:discard, _}
+
+      state = Slideshow.back(nil, state, @blur, removed)
+
+      assert %{current: %{id: "p1"}, index: 4, mark: :no_older} =
+               Slideshow.expose(state, @blur, nil)
+    end
+
+    test "to a photo that was made ready to follow: another follows instead" do
+      # a small album: p1 comes round while p2 is on screen
+      callbacks = photos(entries([1, 2, 1, 3]))
+      state = show(init(), 2, @deps, callbacks)
+      state = faded(state, 2, @deps, Map.put(callbacks, :lead_ms, 60_000))
+      assert state.next.photo.id == "p1"
+
+      state = Slideshow.back(nil, state, @deps, callbacks)
+      assert %{current: %{id: "p1"}, index: 3} = Slideshow.expose(state, @deps, nil)
+
+      state = tick(state, @deps, callbacks)
+      assert %{current: %{id: "p3"}, index: 4} = Slideshow.expose(state, @deps, nil)
+    end
+  end
+
+  describe "the photos kept to go back to" do
+    test "are the last three and the one on screen, and their files stay" do
+      callbacks = telling(photos(entries(1..7)))
+
+      state =
+        Enum.reduce(1..6, init(), fn n, state ->
+          state = tick(state, @deps, callbacks)
+          assert length(state.timeline) == min(n, 4)
+          state
+        end)
+
+      assert paths(state) == Enum.map(3..6, &entry(&1).path)
+
+      for _ <- 1..6, do: assert_received({:showing, _})
+      tick(state, @deps, callbacks)
+      # newest first; the one fading out (p5) is one of them
+      assert_received {:showing, showing}
+      assert showing == Enum.map(6..3//-1, &entry(&1).path)
+    end
+
+    test "include the one fading out when that has left them" do
+      callbacks = telling(photos(entries(1..6)))
+      state = show(init(), 4, @deps, callbacks)
+
+      state =
+        Enum.reduce(1..3, state, fn _, state -> Slideshow.back(nil, state, @deps, callbacks) end)
+
+      assert state.current.id == "p1"
+
+      # p5 takes p1's place among them while p1 fades out
+      state = tick(state, @deps, callbacks)
+      assert paths(state) == Enum.map(2..5, &entry(&1).path)
+
+      for _ <- 1..5, do: assert_received({:showing, _})
+      tick(state, @deps, callbacks)
+      assert_received {:showing, showing}
+      assert showing == Enum.map([5, 4, 3, 2, 1], &entry(&1).path)
+    end
+
+    test "list a photo that comes round again once, at the end" do
+      callbacks = photos(entries([1, 2, 3, 1]))
+      state = show(init(), 4, @deps, callbacks)
+
+      assert paths(state) == Enum.map([2, 3, 1], &entry(&1).path)
+      assert %{current: %{id: "p1"}, previous: %{id: "p3"}} = Slideshow.expose(state, @deps, nil)
+
+      state = Slideshow.back(nil, state, @deps, callbacks)
+      state = Slideshow.back(nil, state, @deps, callbacks)
+      assert state.current.id == "p2"
+      assert Slideshow.back(nil, state, @deps, callbacks).mark == :no_older
+    end
+
+    test "keep their backdrops until they leave, not until they've faded out" do
+      callbacks = with_backdrops(photos(entries(1..5)))
+
+      state =
+        Enum.reduce(1..4, init(), fn n, state ->
+          state |> tick(@blur, callbacks) |> faded(n, @blur, %{callbacks | next_photo: none()})
+        end)
+
+      refute_received {:discard, _}
+
+      # p5 is the fifth
+      state = tick(state, @blur, callbacks)
+      assert_received {:discard, "/b/p1"}
+      refute_received {:discard, _}
+      assert state.previous.backdrop == "/b/p4"
+    end
+
+    test "keep the backdrop of one that leaves while it fades out" do
+      callbacks = with_backdrops(photos(entries(1..5)))
+      state = show(init(), 4, @blur, callbacks)
+
+      state =
+        Enum.reduce(1..3, state, fn _, state -> Slideshow.back(nil, state, @blur, callbacks) end)
+
+      state = tick(state, @blur, callbacks)
+      assert %{current: %{id: "p5"}, previous: %{id: "p1"}} = Slideshow.expose(state, @blur, nil)
+      refute_received {:discard, _}
+
+      faded(state, state.index, @blur, %{callbacks | next_photo: none()})
+      assert_received {:discard, "/b/p1"}
+      refute_received {:discard, _}
+    end
+
+    test "let go of the old backdrop of a photo that comes round again" do
+      test = self()
+
+      look = fn photo, [:backdrop] ->
+        path = "/b/#{photo.id}/#{System.unique_integer([:positive])}"
+        send(test, {:backdrop, photo.id, path})
+        %{backdrop: path}
+      end
+
+      callbacks = Map.put(photos(entries([1, 2, 1])), :look, look)
+      state = show(init(), 2, @blur, callbacks)
+      assert_received {:backdrop, "p1", first}
+      refute_received {:discard, _}
+
+      state = tick(state, @blur, callbacks)
+      assert_received {:backdrop, "p1", second}
+      assert state.current.backdrop == second
+      assert_received {:discard, ^first}
+      refute_received {:discard, _}
+    end
+
+    test "are forgotten when the photo sources change, but for the one on screen" do
+      callbacks = telling(with_backdrops(photos(entries(1..4))))
+      state = show(init(), 3, @blur, callbacks)
+      state = Slideshow.back(nil, state, @blur, callbacks)
+      assert state.current.id == "p2"
+
+      # nothing else about the settings does that
+      state =
+        Slideshow.deps_changed(state, put_in(@blur.settings.settings.slideshow.fade_ms, 20), nil)
+
+      assert length(state.timeline) == 3
+
+      other =
+        put_in(@blur.settings.settings[:photo_sources], %{"uploads" => %{"enabled" => true}})
+
+      state = Slideshow.deps_changed(state, other, nil)
+      assert paths(state) == [entry(2).path]
+      assert %{current: %{id: "p2"}} = Slideshow.expose(state, other, nil)
+
+      # p3 is still fading out
+      assert_receive {:forgotten, _photos} = forgotten
+      state = Slideshow.handle_info(forgotten, state, other, callbacks)
+      assert_received {:discard, "/b/p1"}
+      refute_received {:discard, _}
+
+      for _ <- 1..3, do: assert_received({:showing, _})
+      state = faded(state, state.index, other, callbacks)
+      assert_received {:discard, "/b/p3"}
+      assert_received {:showing, showing}
+      assert showing == [entry(2).path]
+
+      state = Slideshow.back(nil, state, other, callbacks)
+      assert %{current: %{id: "p2"}, mark: :no_older} = Slideshow.expose(state, other, nil)
+    end
+
+    defp none, do: fn _screen, _showing -> :none end
+  end
+
+  describe "skipping to the next photo" do
+    test "shows one that's ready at once, for a full interval" do
+      callbacks = photos(entries(1..2))
+      state = tick(init(), @slow, callbacks)
+
+      before = state
+      state = Slideshow.skip(nil, state, @slow, callbacks)
+
+      assert %{current: %{id: "p2"}, previous: %{id: "p1"}, index: 2, mark: nil} =
+               Slideshow.expose(state, @slow, nil)
+
+      assert_interval_restarted(before, state)
+      # the mark that wasn't needed has no timer left to clear another
+      assert state.mark_token == nil
+    end
+
+    test "shows one the renderer hasn't had its time with the moment it has" do
+      callbacks = Map.put(photos(entries(1..2)), :lead_ms, 50)
+      state = Slideshow.tick(init(), @slow, callbacks)
+      assert_receive :tick, 1_000
+      state = Slideshow.tick(state, @slow, callbacks)
+      assert state.current.id == "p1"
+
+      state = Slideshow.skip(nil, state, @slow, callbacks)
+
+      assert %{current: %{id: "p1"}, next: %{id: "p2"}, mark: :coming} =
+               Slideshow.expose(state, @slow, nil)
+
+      assert Process.read_timer(state.timer) <= 50
+
+      assert_receive :tick, 1_000
+      state = Slideshow.tick(state, @slow, callbacks)
+      assert %{current: %{id: "p2"}, index: 2, mark: nil} = Slideshow.expose(state, @slow, nil)
+    end
+
+    test "shows one that's being looked at when that's done" do
+      callbacks = with_backdrops(photos(entries(1..2)))
+      state = tick(init(), @blur, callbacks)
+
+      state = Slideshow.skip(nil, state, @blur, callbacks)
+
+      assert %{current: %{id: "p1"}, next: nil, mark: :coming} =
+               Slideshow.expose(state, @blur, nil)
+
+      state = looked(state, @blur, callbacks)
+      assert_receive :tick, 1_000
+      state = Slideshow.tick(state, @blur, callbacks)
+
+      assert %{current: %{id: "p2", backdrop: "/b/p2"}, mark: nil} =
+               Slideshow.expose(state, @blur, nil)
+    end
+
+    test "keeps its mark while the photo's look takes longer than it waits for none" do
+      callbacks = Map.put(with_backdrops(photos(entries(1..2))), :skip_wait_ms, 10)
+      state = tick(init(), @blur, callbacks)
+
+      state = Slideshow.skip(nil, state, @blur, callbacks)
+      assert state.next.looking
+      first = state.mark_token
+
+      assert_receive {:clear_mark, ^first} = time_up, 1_000
+      state = Slideshow.handle_info(time_up, state, @blur, callbacks)
+      assert %{current: %{id: "p1"}, mark: :coming} = Slideshow.expose(state, @blur, nil)
+      # it's asked again later, not kept for good
+      assert state.mark_token != first
+      assert_receive {:clear_mark, second}, 1_000
+      assert second == state.mark_token
+
+      state = looked(state, @blur, callbacks)
+      assert_receive :tick, 1_000
+      state = Slideshow.tick(state, @blur, callbacks)
+      assert %{current: %{id: "p2"}, mark: nil} = Slideshow.expose(state, @blur, nil)
+    end
+
+    test "with none to be had, looks often and shows the first that comes" do
+      state = tick(init(), @slow, photos(entries(1..1)))
+
+      state = Slideshow.skip(nil, state, @slow, photos([]))
+      assert %{current: %{id: "p1"}, mark: :coming} = Slideshow.expose(state, @slow, nil)
+      assert Process.read_timer(state.timer) in 1_000..2_000
+
+      state = Slideshow.tick(state, @slow, photos([]))
+      assert Slideshow.expose(state, @slow, nil).mark == :coming
+      assert Process.read_timer(state.timer) in 1_000..2_000
+
+      before = state
+      state = Slideshow.tick(state, @slow, photos(entries(2..2)))
+      assert %{current: %{id: "p2"}, mark: nil} = Slideshow.expose(state, @slow, nil)
+      assert_interval_restarted(before, state)
+    end
+
+    test "gives up after a while, and the interval carries on" do
+      state = tick(init(), @slow, photos(entries(1..1)))
+      empty = Map.put(photos([]), :skip_wait_ms, 10)
+
+      state = Slideshow.skip(nil, state, @slow, empty)
+      assert Slideshow.expose(state, @slow, nil).mark == :coming
+
+      assert_receive {:clear_mark, _token} = clear, 1_000
+      state = Slideshow.handle_info(clear, state, @slow, empty)
+      assert %{current: %{id: "p1"}, mark: nil} = Slideshow.expose(state, @slow, nil)
+
+      before = state
+      state = Slideshow.tick(state, @slow, empty)
+      assert_interval_restarted(before, state)
+    end
+
+    test "after going back, shows a new photo and not the one that was passed" do
+      callbacks = photos(entries(1..3))
+      state = show(init(), 2, @deps, callbacks)
+      state = Slideshow.back(nil, state, @deps, callbacks)
+      assert state.current.id == "p1"
+
+      state = Slideshow.skip(nil, state, @deps, callbacks)
+      assert %{current: %{id: "p3"}, previous: %{id: "p1"}} = Slideshow.expose(state, @deps, nil)
+    end
+
+    test "works under the panel's rule too: a tick wouldn't have shown it" do
+      callbacks = photos(entries(1..2))
+      state = tick(init(), @deps, callbacks)
+      panel_up = %{@deps | panel: %{visible?: true}}
+
+      assert Slideshow.tick(state, panel_up, callbacks).current.id == "p1"
+      assert Slideshow.skip(nil, state, panel_up, callbacks).current.id == "p2"
+    end
+  end
+
+  describe "holding a photo" do
+    @landscape Map.put(@slow, :orientation, %{portrait?: false})
+
+    test "keeps it on screen through the ticks, with the next one made ready" do
+      callbacks = Map.put(photos(entries(2..2)), :lead_ms, 60_000)
+      state = Slideshow.tick(init(), @landscape, photos(entries(1..1)))
+      assert %{held?: false, mark: nil} = Slideshow.expose(state, @landscape, nil)
+
+      state = Slideshow.hold(nil, state, @landscape)
+      assert %{held?: true, mark: :paused} = Slideshow.expose(state, @landscape, nil)
+
+      state = Slideshow.tick(state, @landscape, callbacks)
+      before = state
+      state = Slideshow.tick(ready(state), @landscape, callbacks)
+
+      assert %{current: %{id: "p1"}, next: %{id: "p2"}, index: 1, held?: true, mark: :paused} =
+               Slideshow.expose(state, @landscape, nil)
+
+      assert_interval_restarted(before, state)
+    end
+
+    test "ends with a release, a full interval before the next photo" do
+      callbacks = photos(entries(1..2))
+      state = Slideshow.tick(init(), @landscape, callbacks)
+      state = Slideshow.hold(nil, state, @landscape)
+      state = Slideshow.tick(state, @landscape, callbacks)
+
+      before = state
+      state = Slideshow.release(nil, state, @landscape)
+
+      assert %{current: %{id: "p1"}, held?: false, mark: nil} =
+               Slideshow.expose(state, @landscape, nil)
+
+      assert_interval_restarted(before, state)
+      assert Slideshow.tick(state, @landscape, callbacks).current.id == "p2"
+    end
+
+    test "a release without a hold leaves the interval as it is" do
+      state = Slideshow.tick(init(), @landscape, photos(entries(1..1)))
+      assert Slideshow.release(nil, state, @landscape) == state
+    end
+
+    test "going back and skipping wait for the release" do
+      callbacks = photos(entries(1..3))
+      state = show(init(), 2, @landscape, callbacks)
+      state = Slideshow.hold(nil, state, @landscape)
+
+      assert Slideshow.back(nil, state, @landscape, callbacks) == state
+      assert Slideshow.skip(nil, state, @landscape, callbacks) == state
+    end
+
+    test "takes its turn from a photo that a skip is waiting for" do
+      waiting = Map.put(photos(entries(2..2)), :lead_ms, 60_000)
+      state = Slideshow.tick(init(), @landscape, photos(entries(1..1)))
+      state = Slideshow.skip(nil, state, @landscape, waiting)
+      assert %{mark: :coming} = Slideshow.expose(state, @landscape, nil)
+      assert state.next.due?
+
+      state = Slideshow.hold(nil, state, @landscape)
+      assert %{mark: :paused, next: %{id: "p2"}} = Slideshow.expose(state, @landscape, nil)
+      refute state.next.due?
+
+      # the skip's mark doesn't come back with the release
+      state = Slideshow.release(nil, state, @landscape)
+      assert Slideshow.expose(state, @landscape, nil).mark == nil
+    end
+
+    test "lasts while the panel is up" do
+      callbacks = photos(entries(1..2))
+      state = Slideshow.tick(init(), @landscape, callbacks)
+      state = Slideshow.hold(nil, state, @landscape)
+
+      panel_up = %{@landscape | panel: %{visible?: true}}
+      state = Slideshow.deps_changed(state, panel_up, nil)
+      state = Slideshow.tick(state, panel_up, callbacks)
+      state = Slideshow.deps_changed(state, @landscape, nil)
+
+      assert %{current: %{id: "p1"}, held?: true} = Slideshow.expose(state, @landscape, nil)
+    end
+
+    test "ends when the frame is turned to portrait, with a full interval" do
+      portrait = Map.put(@slow, :orientation, %{portrait?: true})
+      state = Slideshow.tick(init(), @landscape, photos(entries(1..1)))
+      state = Slideshow.hold(nil, state, @landscape)
+
+      before = state
+      state = Slideshow.deps_changed(state, portrait, nil)
+
+      assert %{current: %{id: "p1"}, held?: false, mark: nil} =
+               Slideshow.expose(state, portrait, nil)
+
+      assert_interval_restarted(before, state)
+    end
+
+    test "isn't begun in portrait, or with no photo on screen" do
+      portrait = Map.put(@slow, :orientation, %{portrait?: true})
+      state = Slideshow.tick(init(), portrait, photos(entries(1..1)))
+      refute Slideshow.hold(nil, state, portrait).held?
+
+      refute Slideshow.hold(nil, init(), @landscape).held?
+    end
+
+    test "a turn to portrait with only fitting photos still looks for one at once" do
+      fitting = put_in(@landscape, [:settings, :settings, :slideshow, :fitting_only], true)
+      state = Slideshow.init(nil, fitting)
+      assert_receive :tick
+      state = Slideshow.tick(state, fitting, photos(entries(1..1)))
+      state = Slideshow.hold(nil, state, fitting)
+
+      state =
+        Slideshow.deps_changed(state, Map.put(fitting, :orientation, %{portrait?: true}), nil)
+
+      refute state.held?
+      # the release set the timer anew; the tick for the turn came after it
+      assert_received :tick
+    end
   end
 
   test "with smart crop turned off, the photo on screen loses its focus" do
