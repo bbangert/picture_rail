@@ -1,0 +1,123 @@
+---
+title: Slideshow
+description: How long each photo stays, how one fades into the next, and what the frame does with photos that are a different shape from the screen.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+These settings decide how long each photo stays, how one fades into the
+next, and what happens to photos that are a different shape from the
+screen.
+
+## Where to find them
+
+<Steps>
+
+1. Open the panel: tap the bottom of the screen. With the frame in
+   portrait, tap anywhere.
+
+2. Tap **Setup**, then **Slideshow & panel**.
+
+3. Change what you like, then tap **SAVE**. Nothing changes until you do.
+   **DISCARD** puts everything back as it was.
+
+</Steps>
+
+:::note
+The frame writes its words in capitals. This manual writes the names of
+settings the ordinary way, so **Photo interval** here is PHOTO INTERVAL on
+the frame.
+:::
+
+## Timing
+
+Times are set with the **−** and **+** buttons beside them. The frame
+writes seconds as "s": 6 s, 1.5 s.
+
+### Photo interval
+
+How long each photo stays on screen.
+
+It starts at 6 seconds and changes one second at a time. It can be
+anything from 1 second to 1 hour.
+
+### Fade
+
+How long one photo takes to fade into the next.
+
+It starts at 1.5 seconds and changes a quarter of a second at a time, from
+0 to 10 seconds. At 0, photos change at once.
+
+The fade has to be shorter than the photo interval. If it isn't, the frame
+marks the setting and doesn't save.
+
+## Photos that leave black bars
+
+The frame shows each photo whole. A photo that is a different shape from
+the screen leaves black bars beside it. A portrait photo on a frame
+standing in landscape covers less than half of the screen.
+
+Three settings change that. All three are off to begin with.
+
+| What you want | Turn on |
+| --- | --- |
+| The whole photo, bars and all | Nothing |
+| Only photos that suit the screen | **Only photos that fit** |
+| Photos that always fill the screen | **Zoom to fill** |
+| A soft background in place of the bars | **Blurred edges** |
+
+### Only photos that fit
+
+The frame leaves out photos that would cover less than 70% of the screen.
+
+Standing in landscape, it shows the usual landscape photos and leaves out
+portrait photos, squares and wide panoramas. Stand the frame in portrait
+and it is the other way round.
+
+If none of your photos fits, the frame shows them all.
+
+### Zoom to fill
+
+Every photo fills the screen, and whatever sticks out is cut off.
+
+On its own, this cuts away more than half of a portrait photo on a
+landscape screen. With **Only photos that fit** turned on as well, a photo
+loses 30% at most, and most lose far less.
+
+### Blurred edges
+
+The way between. Each photo is enlarged until it fills the screen or has
+lost a fifth of itself, whichever comes first. Any screen that is left
+shows a dark, blurred copy of the same photo in place of the black bars.
+
+With **Zoom to fill** turned on as well, photos fill the screen and there
+are no edges to blur.
+
+### Smart crop
+
+On to begin with. When the edges of a photo are cut off, the frame chooses
+which part to keep. Faces stay in view, the larger ones first. Without
+faces, it keeps the part of the photo with the most to see.
+
+The frame works this out by itself. Your photos aren't sent anywhere for
+it, and it doesn't tell whose faces they are.
+
+Turned off, the same amount is cut from both sides.
+
+## Downloading photos
+
+The same page has two more settings, for photos the frame fetches over
+your network.
+
+### Photos kept ready
+
+The frame downloads photos a little before it shows them, so the slideshow
+doesn't have to wait. This is how many it keeps ready.
+
+It starts at 25 and changes in steps of five, from 1 to 200. Most people
+never need to change it.
+
+### Live Photos
+
+The frame shows a Live Photo as a still picture, and this switch doesn't
+change that today. You can leave it as it is.

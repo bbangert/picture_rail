@@ -1,0 +1,97 @@
+---
+// One part of the manual on the welcome page. With an `href` the whole card
+// is a link to that part's first page; without one the part isn't written
+// yet, and the card says so.
+interface Props {
+	title: string;
+	href?: string;
+}
+
+const { title, href } = Astro.props;
+---
+
+<div class:list={['group-card', { waiting: !href }]}>
+	<h2>
+		{href ? <a href={href}>{title}</a> : title}
+	</h2>
+	<p><slot /></p>
+	{!href && <p class="soon">Coming soon</p>}
+</div>
+
+<style>
+	.group-card {
+		position: relative;
+		padding: 1.4rem 1.5rem 1.5rem;
+		border: 1px solid var(--sl-color-gray-5);
+		border-radius: 1.1rem;
+		background: var(--sl-color-gray-6);
+		transition: border-color 0.15s ease;
+	}
+
+	:global([data-theme='light']) .group-card {
+		background: var(--sl-color-gray-7);
+	}
+
+	.group-card::before {
+		content: '';
+		display: block;
+		width: 2.5rem;
+		height: 0.35rem;
+		margin-bottom: 1rem;
+		border-radius: 99rem;
+		background: var(--pr-orange);
+	}
+
+	h2 {
+		font-family: var(--pr-font-title);
+		font-weight: 400;
+		font-size: 1.9rem;
+		line-height: 1.15;
+		letter-spacing: 0.01em;
+		color: var(--sl-color-white);
+	}
+
+	a {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	/* The whole card is the link. */
+	a::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+	}
+
+	.group-card:has(a:hover),
+	.group-card:has(a:focus-visible) {
+		border-color: var(--pr-orange);
+	}
+
+	p {
+		margin-top: 0.6rem;
+		line-height: 1.5;
+		color: var(--sl-color-gray-2);
+	}
+
+	.waiting {
+		border-style: dashed;
+		background: transparent;
+	}
+
+	.waiting::before {
+		background: var(--sl-color-gray-5);
+	}
+
+	.waiting h2,
+	.waiting p {
+		color: var(--sl-color-gray-3);
+	}
+
+	.soon {
+		font-size: var(--sl-text-sm);
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+	}
+</style>

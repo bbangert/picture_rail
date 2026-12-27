@@ -1,0 +1,31 @@
+---
+title: Owner's manual
+description: How to use a Picture Rail photo frame, set it up the way you like, and add your photos.
+template: splash
+---
+
+import GroupGrid from '../../components/GroupGrid.astro';
+import GroupCard from '../../components/GroupCard.astro';
+
+<div class="manual-intro">
+
+How to use your Picture Rail frame: what a tap does, what each setting
+changes, how to add your photos, and what to do when something looks wrong.
+
+</div>
+
+<GroupGrid>
+	<GroupCard title="Using the frame" href="/picture_rail/using/photo-taps/">
+		What a tap on a photo does, and how to control your home from the panel.
+	</GroupCard>
+	<GroupCard title="Photos">
+		Where your photos come from, and how to connect each place they live.
+	</GroupCard>
+	<GroupCard title="Settings" href="/picture_rail/settings/slideshow/">
+		Every setting by the name the frame shows, and what it changes.
+	</GroupCard>
+	<GroupCard title="Help">
+		Updates, the messages the frame can show, and what to try when
+		something isn't working.
+	</GroupCard>
+</GroupGrid>

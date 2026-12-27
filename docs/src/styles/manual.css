@@ -1,0 +1,197 @@
+/*
+ * The manual's look: a calm, warm-neutral page with one accent, the orange
+ * of the frame's own panel. Everything here sets Starlight's variables or
+ * restyles a few of its parts; nothing is loaded from another site.
+ */
+
+:root {
+	/* The frame's orange. Decoration only: as text it is too light on a
+	   pale page, so links and buttons use the accent colours below. */
+	--pr-orange: #ff9900;
+	--pr-font-title: 'Antonio', var(--sl-font-system);
+
+	/* Dark mode */
+	--sl-color-white: #ffffff;
+	--sl-color-gray-1: #f1eee8;
+	--sl-color-gray-2: #c9c4b9;
+	--sl-color-gray-3: #948e80;
+	--sl-color-gray-4: #5f5a50;
+	--sl-color-gray-5: #3b3832;
+	--sl-color-gray-6: #262420;
+	--sl-color-black: #171614;
+
+	--sl-color-accent-low: #4a2c00;
+	--sl-color-accent: #ff9900;
+	--sl-color-accent-high: #ffd699;
+
+	--sl-text-body: 1.0625rem;
+	--sl-line-height: 1.7;
+	--sl-content-width: 45rem;
+}
+
+:root[data-theme='light'] {
+	--sl-color-white: #1b1a18;
+	--sl-color-gray-1: #26241f;
+	--sl-color-gray-2: #3a372f;
+	--sl-color-gray-3: #5e594d;
+	--sl-color-gray-4: #8a8474;
+	--sl-color-gray-5: #c9c3b4;
+	--sl-color-gray-6: #ece8de;
+	--sl-color-gray-7: #f5f2eb;
+	--sl-color-black: #fcfbf8;
+
+	--sl-color-accent-low: #ffe9c7;
+	--sl-color-accent: #a35400;
+	--sl-color-accent-high: #5c3000;
+}
+
+/* Phones: larger body text, a little more room at the edges. */
+@media (max-width: 50em) {
+	:root {
+		--sl-text-body: 1.125rem;
+		--sl-content-pad-x: 1.25rem;
+	}
+}
+
+/* The site's name, as the frame writes its own: Antonio, upper case, with
+   a rounded bar like the ones on the panel. */
+.site-title {
+	font-family: var(--pr-font-title);
+	font-weight: 700;
+	font-size: 1.5rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--sl-color-white);
+	gap: 0.6rem;
+}
+
+.site-title::before {
+	content: '';
+	flex: none;
+	width: 0.55rem;
+	height: 1.5rem;
+	border-radius: 99rem;
+	background: var(--pr-orange);
+}
+
+/* Page titles */
+h1#_top {
+	font-family: var(--pr-font-title);
+	font-weight: 400;
+	font-size: clamp(2.5rem, 1.9rem + 3vw, 3.5rem);
+	line-height: 1.1;
+	letter-spacing: 0.01em;
+}
+
+h1#_top::after {
+	content: '';
+	display: block;
+	width: 3.5rem;
+	height: 0.35rem;
+	margin-top: 0.9rem;
+	border-radius: 99rem;
+	background: var(--pr-orange);
+}
+
+/* Section headings: plain and quiet, well clear of what came before. */
+.sl-markdown-content :is(h2, h3) {
+	font-weight: 650;
+	letter-spacing: -0.01em;
+}
+
+.sl-markdown-content h2 {
+	font-size: 1.6rem;
+}
+
+.sl-markdown-content h3 {
+	font-size: 1.25rem;
+}
+
+.sl-markdown-content :is(h2, h3):not(:first-child) {
+	margin-top: 2.5rem;
+}
+
+/* The first paragraph of a page says what the page is for. */
+.sl-markdown-content > p:first-child {
+	font-size: 1.15em;
+	line-height: 1.6;
+	color: var(--sl-color-white);
+}
+
+/* Diagrams */
+.sl-markdown-content img {
+	border-radius: 0.9rem;
+}
+
+.sl-markdown-content .hint {
+	margin-top: 0.5rem;
+	font-size: var(--sl-text-sm);
+	color: var(--sl-color-gray-3);
+	text-align: center;
+}
+
+/* Numbered steps */
+.sl-steps > li::before {
+	background-color: var(--sl-color-accent-low);
+	color: var(--sl-color-accent-high);
+	box-shadow: none;
+	font-size: var(--sl-text-sm);
+}
+
+/* Tables: room to breathe, no stripes. */
+.sl-markdown-content table {
+	display: table;
+	width: 100%;
+}
+
+.sl-markdown-content :is(th, td) {
+	padding: 0.7rem 0.75rem;
+	vertical-align: top;
+}
+
+.sl-markdown-content th {
+	font-size: var(--sl-text-sm);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--sl-color-gray-3);
+}
+
+.sl-markdown-content tr:nth-child(2n):not(:where(.not-content *)) {
+	background-color: transparent;
+}
+
+/* Notes: neutral, so the orange stays the only accent. */
+.starlight-aside {
+	border-radius: 0.6rem;
+	border-inline-start-width: 0.3rem;
+}
+
+.starlight-aside--note {
+	--sl-color-asides-text-accent: var(--sl-color-white);
+	--sl-color-asides-border: var(--sl-color-gray-4);
+	background-color: var(--sl-color-gray-6);
+}
+
+:root[data-theme='light'] .starlight-aside--note {
+	background-color: var(--sl-color-gray-7);
+}
+
+.starlight-aside--tip {
+	--sl-color-asides-text-accent: var(--sl-color-accent-high);
+	--sl-color-asides-border: var(--pr-orange);
+	background-color: var(--sl-color-accent-low);
+}
+
+/* Headings keep their addresses, so a link can point at one, but show no
+   link symbol beside them. */
+.sl-anchor-link {
+	display: none;
+}
+
+/* The welcome page: a short line, then the cards. */
+.manual-intro {
+	max-width: 38rem;
+	font-size: 1.15em;
+	line-height: 1.6;
+	color: var(--sl-color-white);
+}
