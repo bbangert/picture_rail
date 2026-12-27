@@ -1,0 +1,84 @@
+---
+title: Immich
+description: Show albums from your own Immich server. Make a key in Immich, enter it on the frame, and choose your albums.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The frame shows the albums you choose from your Immich server.
+
+## 1. Make a key in Immich
+
+<Steps>
+
+1. In Immich, open **Account Settings**, then **API Keys**.
+
+2. Make a new key. Give it these three permissions:
+
+   - album.read
+   - asset.read
+   - asset.view
+
+3. Copy the key. Immich shows it only once.
+
+</Steps>
+
+## 2. Connect the frame
+
+<Steps>
+
+1. On the frame, open the panel and tap **Setup**, then **Photos**, then
+   **Immich**.
+
+2. Make sure **Show Immich photos** is on.
+
+3. Enter the **Server URL**, the address you use to open Immich. For
+   example: https://photos.example.com
+
+4. Enter the **API key**.
+
+5. Tap **TEST**. The frame says "Connection works" when all is well.
+
+</Steps>
+
+The key is long. It is easier to paste
+[from a phone or computer](/picture_rail/settings/phone-or-computer/).
+
+## 3. Choose your albums
+
+<Steps>
+
+1. Under **Albums**, tap **LOAD**. The frame lists your albums, each with
+   its number of photos.
+
+2. Tap each album you want.
+
+3. Tap **SAVE**.
+
+</Steps>
+
+Tap **RELOAD** to see albums you have made since.
+
+From a phone or computer, save the address and key first. The albums appear after
+that.
+
+## Good to know
+
+- The frame fetches a screen-sized copy of each photo, not the original.
+- Once a key is saved, the frame never shows it again. Leave the field
+  empty to keep it.
+- If you change the server's address, enter the key again. A saved key is
+  only ever sent to the server it was saved for.
+
+## If something goes wrong
+
+| The frame says | What to do |
+| --- | --- |
+| Can't reach the server | Check the address, and that the server is running and can be reached from your home network. |
+| API key rejected | The key is mistyped or was deleted. Make a new one. |
+| A message from Immich about a missing permission | Make a new key with all three permissions above. |
+| No albums found | No album is chosen, or the ones you chose are gone. Tap LOAD or RELOAD and choose. |
+| Nothing to choose from | Immich has no albums yet. Make one there. |
+
+If photos never appear although everything else works, look in Immich's
+image settings: the preview format has to be JPEG, not WebP.

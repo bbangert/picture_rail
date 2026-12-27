@@ -1,0 +1,77 @@
+---
+title: iCloud shared albums
+description: Show shared albums from Apple Photos. Share an album by link and give the link to the frame.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+The frame can show any album you share from Apple Photos. It needs no
+Apple Account, only the album's link.
+
+## 1. Share the album
+
+<Steps>
+
+1. In Photos on your iPhone or iPad (iOS 27 or later), open the album and
+   share it.
+
+2. Let **Anyone with the Link** open it.
+
+3. Copy the link. It begins with https://photos.icloud.com/shared/album/
+
+</Steps>
+
+:::caution
+Anyone who has the link can see the album, along with your name and Apple
+Account email address. Treat the link like a password.
+:::
+
+## 2. Give the link to the frame
+
+A link is long, so this is easiest
+[from a phone or computer](/picture_rail/settings/phone-or-computer/). On the frame:
+
+<Steps>
+
+1. Open the panel and tap **Setup**, then **Photos**, then **iCloud**.
+
+2. Make sure **Show iCloud photos** is on.
+
+3. Under **Albums**, tap **ADD ALBUM LINK**.
+
+4. Give the album a name and enter its link, then tap **DONE**. Without a
+   name it is called Album 1, Album 2 and so on.
+
+5. Tap **SAVE**.
+
+</Steps>
+
+## More than one album
+
+Add as many albums as you like. Each has its own switch: turn an album off
+and the frame keeps its link but stops showing its photos.
+
+Tap **EDIT** beside an album to rename it, change its link or remove it.
+
+## Good to know
+
+- New and removed photos show up within about ten minutes, or when you
+  turn the frame.
+- Videos are left out. Live Photos are shown as still pictures.
+- A very small photo, or one that was cropped on the phone, can look soft.
+- Links from the older iCloud website, with sharedalbum in them, don't
+  work. Share the album again from Photos.
+- Apple may change how shared albums work. If your album stops updating,
+  the photos already on the frame keep showing for as long as the frame
+  stays switched on. An update to Picture Rail then puts it right.
+
+## If something goes wrong
+
+| The frame says | What to do |
+| --- | --- |
+| Can't reach iCloud | Check the frame's Wi-Fi and try again later. |
+| Album not found. Is it still shared? | Sharing was turned off, or the link is wrong. Share the album again and replace the link. |
+| The album isn't shared with Anyone with the Link | Change the album's sharing in Photos. |
+| Not an iCloud shared album link | The link has to begin as shown above. |
+| The iCloud album link doesn't open | No album could be opened. Check each link. |
+| Every iCloud album is off | Turn at least one album on. |

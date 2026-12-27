@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" role="img" aria-labelledby="tl-title tl-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">
+  <title id="tl-title">A device button: tap, hold, and the arrow</title>
+  <desc id="tl-desc">A button for a light, with an arrow at its right end. A tap on the button switches the light. Holding the button opens more controls. A tap on the arrow opens more controls too.</desc>
+  <rect width="800" height="400" rx="26" fill="#2b2a27"/>
+  <rect x="22" y="22" width="756" height="356" rx="6" fill="#000"/>
+  <path d="M185 70h340v100H185a50 50 0 0 1 0-100z" fill="#ffaa44"/>
+  <path d="M535 70h80a50 50 0 0 1 0 100h-80z" fill="#ffcc99"/>
+  <text x="340" y="132" font-size="34" font-weight="700" fill="#000">KITCHEN LIGHT</text>
+  <path d="M582 98l24 22-24 22" fill="none" stroke="#000" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <g stroke="#f3f3fc" stroke-opacity="0.6" stroke-width="2"><line x1="340" y1="178" x2="340" y2="222"/><line x1="598" y1="178" x2="598" y2="222"/></g>
+  <g font-size="30" fill="#f3f3fc">
+    <text x="340" y="258"><tspan font-weight="700" fill="#ffaa44">Tap</tspan> switches it</text>
+    <text x="340" y="304"><tspan font-weight="700" fill="#ffaa44">Hold</tspan> opens more</text>
+    <text x="598" y="258" fill="#ffcc99" font-weight="700">Tap</text>
+    <text x="598" y="304">opens more</text>
+  </g>
+</svg>
