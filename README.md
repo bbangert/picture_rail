@@ -269,6 +269,16 @@ with the 8-digit code that Setup shows, or by scanning its QR code. How to
 pair, what the page offers and how long a pairing lasts are in the manual:
 [Settings from a phone or computer](https://bbangert.github.io/picture_rail/settings/phone-or-computer/).
 
+Each code pairs one device and then changes; it also changes by itself
+every 30 minutes, and five wrong tries change it and lock pairing for a
+minute (doubling each time, up to an hour; an hour without wrong tries
+starts it over). A paired browser stays paired for 12 hours. FORGET
+DEVICES on the frame logs every paired browser out and lifts a lockout.
+
+Keys and tokens are never shown back. Changing a server's address (or
+turning off its certificate check) needs its key or token entered again,
+so a saved one is only ever sent to the server it was saved for.
+
 The page only answers to the frame's own name or an IP address, and
 refuses posts from other sites. It is plain HTTP on your local network,
 like the Home Assistant connection can be: pair only on a network you
@@ -283,7 +293,9 @@ settings page: see
 The frame keeps JPEGs and PNGs, up to 1000 of them, under `uploads/` in
 its data directory (`/root/uploads` on a device). The page's script resizes
 each photo to the frame's screen before it's sent, which also drops its
-metadata; with JavaScript off the file is sent as it is.
+metadata; with JavaScript off the file is sent as it is. The frame takes
+a file of up to 8 MB and 8192 pixels on its longer edge, and keeps the
+same photo once however often it's sent.
 
 ## Taps on the photos
 
@@ -370,14 +382,16 @@ self-signed certificate on an `https://` URL.
 `screen.brightness` ("Brightness") is the brightness in percent in a
 well-lit room, on frames whose backlight can be set (the PF1007L and the
 FRAME156). `screen.auto_brightness` ("Dim with the room") follows the
-light sensor on a frame that has one (the PF1007L). See
+light sensor on a frame that has one (the PF1007L), down to 5% in the
+dark. See
 [Screen](https://bbangert.github.io/picture_rail/settings/screen/) in the manual.
 
 ### Display hours
 
 `screen.schedule` ("Off outside display hours") turns the backlight off
 except from `screen.on_at` to `screen.off_at` (`"07:00"` and `"22:00"`
-unless set). The times are those of `screen.time_zone`, an IANA name such
+unless set; 24 hours, and a day may end after midnight). Daylight saving
+time is followed. The times are those of `screen.time_zone`, an IANA name such
 as `"America/Los_Angeles"`, which has to be set: the frame's own clock
 runs in UTC. What an owner sees is in the manual, under
 [Display hours](https://bbangert.github.io/picture_rail/settings/screen/#display-hours).
@@ -388,7 +402,9 @@ Photos are shown whole unless one of these is on: `slideshow.fitting_only`
 ("Only photos that fit") skips photos that would cover less than 70% of
 the screen, `slideshow.zoom` ("Zoom to fill") fills the screen and cuts
 off what sticks out, and `slideshow.blur` ("Blurred edges") puts a dark,
-blurred copy behind the photo. What each looks like, and how they
+blurred copy behind a photo enlarged until it fills the screen or has
+lost a fifth. With fitting and zoom both on, a photo loses at most 30%.
+What each looks like, and how they
 combine, is in the manual:
 [Photos that leave black bars](https://bbangert.github.io/picture_rail/settings/slideshow/#photos-that-leave-black-bars).
 
