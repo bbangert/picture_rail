@@ -5,8 +5,9 @@ defmodule PictureRail.App.Panel do
 
   Events:
 
-    * `:show` - a tap on the photos; while visible it just counts as
-      activity
+    * `:show` - a tap on the photos that's for the panel (in landscape one
+      on the bottom of the screen: `PictureRail.View.Zones`); while visible
+      it just counts as activity
     * `:activity` - any interaction with the panel; restarts the timeout
     * `:open` - push a view (`{:area, id}`, `{:summary, kind}`, `:media`,
       `:devices`, `:energy`, `{:device, device_id}`, `{:entity, entity_id}`,

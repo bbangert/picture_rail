@@ -13,8 +13,9 @@ defmodule PictureRail.Brightness do
   shows within a second.
 
   Outside the display hours (`PictureRail.DisplayHours`) the backlight is
-  off. A touch (`wake/0`) lights the screen for a minute after the last
-  one, so the frame can still be used.
+  off. A touch (`wake/1`) lights the screen for a minute after the last
+  one, so the frame can still be used. The touch that lights it does
+  nothing else: `wake/1` says so (`:woke`), and the viewport drops it.
 
   Options, for tests: `:hardware` (as `backlight/0` returns it),
   `:settings` (a function returning the `screen` settings), `:now` (a
@@ -36,17 +37,26 @@ defmodule PictureRail.Brightness do
   @deadband 4.0
   # how long a touch lights the screen outside the display hours
   @wake_ms 60_000
+  # how long the viewport, which asks at every touch, waits for the answer
+  @wake_call_ms 500
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: opts[:name])
 
   @doc """
-  Light the screen for a minute if it's off for the night. Does nothing
-  where no backlight is being set.
+  Light the screen for a minute if it's off for the night, at a touch.
+  `:woke` when it was off: that touch was to light it, and does nothing
+  else. `:ok` when it was on, where no backlight is being set, and when
+  there's no answer in half a second (a touch isn't kept waiting).
   """
-  @spec wake(GenServer.server()) :: :ok
+  @spec wake(GenServer.server()) :: :woke | :ok
   def wake(server \\ __MODULE__) do
-    if is_pid(server) or Process.whereis(server), do: GenServer.cast(server, :wake), else: :ok
+    if is_pid(server) or Process.whereis(server),
+      do: GenServer.call(server, :wake, @wake_call_ms),
+      else: :ok
+  catch
+    # it stopped, or is busy
+    :exit, _reason -> :ok
   end
 
   @impl GenServer
@@ -98,10 +108,17 @@ defmodule PictureRail.Brightness do
   end
 
   @impl GenServer
-  def handle_cast(:wake, state) do
+  def handle_call(:wake, from, state) do
     state = %{state | awake_until: System.monotonic_time(:millisecond) + state.wake_ms}
-    # now, not at the next tick: the touch that woke it is on its way
-    if state.on?, do: {:noreply, state}, else: {:noreply, write(%{state | on?: true})}
+
+    if state.on? do
+      {:reply, :ok, state}
+    else
+      # the answer first: the viewport is waiting for it with the touch
+      GenServer.reply(from, :woke)
+      # lit now, not at the next tick
+      {:noreply, write(%{state | on?: true})}
+    end
   end
 
   defp awake?(%{awake_until: nil}), do: false

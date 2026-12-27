@@ -65,7 +65,7 @@ defmodule PictureRail.BrightnessTest do
       Agent.update(clock, fn _ -> ~U[2026-12-18 22:00:00Z] end)
       await(dir, "0")
 
-      # written before the call returns
+      # written at once, not at the next tick
       Brightness.wake(pid)
       :sys.get_state(pid)
       assert File.read!(Path.join(dir, "brightness")) == "204"
@@ -83,8 +83,44 @@ defmodule PictureRail.BrightnessTest do
       assert File.read!(Path.join(dir, "brightness")) == "204"
     end
 
+    test "a touch hears whether it lit a dark screen", %{tmp_dir: dir} = ctx do
+      {:ok, clock} = Agent.start_link(fn -> ~U[2026-12-18 12:00:00Z] end)
+      hours = %{schedule: true, on_at: "07:00", off_at: "22:00", time_zone: "Etc/UTC"}
+      Agent.update(ctx.settings, fn _ -> Map.merge(@manual, hours) end)
+      opts = ctx.opts ++ [now: fn -> Agent.get(clock, & &1) end, wake_ms: 60_000]
+
+      pid = start_supervised!({Brightness, opts})
+      await(dir, "204")
+      # inside the display hours it's on
+      assert Brightness.wake(pid) == :ok
+
+      # that touch doesn't keep it on into the night: it's off again when
+      # its time is up, here at once
+      :sys.replace_state(pid, &%{&1 | awake_until: nil})
+      Agent.update(clock, fn _ -> ~U[2026-12-18 22:00:00Z] end)
+      await(dir, "0")
+
+      assert Brightness.wake(pid) == :woke
+      # the next one, within the minute, finds it lit
+      assert Brightness.wake(pid) == :ok
+      assert Brightness.wake(pid) == :ok
+    end
+
     test "waking one that isn't running does nothing" do
       assert Brightness.wake(:no_brightness_here) == :ok
+    end
+
+    test "a touch doesn't wait for one that's busy, or fail with one that stops",
+         %{tmp_dir: dir} = ctx do
+      pid = start_supervised!({Brightness, ctx.opts})
+      await(dir, "204")
+
+      :sys.suspend(pid)
+      assert Brightness.wake(pid) == :ok
+      :sys.resume(pid)
+
+      stop_supervised!(Brightness)
+      assert Brightness.wake(pid) == :ok
     end
 
     test "without a backlight it isn't started, or says so once", %{tmp_dir: dir} = ctx do
