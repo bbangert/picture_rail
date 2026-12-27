@@ -106,4 +106,79 @@ defmodule PictureRail.Web.FormTest do
     assert hd(display).value == "6"
     assert Form.seconds(1_250) == "1.25"
   end
+
+  describe "switches" do
+    test "what a button posts is read back, and only for what is one" do
+      public = public(%{"photo_source" => @immich})
+      draft = Form.source_draft(public, "immich")
+      ids = {"photo_source", "album_ids"}
+
+      for switch <- [
+            {{:field, {"photo_source", "enabled"}}, false},
+            {{:choice, ids, "an id with spaces / and more"}, true}
+          ] do
+        assert Form.switch(:photo_source, draft, Form.switch_value(switch)) == switch
+      end
+
+      icloud = Form.source_draft(public, "icloud")
+      album = {{:album, {"photo_source", "albums"}, "https://example.com/a b#c"}, true}
+
+      assert Form.switch_value(album) ==
+               "album photo_source/albums true https://example.com/a b#c"
+
+      assert Form.switch(:photo_source, icloud, Form.switch_value(album)) == album
+
+      for posted <- [
+            "field photo_source/url true",
+            "field photo_source/enabled",
+            "field photo_source/enabled yes",
+            "field photo_source/enabled true more",
+            "field photo_source true",
+            "choice photo_source/album_ids true",
+            "album photo_source/album_ids true x",
+            "thing photo_source/enabled true",
+            "",
+            nil,
+            %{"field" => "x"}
+          ] do
+        assert Form.switch(:photo_source, draft, posted) == nil
+      end
+
+      home = PictureRail.Setup.draft(:home_assistant, public)
+      assert Form.switch(:home_assistant, home, "field home_assistant/ssl_verify false") == nil
+    end
+
+    test "inputs say which are drawn as switches" do
+      public = public(%{"photo_source" => @immich})
+
+      switches = fn section, draft ->
+        for i <- Form.inputs(section, draft, public, %{}, %{}), i.switch?, do: i.id
+      end
+
+      assert switches.(:photo_source, Form.source_draft(public, "immich")) ==
+               [{"photo_source", "enabled"}, {"photo_source", "album_ids"}]
+
+      # not set up: saved with the form
+      assert switches.(:photo_source, Form.source_draft(public, "icloud")) == []
+
+      assert switches.(:photo_source, Form.source_draft(public, "uploads")) ==
+               [{"photo_source", "enabled"}]
+
+      assert switches.(:home_assistant, PictureRail.Setup.draft(:home_assistant, public)) == []
+    end
+
+    test "a form's albums aren't taken: they're switched one at a time" do
+      link = "https://photos.icloud.com/shared/album/one"
+      public = public(%{"photo_sources" => %{"icloud" => %{"albums" => [%{"link" => link}]}}})
+
+      params = %{
+        "type" => "icloud",
+        "shown" => ["photo_source/albums"],
+        "f" => %{"photo_source" => %{"albums" => %{"0" => %{"link" => link}}}}
+      }
+
+      assert [%{"link" => ^link, "enabled" => true}] =
+               Form.draft(:photo_source, params, public)[{"photo_source", "albums"}]
+    end
+  end
 end

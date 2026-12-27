@@ -265,7 +265,7 @@ navigation. Setup has four sections:
   of shared albums, each with a name, its link and a switch of its own
   ([iCloud shared albums](#icloud-shared-albums)); the link is easiest to
   paste [from a phone](#from-a-phone-or-laptop). Lightroom has the same
-  list, of its own links ([Lightroom shared albums](#lightroom-shared-albums)). Uploads has nothing to set up: turn it on, save, and add photos from a phone
+  list, of its own links ([Lightroom shared albums](#lightroom-shared-albums)). Uploads has nothing to set up: turn it on, and add photos from a phone
   ([Uploading photos](#uploading-photos)).
 - **Home Assistant**: the URL and a long-lived access token.
 - **Slideshow & panel**: the photo interval and fade, whether to show
@@ -274,6 +274,14 @@ navigation. Setup has four sections:
 
 Changes are kept as a draft until SAVE, which checks them as the settings
 file is checked. DISCARD drops the draft.
+
+Switches don't wait for SAVE: turning a photo source, an album or any
+other switch on or off is saved as you flip it, on the frame and on the
+settings page, and nothing else of the draft is saved with it. There are
+three that do wait: the switches of a photo source that isn't set up yet
+(saving its settings is what turns it on), the switch of an album that
+was just added on the frame, and "Check the certificate", which is saved
+with the Home Assistant address and token it belongs to.
 
 ### From a phone or laptop
 
@@ -510,9 +518,9 @@ shows the photos of the albums that are turned on, and one turned off
 keeps its link. ADD ALBUM LINK opens a screen for a new album's name and
 its link; EDIT opens the same for one there is, where it can also be
 removed. Without a name an album is called "Album 1", "Album 2" and so
-on. On the frame, SAVE keeps the changes. On the settings page the
-switches are saved with Save, and an album's own page saves that album
-as soon as you add, change or remove it.
+on. A switch is saved as you flip it. On the frame, SAVE keeps the other
+changes. On the settings page an album's own page saves that album as
+soon as you add, change or remove it.
 
 - Anyone who has the link can see the album, and Apple also gives them
   the owner's name and Apple Account email address. Treat the link like a

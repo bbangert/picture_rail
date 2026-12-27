@@ -270,4 +270,102 @@ defmodule PictureRail.SetupTest do
       end
     end
   end
+
+  describe "switches, saved by themselves" do
+    @album "https://photos.icloud.com/shared/album/"
+
+    defp icloud do
+      albums = [
+        %{"name" => "One", "link" => @album <> "one", "enabled" => true},
+        %{"name" => "Two", "link" => @album <> "two", "enabled" => false}
+      ]
+
+      Setup.draft(
+        :photo_source,
+        public(%{"photo_sources" => %{"icloud" => %{"albums" => albums}}})
+      )
+    end
+
+    test "a toggle, an album's, and a choice of a list are" do
+      draft = Setup.draft(:photo_source, public(@immich))
+      enabled = {"photo_source", "enabled"}
+      ids = {"photo_source", "album_ids"}
+
+      assert Setup.switch(:photo_source, draft, enabled) == {{:field, enabled}, true}
+
+      assert Setup.switch(:photo_source, draft, {:choice, ids, "a1"}) ==
+               {{:choice, ids, "a1"}, true}
+
+      assert Setup.switch(:photo_source, draft, {:choice, ids, "a2"}) ==
+               {{:choice, ids, "a2"}, false}
+
+      albums = {"photo_source", "albums"}
+
+      assert Setup.switch(:photo_source, icloud(), {"photo_source", "albums", 1, "enabled"}) ==
+               {{:album, albums, @album <> "two"}, false}
+
+      assert Setup.switch(:display, Setup.draft(:display, public(%{})), {"slideshow", "zoom"}) ==
+               {{:field, {"slideshow", "zoom"}}, false}
+    end
+
+    test "nothing else is: other fields, a toggle that guards a key, Wi-Fi's" do
+      draft = Setup.draft(:photo_source, public(@immich))
+      home = Setup.draft(:home_assistant, public(%{}))
+
+      assert Setup.switch(:photo_source, draft, {"photo_source", "url"}) == nil
+      assert Setup.switch(:photo_source, draft, {"photo_source", "nope"}) == nil
+      assert Setup.switch(:photo_source, draft, {:choice, {"photo_source", "url"}, "a1"}) == nil
+
+      assert Setup.switch(:photo_source, draft, {:choice, {"photo_source", "album_ids"}, 1}) ==
+               nil
+
+      assert Setup.switch(:home_assistant, home, {"home_assistant", "ssl_verify"}) == nil
+
+      assert Setup.switch(:photo_source, icloud(), {"photo_source", "albums", 5, "enabled"}) ==
+               nil
+
+      assert Setup.switch(:photo_source, icloud(), {"photo_source", "albums", 0, "name"}) == nil
+
+      wifi = Setup.wifi_draft(nil)
+      assert Setup.switch(:wifi, wifi, Setup.wifi_id("secured")) == nil
+
+      # an album without a link yet isn't one to tell from the others
+      adding = Map.update!(icloud(), {"photo_source", "albums"}, &(&1 ++ [Setup.new_album()]))
+      assert Setup.switch(:photo_source, adding, {"photo_source", "albums", 2, "enabled"}) == nil
+      refute Setup.switch?(:photo_source, draft, {:album, {"photo_source", "album_ids"}, "x"})
+      refute Setup.switch?(:photo_source, draft, :nonsense)
+    end
+
+    test "flipped in another draft: the album of the link, wherever it is now" do
+      albums = {"photo_source", "albums"}
+      draft = Map.update!(icloud(), albums, &Enum.reverse/1)
+
+      assert {:ok, switched} = Setup.switched(draft, {{:album, albums, @album <> "one"}, false})
+
+      assert [%{"name" => "Two", "enabled" => false}, %{"name" => "One", "enabled" => false}] =
+               switched[albums]
+
+      assert Setup.switched(draft, {{:album, albums, @album <> "gone"}, true}) == :error
+
+      ids = {"photo_source", "album_ids"}
+      draft = Setup.draft(:photo_source, public(@immich))
+      assert {:ok, %{^ids => ["a1", "a2"]}} = Setup.switched(draft, {{:choice, ids, "a2"}, true})
+      assert {:ok, %{^ids => ["a1"]}} = Setup.switched(draft, {{:choice, ids, "a1"}, true})
+      assert {:ok, %{^ids => []}} = Setup.switched(draft, {{:choice, ids, "a1"}, false})
+      assert {:ok, %{^ids => ["a1"]}} = Setup.switched(draft, {{:choice, ids, "a2"}, false})
+
+      enabled = {"photo_source", "enabled"}
+      assert {:ok, %{^enabled => false}} = Setup.switched(draft, {{:field, enabled}, false})
+    end
+
+    test "a photo source's only once it's saved, or has nothing to fill in" do
+      public = public(@immich)
+      assert Setup.set_up?(Setup.draft(:photo_source, public, "immich"), public)
+      refute Setup.set_up?(Setup.draft(:photo_source, public, "icloud"), public)
+      assert Setup.set_up?(Setup.draft(:photo_source, public, "uploads"), public)
+      refute Setup.set_up?(Setup.draft(:photo_source, public(%{})), public(%{}))
+      assert Setup.set_up?(Setup.draft(:display, public), public)
+      refute Setup.set_up?(%{Setup.type_id() => "flickr"}, public)
+    end
+  end
 end

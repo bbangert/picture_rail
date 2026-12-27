@@ -9,7 +9,9 @@ defmodule PictureRail.Web.Router do
       with the code filled in; only `POST /pair` checks it, so a link
       preview can't use the code up
     * `GET /settings/:section`, `POST /settings/:section` (`action`
-      `save`, or `test` for a photo source). The photo sources are one
+      `save`, or `test` for a photo source; or `switch`, from a switch's
+      button, which saves that switch and nothing else:
+      `PictureRail.Web.Form.switch/3`). The photo sources are one
       section, a source at a time: `type` says which
     * `GET /settings/photo_source/album?type=` (and `index=` for one
       there is): the page an album of a source is added or changed on;
@@ -147,8 +149,11 @@ defmodule PictureRail.Web.Router do
       settings = Watcher.current(watcher)
       draft = Form.draft(section, conn.body_params, Settings.public(settings))
 
-      case conn.body_params["action"] do
-        "test" when section == :photo_source ->
+      case conn.body_params do
+        %{"switch" => posted} ->
+          switch(conn, section, {draft, conn.body_params}, posted, watcher)
+
+        %{"action" => "test"} when section == :photo_source ->
           test(conn, draft, settings)
 
         _save ->
@@ -362,6 +367,41 @@ defmodule PictureRail.Web.Router do
         text = if rest == [], do: "Check the fields marked", else: Enum.join(rest, "; ")
         message = {:error, retype(text, draft)}
         render_section(conn, 422, section, draft, settings, errors, message)
+    end
+  end
+
+  # A switch's button: only that switch is saved, over the settings as
+  # they are when it's written. The page comes back with what else was
+  # typed in it, still unsaved.
+  defp switch(conn, section, {draft, params}, posted, watcher) do
+    type = draft[Setup.type_id()]
+    switch = Form.switch(section, draft, posted)
+
+    change = fn now ->
+      public = Settings.public(now)
+      saved = saved_draft(section, public, type)
+
+      with {_target, _on?} <- switch,
+           true <- Setup.set_up?(saved, public),
+           {:ok, next} <- Setup.switched(saved, switch) do
+        {:ok, Setup.values(section, next, saved)}
+      else
+        _ -> {:error, ["That was changed elsewhere, and is shown here as it is now"]}
+      end
+    end
+
+    result = Watcher.update(change, watcher)
+    settings = Watcher.current(watcher)
+    draft = Form.draft(section, params, Settings.public(settings))
+
+    case result do
+      :ok ->
+        message = if Form.typed_secret?(draft), do: {:ok, retype("Saved the switch", draft)}
+        render_section(conn, 200, section, draft, settings, %{}, message)
+
+      {:error, messages} ->
+        text = messages |> List.wrap() |> Enum.map_join("; ", &to_string/1)
+        render_section(conn, 422, section, draft, settings, %{}, {:error, "Not saved: #{text}"})
     end
   end
 

@@ -26,6 +26,12 @@ defmodule PictureRail.Setup do
   to values (`get/2` and `put/3` take any of these ids). Stored secrets are never in a draft: a secret the user types is
   held as a `PictureRail.Setup.Secret`, and one left alone is left out of
   the saved values, so the stored one is kept.
+
+  A switch is saved as it's flipped, by itself, whatever else of the draft
+  is unsaved (`switch/3`, `switched/2`): a `:toggle` field, an album's
+  `"enabled"`, or one choice of a multiple choice. Not a `secures?` toggle,
+  which is saved with the rest, and not in a photo source that isn't set
+  up yet (`set_up?/2`).
   """
 
   alias PictureRail.DisplayHours
@@ -40,6 +46,13 @@ defmodule PictureRail.Setup do
           {String.t(), String.t(), non_neg_integer()}
           | {String.t(), String.t(), non_neg_integer(), String.t()}
   @type draft :: %{id() => term()}
+
+  @typedoc """
+  A switch and what it's flipped to: a `:toggle` field, the album of a
+  link in an `:albums` field, or a choice of a multiple choice.
+  """
+  @type switch ::
+          {{:field, id()} | {:album, id(), String.t()} | {:choice, id(), String.t()}, boolean()}
 
   @display ~w(slideshow cache panel live_photo)
 
@@ -281,6 +294,99 @@ defmodule PictureRail.Setup do
   def album_id({name, key, index, _part}), do: {name, key, index}
   def album_id({_name, _key, _index} = id), do: id
   def album_id(_id), do: nil
+
+  @doc """
+  The switch at a place in a draft, as the draft has it: a `:toggle`
+  field's id, an album's `"enabled"` part, or `{:choice, id, value}` for a
+  choice of a multiple choice. `nil` for anything that isn't saved by
+  itself.
+  """
+  @spec switch(section(), draft(), id() | item_id() | {:choice, id(), term()}) :: switch() | nil
+  def switch(section, draft, {:choice, id, choice}) do
+    target = {:choice, id, choice}
+    if switch?(section, draft, target), do: {target, choice in List.wrap(draft[id])}
+  end
+
+  def switch(section, draft, {name, key, index, "enabled"}) do
+    with %{"link" => link, "enabled" => on?} <- get(draft, {name, key, index}),
+         target = {:album, {name, key}, link},
+         true <- switch?(section, draft, target) do
+      {target, on? == true}
+    else
+      _ -> nil
+    end
+  end
+
+  def switch(section, draft, {_name, _key} = id),
+    do: if(switch?(section, draft, {:field, id}), do: {{:field, id}, draft[id] == true})
+
+  def switch(_section, _draft, _at), do: nil
+
+  @doc "Whether a section has a switch that's saved by itself (see `t:switch/0`)."
+  @spec switch?(section(), draft(), term()) :: boolean()
+  def switch?(:wifi, _draft, _target), do: false
+
+  def switch?(section, draft, {:field, {_name, _key} = id}),
+    do: match?(%Field{type: :toggle, secures?: false}, field(section, draft, id))
+
+  def switch?(section, draft, {:album, {_name, _key} = id, link}) when is_binary(link),
+    do: link != "" and match?(%Field{type: :albums}, field(section, draft, id))
+
+  def switch?(section, draft, {:choice, {_name, _key} = id, choice}) when is_binary(choice),
+    do: match?(%Field{type: {:choices, :multi}}, field(section, draft, id))
+
+  def switch?(_section, _draft, _target), do: false
+
+  @doc """
+  A draft with a switch flipped: `:error` when it has no such album (one
+  that isn't saved yet, or was removed).
+  """
+  @spec switched(draft(), switch()) :: {:ok, draft()} | :error
+  def switched(draft, {{:field, id}, on?}), do: {:ok, Map.put(draft, id, on?)}
+
+  def switched(draft, {{:album, id, link}, on?}) do
+    albums = draft[id] || []
+
+    if Enum.any?(albums, &(&1["link"] == link)),
+      do: {:ok, Map.put(draft, id, Enum.map(albums, &switch_album(&1, link, on?)))},
+      else: :error
+  end
+
+  defp switch_album(%{"link" => link} = album, link, on?), do: %{album | "enabled" => on?}
+  defp switch_album(album, _link, _on?), do: album
+
+  def switched(draft, {{:choice, id, choice}, on?}) do
+    list = List.wrap(draft[id])
+
+    list =
+      cond do
+        on? and choice not in list -> list ++ [choice]
+        on? -> list
+        true -> List.delete(list, choice)
+      end
+
+    {:ok, Map.put(draft, id, list)}
+  end
+
+  @doc """
+  Whether what a draft is about can be saved a switch at a time: a photo
+  source only once it's saved, or when it has nothing to fill in (till
+  then its switches wait for the rest).
+  """
+  @spec set_up?(draft(), map()) :: boolean()
+  def set_up?(draft, public) do
+    case draft[type_id()] do
+      nil -> true
+      type -> is_map_key(public.photo_sources, type) or source_fields(draft) == []
+    end
+  end
+
+  defp source_fields(draft) do
+    case source(draft) do
+      nil -> nil
+      module -> module.fields()
+    end
+  end
 
   @doc "An album as an `:albums` field takes a new one: no name or link yet, turned on."
   @spec new_album() :: map()

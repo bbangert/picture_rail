@@ -8,9 +8,14 @@ defmodule PictureRail.App.Setup do
     * `:open` - start editing a section, from what's saved (a section with
       choices to pick from loads them when its source is set up)
     * `:set` - `{id, value}`
-    * `:toggle` - flip a `:toggle` field (`id`)
+    * `:toggle` - flip a `:toggle` field (`id`). A switch is saved as
+      it's flipped, by itself (`PictureRail.Setup.switch/3`): what else of
+      the draft is unsaved stays unsaved. One that can't be saved that way
+      (a source that isn't set up, an album that isn't saved yet) waits
+      for `:save`; a save that fails marks the switch
     * `:step` - `{id, 1 | -1}`: an `:integer`, `:seconds` or `:time` field by a step
-    * `:toggle_choice` - `{id, value}`: pick or unpick a choice
+    * `:toggle_choice` - `{id, value}`: pick or unpick a choice (saved
+      as a switch is)
     * `:add_album` - a new album of an `:albums` field (`id`), on a screen
       of its own with its name and link; `:edit_album` - that screen for
       one there is (its id); `:album_done` - keep it (a new one left
@@ -131,6 +136,9 @@ defmodule PictureRail.App.Setup do
       # that hasn't answered yet is writing
       base: %{},
       submitted: nil,
+      # the switches being saved by themselves: by what they switch, where
+      # an error goes and the switch
+      switching: %{},
       # the album whose screen is open: `{id, albums before, new?}`
       album: nil,
       keyboard: Keyboard.new(),
@@ -191,8 +199,29 @@ defmodule PictureRail.App.Setup do
 
   def discard(_payload, %{section: nil} = state, _deps), do: state
 
-  def discard(_payload, state, deps),
-    do: %{editor(state.section, saved(state, deps)) | choices: state.choices}
+  # The switches still being saved are taken as saved: the settings this
+  # has may be from before them.
+  def discard(_payload, state, deps) do
+    draft = with_switching(state, saved(state, deps))
+    switches = Map.filter(state.pending, &match?({_ref, {:switch, _target}}, &1))
+
+    %{
+      editor(state.section, draft)
+      | choices: state.choices,
+        pending: switches,
+        switching: state.switching
+    }
+  end
+
+  defp with_switching(state, draft) do
+    for {_target, {_at, switch}} <- state.switching, reduce: draft do
+      draft ->
+        case Setup.switched(draft, switch) do
+          {:ok, switched} -> switched
+          :error -> draft
+        end
+    end
+  end
 
   # What's saved of the section being edited: for the photo sources, of the
   # one the draft is about.
@@ -217,7 +246,9 @@ defmodule PictureRail.App.Setup do
   end
 
   def set({id, value}, state), do: change(state, id, fn _old -> value end)
-  def toggle(id, state), do: change(state, id, &(!&1))
+
+  def toggle(id, state, deps, callbacks),
+    do: state |> change(id, &(!&1)) |> save_switch(id, id, deps, callbacks)
 
   def step({id, direction}, state) when direction in [1, -1] do
     case Setup.field(state.section, state.draft, id) do
@@ -229,7 +260,11 @@ defmodule PictureRail.App.Setup do
     end
   end
 
-  def toggle_choice({id, choice}, state), do: change(state, id, &Setup.toggle_choice(&1, choice))
+  def toggle_choice({id, choice}, state, deps, callbacks) do
+    state
+    |> change(id, &Setup.toggle_choice(&1, choice))
+    |> save_switch({:choice, id, choice}, id, deps, callbacks)
+  end
 
   # A new album, on a screen of its own; left without a link or cancelled,
   # it goes.
@@ -443,7 +478,12 @@ defmodule PictureRail.App.Setup do
   # The values are worked out from the settings as they are when they're
   # written (`change` runs in the settings watcher).
   def save(_payload, state, _deps, callbacks) do
-    editing = Map.take(state, [:section, :draft, :base])
+    # a switch on its way is taken as saved
+    editing = %{
+      section: state.section,
+      draft: state.draft,
+      base: with_switching(state, state.base)
+    }
 
     change = fn settings ->
       now = saved_draft(editing, PictureRail.Settings.public(settings))
@@ -455,6 +495,41 @@ defmodule PictureRail.App.Setup do
 
     state = run(state, :save, fn -> callbacks.save.(change) end, callbacks)
     %{state | message: nil, submitted: state.draft}
+  end
+
+  # A switch flipped in the draft is saved by itself, over the settings as
+  # they are when it's written: what else of the draft is unsaved stays
+  # so. One that what's saved has no place for waits for SAVE. Each runs
+  # in a task of its own; a tap is slow next to one, so they are written
+  # in the order they were made.
+  defp save_switch(%{section: nil} = state, _at, _marked, _deps, _callbacks), do: state
+
+  defp save_switch(state, at, marked, deps, callbacks) do
+    with {target, _on?} = switch <- Setup.switch(state.section, state.draft, at),
+         true <- Setup.set_up?(state.draft, public(deps)),
+         {:ok, _draft} <- Setup.switched(saved(state, deps), switch) do
+      change = switch_change(Map.take(state, [:section, :draft]), switch)
+      state = run(state, {:switch, target}, fn -> callbacks.save.(change) end, callbacks)
+      marked = Setup.album_id(marked) || marked
+      %{state | switching: Map.put(state.switching, target, {marked, switch})}
+    else
+      _ -> state
+    end
+  end
+
+  # What a switch saves, from the settings as they are when it's written.
+  defp switch_change(editing, switch) do
+    fn settings ->
+      public = PictureRail.Settings.public(settings)
+      now = saved_draft(editing, public)
+
+      with true <- Setup.set_up?(now, public),
+           {:ok, next} <- Setup.switched(now, switch) do
+        {:ok, Setup.values(editing.section, next, now)}
+      else
+        _ -> {:error, ["It was changed elsewhere. DISCARD shows it as it is now"]}
+      end
+    end
   end
 
   # The lists of albums the section has, as a draft has them: a draft
@@ -572,6 +647,28 @@ defmodule PictureRail.App.Setup do
       :ok -> %{state | check: :ok}
       {:error, message} when is_binary(message) -> %{state | check: {:error, message}}
       other -> %{state | check: {:error, "Unexpected: #{inspect(other)}"}}
+    end
+  end
+
+  defp done({:switch, target}, result, state) do
+    {{marked, switch}, switching} = Map.pop(state.switching, target, {nil, nil})
+    state = %{state | switching: switching}
+
+    case result do
+      :ok when switch != nil ->
+        # it's part of what's saved now
+        case Setup.switched(state.base, switch) do
+          {:ok, base} -> %{state | base: base}
+          :error -> state
+        end
+
+      :ok ->
+        state
+
+      {:error, reason} ->
+        text = if is_list(reason), do: Enum.join(reason, "; "), else: to_string(reason)
+        errors = if marked, do: Map.put(state.errors, marked, "not saved"), else: state.errors
+        %{state | errors: errors, message: {:error, "Not saved: #{text}"}}
     end
   end
 

@@ -79,7 +79,7 @@ defmodule PictureRail.App.SetupTest do
 
     assert state.draft[{"slideshow", "fade_ms"}] == 0
 
-    state = Controller.toggle({"cache", "include_live_photos"}, state)
+    state = Controller.toggle({"cache", "include_live_photos"}, state, deps, callbacks())
     assert state.draft[{"cache", "include_live_photos"}] == false
 
     # not a field of this section: ignored
@@ -103,8 +103,121 @@ defmodule PictureRail.App.SetupTest do
     assert_received {:stored, {"photo_source", "immich"}}
     assert {:ok, [{"a1", "Frame (2 photos)"}]} = state.choices[id]
 
-    state = Controller.toggle_choice({id, "a2"}, state)
+    # a choice is saved as it's picked, and nothing else with it
+    state = Controller.set({{"photo_source", "url"}, "https://other.example.com"}, state)
+    state = Controller.toggle_choice({id, "a2"}, state, deps, callbacks())
     assert state.draft[id] == ["a1", "a2"]
+    state = settle(state)
+    assert_received {:save, %{"photo_source" => saved}}
+    assert %{"album_ids" => ["a1", "a2"], "url" => "https://photos.example.com"} = saved
+    assert state.errors == %{}
+    assert state.draft[{"photo_source", "url"}] == "https://other.example.com"
+
+    state = Controller.toggle_choice({id, "a1"}, state, deps, callbacks()) |> settle()
+    assert state.draft[id] == ["a2"]
+    assert_received {:save, %{"photo_source" => %{"album_ids" => []}}}
+  end
+
+  describe "a switch is saved as it's flipped" do
+    test "by itself: what else is unsaved stays so" do
+      deps = deps(%{})
+      interval = {"slideshow", "interval_ms"}
+      zoom = {"slideshow", "zoom"}
+
+      state = open(:display, deps, callbacks())
+      state = Controller.step({interval, 1}, state)
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      assert state.draft[zoom] == true
+      assert exposed(state, deps).busy?
+      refute exposed(state, deps).saving?
+
+      state = settle(state)
+      assert_received {:save, %{"slideshow" => %{"zoom" => true, "interval_ms" => 6_000}}}
+      assert state.pending == %{}
+      assert state.message == nil
+      assert state.draft[interval] == 7_000
+
+      # and it's part of what's saved from here on
+      later = deps(%{"slideshow" => %{"zoom" => true}})
+      assert exposed(state, later).busy?
+      assert Controller.discard(nil, state, later).draft[zoom] == true
+      refute exposed(Controller.discard(nil, state, later), later).busy?
+    end
+
+    test "a source that isn't set up waits for SAVE, as a toggle that guards a key does" do
+      deps = deps(%{})
+      state = open(:photo_source, deps, callbacks())
+      state = Controller.toggle({"photo_source", "enabled"}, state, deps, callbacks())
+      assert state.draft[{"photo_source", "enabled"}] == false
+      assert state.pending == %{}
+
+      state = open(:home_assistant, deps, callbacks())
+      state = Controller.toggle({"home_assistant", "ssl_verify"}, state, deps, callbacks())
+      assert state.draft[{"home_assistant", "ssl_verify"}] == false
+      assert state.pending == %{}
+
+      # joining a network is no setting
+      state = Controller.wifi_other(nil, open(:wifi, deps, callbacks()))
+      state = Controller.toggle({"wifi", "secured"}, state, deps, callbacks())
+      assert state.draft[{"wifi", "secured"}] == false
+      assert state.pending == %{}
+      refute_received {:save, _}
+    end
+
+    test "one that fails is marked, and stays flipped for SAVE" do
+      deps = deps(%{})
+      zoom = {"slideshow", "zoom"}
+      failing = callbacks(save: fn _change -> {:error, ["the file can't be written"]} end)
+
+      state = open(:display, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, failing) |> settle()
+      assert state.draft[zoom] == true
+      assert state.errors == %{zoom => "not saved"}
+      assert state.message == {:error, "Not saved: the file can't be written"}
+      assert exposed(state, deps).busy?
+
+      # flipping it again tries again
+      state = Controller.toggle(zoom, state, deps, callbacks()) |> settle()
+      assert state.errors == %{}
+      assert_received {:save, %{"slideshow" => %{"zoom" => false}}}
+    end
+
+    test "flipped twice, the last one is what's kept" do
+      deps = deps(%{})
+      zoom = {"slideshow", "zoom"}
+
+      state = open(:display, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      assert map_size(state.pending) == 1
+      assert_receive {:save, %{"slideshow" => %{"zoom" => true}}}, 5_000
+      assert_receive {:save, %{"slideshow" => %{"zoom" => false}}}, 5_000
+
+      # the first one's answer is no longer waited for
+      state = state |> settle() |> settle()
+      assert state.pending == %{}
+      assert state.base[zoom] == false
+      refute exposed(state, deps).busy?
+    end
+
+    test "DISCARD keeps one that is on its way" do
+      deps = deps(%{})
+      zoom = {"slideshow", "zoom"}
+      interval = {"slideshow", "interval_ms"}
+
+      state = open(:display, deps, callbacks())
+      state = Controller.step({interval, 1}, state)
+      state = Controller.toggle(zoom, state, deps, callbacks())
+      state = Controller.discard(nil, state, deps)
+      assert state.draft[interval] == 6_000
+      assert state.draft[zoom] == true
+      assert map_size(state.pending) == 1
+
+      state = settle(state)
+      assert state.pending == %{}
+      assert state.switching == %{}
+      assert_received {:save, %{"slideshow" => %{"zoom" => true}}}
+    end
   end
 
   test "each photo source is edited on its own, and turned on and off" do
@@ -124,8 +237,12 @@ defmodule PictureRail.App.SetupTest do
     assert uploads.pending == %{}
     refute exposed(uploads, deps).busy?
 
-    on = Controller.toggle(enabled, uploads)
+    # turning it on saves that
+    on = Controller.toggle(enabled, uploads, deps, callbacks())
     assert exposed(on, deps).busy?
+    on = settle(on)
+    assert_received {:save, %{"photo_source" => %{"type" => "uploads", "enabled" => true}}}
+    assert on.message == nil
     saved = Controller.save(nil, on, deps, callbacks()) |> settle()
     assert_received {:save, %{"photo_source" => %{"type" => "uploads", "enabled" => true}}}
     assert saved.message == {:ok, "Saved"}
@@ -400,19 +517,33 @@ defmodule PictureRail.App.SetupTest do
 
     test "each has a switch of its own" do
       {state, deps} = albums_editor()
-      state = Controller.toggle(album(1, "enabled"), state)
+      state = Controller.set({album(0, "name"), "Renamed"}, state)
+      state = Controller.toggle(album(1, "enabled"), state, deps, callbacks())
 
       assert state.draft[@albums] == [
-               album("Album 1", "one", true),
+               album("Renamed", "one", true),
                album("Album 2", "two", false)
              ]
 
       assert exposed(state, deps).busy?
-      assert Controller.toggle(album(2, "enabled"), state) == state
+      assert Controller.toggle(album(2, "enabled"), state, deps, callbacks()) == state
+
+      # saved as it's flipped: the switch alone, of the album of that link
+      state = settle(state)
+      assert_received {:save, %{"photo_source" => saved}}
+
+      assert [%{"name" => "Album 1", "enabled" => true}, %{"enabled" => false}] =
+               saved["albums"]
+
+      assert [%{"name" => "Album 1"}, %{"enabled" => false}] = state.base[@albums]
+      # the links alone are of no use any more
+      assert saved["links"] == nil and is_map_key(saved, "links")
+      {:ok, now} = Settings.parse(%{"photo_sources" => %{"icloud" => Map.delete(saved, "type")}})
+      Process.put(:saved_settings, now)
 
       _ = Controller.save(nil, state, deps, callbacks()) |> settle()
       assert_received {:save, %{"photo_source" => saved}}
-      assert [%{"enabled" => true}, %{"enabled" => false}] = saved["albums"]
+      assert [%{"name" => "Renamed", "enabled" => true}, %{"enabled" => false}] = saved["albums"]
       # the links alone are of no use any more
       assert saved["links"] == nil and is_map_key(saved, "links")
     end
@@ -486,7 +617,7 @@ defmodule PictureRail.App.SetupTest do
 
     test "a list changed elsewhere since isn't written over" do
       {state, deps} = albums_editor()
-      state = Controller.toggle({"photo_source", "enabled"}, state)
+      state = Controller.set({album(0, "name"), "Renamed"}, state)
 
       # an album added on the web page meanwhile
       {:ok, now} =
@@ -511,16 +642,27 @@ defmodule PictureRail.App.SetupTest do
       assert saved.message == {:ok, "Saved"}
       assert_received {:save, %{"photo_source" => %{"albums" => [_, _, _]}}}
 
-      # and what was just saved is what the next save starts from, also
-      # when a switch is flipped before the save has answered
-      again = Controller.toggle(album(0, "enabled"), saved)
-      saving = Controller.save(nil, again, later, callbacks())
-      assert_receive {:save, %{"photo_source" => %{"albums" => written}}}, 5_000
-      {:ok, now} = Settings.parse(%{"photo_sources" => %{"icloud" => %{"albums" => written}}})
-      Process.put(:saved_settings, now)
+      # and what was just saved is what the next save starts from. A
+      # switch that is being saved by itself is no change from elsewhere,
+      # whether or not it has been written when SAVE is
+      written = fn ->
+        assert_receive {:save, %{"photo_source" => %{"albums" => albums}}}, 5_000
+        {:ok, now} = Settings.parse(%{"photo_sources" => %{"icloud" => %{"albums" => albums}}})
+        Process.put(:saved_settings, now)
+        albums
+      end
 
-      flipped = saving |> then(&Controller.toggle(album(1, "enabled"), &1)) |> settle()
+      again = Controller.toggle(album(0, "enabled"), saved, later, callbacks())
+      assert [%{"enabled" => false}, %{"enabled" => true}, _] = written.()
+      saving = Controller.save(nil, again, later, callbacks())
+      assert [%{"enabled" => false}, %{"enabled" => true}, _] = written.()
+
+      flipped = Controller.toggle(album(1, "enabled"), saving, later, callbacks())
+      assert [%{"enabled" => false}, %{"enabled" => false}, _] = written.()
+      flipped = flipped |> settle() |> settle() |> settle()
+      assert flipped.pending == %{}
       assert flipped.message == {:ok, "Saved"}
+      assert flipped.errors == %{}
       assert [%{"enabled" => false}, %{"enabled" => false}, _] = flipped.draft[@albums]
       last = Controller.save(nil, flipped, later, callbacks()) |> settle()
       assert last.message == {:ok, "Saved"}
@@ -538,7 +680,8 @@ defmodule PictureRail.App.SetupTest do
       assert Controller.set({album(1, "link"), "x"}, state).errors == %{}
       assert Controller.remove_album(album(0), state).errors == %{}
       # another album's switch leaves it
-      assert Controller.toggle(album(0, "enabled"), state).errors == state.errors
+      flipped = Controller.toggle(album(0, "enabled"), state, deps, callbacks())
+      assert flipped.errors == state.errors
     end
   end
 end
