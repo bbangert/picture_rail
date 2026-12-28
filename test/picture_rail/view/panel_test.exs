@@ -169,6 +169,29 @@ defmodule PictureRail.View.PanelTest do
     assert Panel.render(ctx)
   end
 
+  test "What's new renders with its title, without the Setup editor" do
+    ctx = %{
+      size: {1920, 1080},
+      portrait?: false,
+      panel: %{visible?: true, view: {:setup, :whats_new}, page: 0, nav_page: 0, depth: 2},
+      ha: %{status: :unconfigured, slice: nil, states: %{}},
+      setup: nil,
+      settings: nil,
+      photos: nil,
+      network: nil,
+      pairing: nil,
+      sliders: %{}
+    }
+
+    tree = inspect(Panel.render(ctx), limit: :infinity, printable_limit: :infinity)
+    assert tree =~ ~s(content: "WHAT'S NEW")
+
+    assert tree =~
+             PictureRail.WhatsNew.title(hd(PictureRail.WhatsNew.releases())) |> String.upcase()
+
+    refute tree =~ "Loading"
+  end
+
   test "with nothing from Home Assistant yet, the panel says why" do
     assert Panel.waiting_message(:connecting) == "Loading"
     assert Panel.waiting_message(:connected) == "Loading"

@@ -226,23 +226,51 @@ defmodule PictureRail.View.SetupPageTest do
     rows = for {:row, h, [item], {:heading, _, _}} <- blocks, do: {h, item}
     assert length(rows) == WhatsNew.releases() |> Enum.flat_map(& &1.items) |> length()
 
-    for {h, item} <- rows do
-      assert h > 0 and h <= ctx.content_h
-      assert is_function(item, 0)
-      assert item.()
+    lines = fn item ->
+      drawn = inspect(item.(), limit: :infinity, printable_limit: :infinity)
+      for [_, line] <- Regex.scan(~r/content: "([^"]*)"/, drawn), do: line
+    end
+
+    # a row is as tall as the lines drawn in it, and they are the item's words
+    items = Enum.flat_map(WhatsNew.releases(), & &1.items)
+
+    for {{h, item}, text} <- Enum.zip(rows, items) do
+      drawn = lines.(item)
+      assert drawn != []
+      assert h == length(drawn) * 36
+      assert h <= ctx.content_h
+      assert Enum.join(drawn, " ") == text
     end
 
     # a narrow page has more lines for the same items, and a line there fits
-    narrow = SetupPage.blocks(%{ctx | content_w: 400}, {:setup, :whats_new})
+    narrow = SetupPage.blocks(%{ctx | content_w: 400.0}, {:setup, :whats_new})
     height = fn blocks -> Enum.sum(for {:row, h, _, _} <- blocks, do: h) end
     assert height.(narrow) > height.(blocks)
 
-    for {:row, _, [item], _} <- narrow do
-      drawn = inspect(item.(), limit: :infinity, printable_limit: :infinity)
+    narrow_lines = for {:row, _, [item], _} <- narrow, line <- lines.(item), do: line
+    assert length(narrow_lines) > length(items)
+    assert Enum.all?(narrow_lines, &(String.length(&1) <= 24))
+  end
 
-      for [_, line] <- Regex.scan(~r/content: "([^"]*)"/, drawn),
-          do: assert(String.length(line) <= 24)
-    end
+  test "five pills beside the phone's column fit a short screen" do
+    connected = %{status: :connected, ip: "192.168.1.40", ssid: "Home"}
+    state = %{code: "01234567", forget_failed?: false, address: "http://frame.local"}
+
+    ctx =
+      Map.merge(exposed(@immich), %{
+        photos: nil,
+        panel: nil,
+        network: connected,
+        pairing: Pairing.expose(state, %{network: connected}, true),
+        portrait?: false,
+        content_w: 1000,
+        content_h: 500
+      })
+
+    # the pills are shorter than they'd like to be (96)
+    assert [{:block, h, _}] = SetupPage.blocks(ctx, :setup)
+    assert h <= ctx.content_h
+    assert h == 38 + 5 * (80 + 12)
   end
 
   test "a list of albums: a row each, with its switch and its own error" do
