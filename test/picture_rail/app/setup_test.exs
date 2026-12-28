@@ -1033,6 +1033,12 @@ defmodule PictureRail.App.SetupTest do
       moved = Controller.remove_album(album(0), flipped)
       assert settle(moved).errors == %{album(0) => "not saved"}
 
+      # also when it had failed before the other album was removed
+      failed = Controller.toggle(album(1, "enabled"), state, deps, failing) |> settle()
+      assert failed.errors == %{album(1) => "not saved"}
+      assert Controller.remove_album(album(0), failed).errors == %{album(0) => "not saved"}
+      assert Controller.remove_album(album(1), failed).errors == %{}
+
       flipped = Controller.toggle(album(1, "enabled"), state, deps, failing)
       gone = flipped |> then(&Controller.remove_album(album(1), &1)) |> settle()
       assert gone.errors == %{}

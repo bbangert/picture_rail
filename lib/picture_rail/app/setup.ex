@@ -348,7 +348,8 @@ defmodule PictureRail.App.Setup do
     if state.section && Setup.field(state.section, state.draft, item) do
       id = {name, key}
       state = change(state, id, &List.delete_at(&1, index))
-      %{state | errors: without_albums(state.errors, id), album: nil}
+      # an album whose switch wasn't saved is marked where it is now
+      still_unsaved(%{state | errors: without_albums(state.errors, id), album: nil}, nil)
     else
       state
     end
