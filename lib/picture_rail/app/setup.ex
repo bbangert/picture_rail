@@ -149,6 +149,8 @@ defmodule PictureRail.App.Setup do
       # draft's address and key then, and the connection's
       # `PictureRail.Setup.connection_id/2` once it has answered
       loaded_with: %{},
+      # the switches of this editor whose own save failed, till it's made
+      unsaved: [],
       # the album whose screen is open: `{id, albums before, new?}`
       album: nil,
       keyboard: Keyboard.new(),
@@ -777,7 +779,8 @@ defmodule PictureRail.App.Setup do
       # it's part of what's saved now
       :ok when shown? -> saved_switch(%{state | base: flipped(state.base, switch)}, target)
       :ok -> state
-      failed -> not_saved(state, shown? && marked(state, target), why(failed))
+      failed when shown? -> not_saved(state, target, why(failed))
+      failed -> %{state | message: {:error, "Not saved: #{why(failed)}"}}
     end
   end
 
@@ -789,7 +792,16 @@ defmodule PictureRail.App.Setup do
     draft = Map.reject(state.draft, fn {_id, value} -> is_struct(value, Setup.Secret) end)
     # what was written, not what has been changed since it was sent
     base = state.submitted || draft
-    %{state | draft: draft, base: base, submitted: nil, errors: %{}, message: {:ok, "Saved"}}
+
+    %{
+      state
+      | draft: draft,
+        base: base,
+        submitted: nil,
+        unsaved: [],
+        errors: %{},
+        message: {:ok, "Saved"}
+    }
   end
 
   defp done(:save, {:error, messages}, state) when is_list(messages) do
@@ -814,30 +826,35 @@ defmodule PictureRail.App.Setup do
   defp done(:save, {:error, message}, state),
     do: %{state | message: {:error, to_string(message)}}
 
-  # An earlier try of it may have failed.
+  # An earlier try of it may have failed. The mark beside it stays while
+  # another switch it's also beside (another choice of the list) isn't
+  # saved, and the message while any isn't.
   defp saved_switch(state, target) do
+    unsaved = List.delete(state.unsaved, target)
     marked = marked(state, target)
 
     errors =
-      if state.errors[marked] == "not saved",
+      if state.errors[marked] == "not saved" and marked not in marks(state, unsaved),
         do: Map.delete(state.errors, marked),
         else: state.errors
 
-    left? = Enum.any?(errors, fn {_id, text} -> text == "not saved" end)
-
     message =
       case state.message do
-        {:error, "Not saved: " <> _why} when not left? -> nil
+        {:error, "Not saved: " <> _why} when unsaved == [] -> nil
         message -> message
       end
 
-    %{state | errors: errors, message: message}
+    %{state | unsaved: unsaved, errors: errors, message: message}
   end
 
-  defp not_saved(state, marked, why) do
+  defp not_saved(state, target, why) do
+    marked = marked(state, target)
     errors = if marked, do: Map.put(state.errors, marked, "not saved"), else: state.errors
-    %{state | errors: errors, message: {:error, "Not saved: #{why}"}}
+    unsaved = [target | List.delete(state.unsaved, target)]
+    %{state | unsaved: unsaved, errors: errors, message: {:error, "Not saved: #{why}"}}
   end
+
+  defp marks(state, targets), do: Enum.map(targets, &marked(state, &1))
 
   # Where a switch is in the draft now: an album by its link, as the
   # list may have changed since it was flipped.

@@ -352,6 +352,10 @@ defmodule PictureRail.SetupTest do
       assert {:ok, %{^ids => ["a1", "a2"]}} = Setup.switched(draft, {{:choice, ids, "a2"}, true})
       assert {:ok, %{^ids => ["a1"]}} = Setup.switched(draft, {{:choice, ids, "a1"}, true})
       assert {:ok, %{^ids => []}} = Setup.switched(draft, {{:choice, ids, "a1"}, false})
+      # a file written by hand may have one twice
+      twice = %{draft | ids => ["a1", "a2", "a1"]}
+      assert {:ok, %{^ids => ["a2"]}} = Setup.switched(twice, {{:choice, ids, "a1"}, false})
+      assert Setup.toggle_choice(["a1", "a2", "a1"], "a1") == ["a2"]
       assert {:ok, %{^ids => ["a1"]}} = Setup.switched(draft, {{:choice, ids, "a2"}, false})
 
       enabled = {"photo_source", "enabled"}

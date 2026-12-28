@@ -359,7 +359,8 @@ defmodule PictureRail.Setup do
       cond do
         on? and choice not in list -> list ++ [choice]
         on? -> list
-        true -> List.delete(list, choice)
+        # however often the file has it
+        true -> Enum.reject(list, &(&1 == choice))
       end
 
     {:ok, Map.put(draft, id, list)}
@@ -559,7 +560,7 @@ defmodule PictureRail.Setup do
   @spec toggle_choice([String.t()] | nil, String.t()) :: [String.t()]
   def toggle_choice(list, choice) do
     list = list || []
-    if choice in list, do: List.delete(list, choice), else: list ++ [choice]
+    if choice in list, do: Enum.reject(list, &(&1 == choice)), else: list ++ [choice]
   end
 
   @doc """

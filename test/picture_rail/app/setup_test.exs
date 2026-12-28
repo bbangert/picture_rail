@@ -274,6 +274,31 @@ defmodule PictureRail.App.SetupTest do
       assert state.message == nil
     end
 
+    test "a choice saved doesn't unmark another of its list that wasn't" do
+      Req.Test.stub(PictureRail.Immich.Source, fn conn -> Req.Test.json(conn, []) end)
+      deps = deps(%{"photo_sources" => %{"immich" => @immich}})
+      id = {"photo_source", "album_ids"}
+      failing = callbacks(save: fn _change -> {:error, "no room"} end)
+
+      state = open(:photo_source, deps, callbacks()) |> settle()
+      state = Controller.toggle_choice({id, "a2"}, state, deps, failing)
+      state = Controller.toggle_choice({id, "a3"}, state, deps, failing)
+      state = state |> settle() |> settle()
+      assert state.errors == %{id => "not saved"}
+      assert_received {:save, %{"photo_source" => %{"album_ids" => ["a1", "a3"]}}}
+      assert {:error, "Not saved: no room"} = state.message
+
+      # a2 again, and saved: nothing is left to say
+      state = Controller.toggle_choice({id, "a2"}, state, deps, failing)
+      assert state.errors == %{}
+
+      state =
+        Controller.toggle_choice({id, "a2"}, state, deps, callbacks()) |> settle() |> settle()
+
+      assert state.errors == %{}
+      assert state.message == nil
+    end
+
     test "a choice isn't saved to a connection its list isn't of" do
       Req.Test.stub(PictureRail.Immich.Source, fn conn ->
         Req.Test.json(conn, [%{"id" => "a1", "albumName" => "Frame", "assetCount" => 2}])
