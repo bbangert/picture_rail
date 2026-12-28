@@ -792,7 +792,14 @@ defmodule PictureRail.App.Setup do
 
   defp done(:save, :ok, state) do
     # typed secrets are saved: they show as set from here on
-    draft = Map.reject(state.draft, fn {_id, value} -> is_struct(value, Setup.Secret) end)
+    # (those the save wrote: one typed since is still to be saved)
+    written = state.submitted || state.draft
+
+    draft =
+      Map.reject(state.draft, fn {id, value} ->
+        is_struct(value, Setup.Secret) and written[id] == value
+      end)
+
     # what was written, not what has been changed since it was sent
     base = state.submitted || draft
 

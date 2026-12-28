@@ -587,6 +587,53 @@ defmodule PictureRail.App.SetupTest do
     assert File.stat!(path).mode |> Bitwise.band(0o777) == 0o600
   end
 
+  test "switches and SAVE against a real watcher: each keeps what the ones before wrote",
+       %{tmp_dir: dir} do
+    path = Path.join(dir, "picture_rail.json")
+    name = :"watcher_#{System.unique_integer([:positive])}"
+    start_supervised!({Watcher, path: path, name: name, notify: fn _, _ -> :ok end})
+    cbs = callbacks(save: &Watcher.update(&1, name))
+    deps = deps(%{})
+    saved = fn -> path |> File.read!() |> Jason.decode!() |> Map.fetch!("slideshow") end
+
+    state = open(:display, deps, cbs)
+    state = Controller.toggle({"slideshow", "zoom"}, state, deps, cbs)
+    state = Controller.step({{"slideshow", "interval_ms"}, 1}, state)
+    state = Controller.toggle({"slideshow", "blur"}, state, deps, cbs)
+    state = Controller.save(nil, state, deps, cbs)
+    state = Controller.toggle({"slideshow", "zoom"}, state, deps, cbs)
+
+    state = settle(state, cbs)
+    assert %{"zoom" => true, "blur" => false, "interval_ms" => 6_000} = saved.()
+    state = settle(state, cbs)
+    assert %{"zoom" => true, "blur" => true, "interval_ms" => 6_000} = saved.()
+    state = settle(state, cbs)
+    assert %{"zoom" => true, "blur" => true, "interval_ms" => 7_000} = saved.()
+    assert state.message == {:ok, "Saved"}
+    state = settle(state, cbs)
+    assert %{"zoom" => false, "blur" => true, "interval_ms" => 7_000} = saved.()
+    assert state.pending == %{} and state.queue == []
+    assert state.errors == %{}
+  end
+
+  test "a key typed while SAVE waited is still to be saved when it has answered" do
+    deps = deps(%{})
+    token = {"home_assistant", "token"}
+
+    state = open(:home_assistant, deps, callbacks())
+    state = Controller.set({{"home_assistant", "url"}, "http://ha.lan"}, state)
+    state = Controller.set({token, %Secret{value: "first"}}, state)
+    state = Controller.save(nil, state, deps, callbacks())
+    typed = Controller.set({token, %Secret{value: "second"}}, state)
+
+    # the one that was written shows as set; the newer one stays typed
+    assert settle(state).draft[token] == nil
+    assert_received {:save, %{"home_assistant" => %{"token" => "first"}}}
+
+    assert Controller.task_reply({hd(Map.keys(typed.pending)), :ok}, typed).draft[token] ==
+             %Secret{value: "second"}
+  end
+
   test "test runs the source's check with the draft" do
     deps = deps(%{"photo_sources" => %{"immich" => @immich}})
 
