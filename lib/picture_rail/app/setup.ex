@@ -569,9 +569,10 @@ defmodule PictureRail.App.Setup do
   # Whether a switch is of something that's saved as the draft has it. A
   # choice: its list was loaded with the saved address and no typed key
   # (whether the key is still the saved one is checked as it's written:
-  # `from/2`). An album:
-  # it's the one row with its link, and was there when the draft was made
-  # (a new row may have been given the link of a saved album).
+  # `from/2`). An album: the list has the albums it had when the draft
+  # was made, each once, so every row is a saved album's (a row added, or
+  # given another link, may have the link of a saved album that was
+  # removed or is still there).
   defp own?(state, {:choice, id, _choice}, saved) do
     case state.loaded_with[id] do
       %{typed: typed, id: from} when is_binary(from) -> typed == connection(state.section, saved)
@@ -580,10 +581,8 @@ defmodule PictureRail.App.Setup do
   end
 
   defp own?(state, {:album, id, link}, _saved) do
-    with_link = &(&1["link"] == link)
-
-    Enum.count(state.draft[id] || [], with_link) == 1 and
-      Enum.any?(state.base[id] || [], with_link)
+    links = links(state.draft[id])
+    links == links(state.base[id]) and Enum.count(links, &(&1 == link)) == 1
   end
 
   defp own?(_state, _target, _saved), do: true
@@ -591,6 +590,8 @@ defmodule PictureRail.App.Setup do
   # The connection a choice's list is of: it's saved to that one only.
   defp from(state, {:choice, id, _choice}), do: state.loaded_with[id][:id]
   defp from(_state, _target), do: nil
+
+  defp links(albums), do: Enum.map(albums || [], & &1["link"])
 
   # What a draft has of what a list of choices is loaded with.
   defp connection(section, draft) do

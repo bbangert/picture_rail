@@ -952,6 +952,12 @@ defmodule PictureRail.App.SetupTest do
         assert flipped.pending == %{} and flipped.queue == []
       end
 
+      # nor a new row with the link of a saved album that was removed
+      removed = Controller.remove_album(album(0), state)
+      assert [%{"name" => "Album 2"}, %{"link" => @album <> "one"}] = removed.draft[@albums]
+      flipped = Controller.toggle(album(1, "enabled"), removed, deps, callbacks())
+      assert flipped.pending == %{} and flipped.queue == []
+
       # nor is a new row with a link of its own saved yet
       state = Controller.set({album(2, "link"), @album <> "three"}, state)
       flipped = Controller.toggle(album(2, "enabled"), state, deps, callbacks())
