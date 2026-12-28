@@ -17,6 +17,10 @@ to install.
 Nothing on screen announces an update. A frame that restarts by itself has
 most likely just updated.
 
+To see which version the frame runs, open
+[Setup](/picture_rail/settings/setup/): the **What's new** button says it.
+Tap the button for what each version brought.
+
 Your settings and uploaded photos are kept.
 
 ## If a new version doesn't work

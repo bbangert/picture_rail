@@ -525,6 +525,7 @@ defmodule PictureRail.View.Panel do
   defp title(:devices, _ha), do: "Devices"
   defp title(:energy, _ha), do: "Energy"
   defp title(:setup, _ha), do: "Setup"
+  defp title({:setup, :whats_new}, _ha), do: "What's new"
   defp title({:setup, section}, _ha), do: Setup.label(section)
   defp title({:summary, kind}, _ha), do: @summary_labels[kind]
   defp title({:area, _}, %{slice: %{area: area}}), do: area.name

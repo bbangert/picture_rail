@@ -2,7 +2,7 @@ defmodule PictureRail.View.SetupPageTest do
   use ExUnit.Case, async: true
 
   alias PictureRail.App.Pairing
-  alias PictureRail.{Settings, Setup}
+  alias PictureRail.{Settings, Setup, WhatsNew}
   alias PictureRail.Setup.Secret
   alias PictureRail.View.SetupPage
 
@@ -182,7 +182,7 @@ defmodule PictureRail.View.SetupPageTest do
     portrait = %{ctx | portrait?: true, content_w: 1048, content_h: 1100}
     blocks = SetupPage.blocks(portrait, :setup)
     assert [{:heading, _, "Settings"} | _] = blocks
-    assert Enum.count(blocks, &match?({:row, _, [_], _}, &1)) == 4
+    assert Enum.count(blocks, &match?({:row, _, [_], _}, &1)) == 5
     assert Enum.any?(blocks, &match?({:heading, _, "Settings on your phone"}, &1))
 
     # not connected (no QR code), or no code yet: only the pills
@@ -193,8 +193,84 @@ defmodule PictureRail.View.SetupPageTest do
       ctx = %{ctx | pairing: pairing}
       assert pairing.qr == nil
       assert [{:heading, _, "Settings"} | rows] = SetupPage.blocks(ctx, :setup)
-      assert length(rows) == 4
+      assert length(rows) == 5
     end
+  end
+
+  test "the overview's last pill is What's new, and says the version that runs" do
+    ctx =
+      Map.merge(exposed(@immich), %{
+        photos: nil,
+        panel: nil,
+        network: nil,
+        pairing: nil,
+        portrait?: true,
+        content_w: 1048,
+        content_h: 1100
+      })
+
+    assert {:row, _, [pill], _} = ctx |> SetupPage.blocks(:setup) |> List.last()
+    drawn = inspect(pill, limit: :infinity, printable_limit: :infinity)
+
+    assert drawn =~ "WHAT'S NEW"
+    assert drawn =~ "Picture Rail " <> WhatsNew.running()
+  end
+
+  test "What's new: a heading per version, then a row per item, as tall as its lines" do
+    ctx = %{portrait?: false, content_w: 1574, content_h: 782}
+    blocks = SetupPage.blocks(ctx, {:setup, :whats_new})
+
+    headings = for {:heading, _, title} <- blocks, do: title
+    assert headings == Enum.map(WhatsNew.releases(), &WhatsNew.title/1)
+
+    rows = for {:row, h, [item], {:heading, _, _}} <- blocks, do: {h, item}
+    assert length(rows) == WhatsNew.releases() |> Enum.flat_map(& &1.items) |> length()
+
+    lines = fn item ->
+      drawn = inspect(item.(), limit: :infinity, printable_limit: :infinity)
+      for [_, line] <- Regex.scan(~r/content: "([^"]*)"/, drawn), do: line
+    end
+
+    # a row is as tall as the lines drawn in it, and they are the item's words
+    items = Enum.flat_map(WhatsNew.releases(), & &1.items)
+
+    for {{h, item}, text} <- Enum.zip(rows, items) do
+      drawn = lines.(item)
+      assert drawn != []
+      assert h == length(drawn) * 36
+      assert h <= ctx.content_h
+      assert Enum.join(drawn, " ") == text
+    end
+
+    # a narrow page has more lines for the same items, and a line there fits
+    narrow = SetupPage.blocks(%{ctx | content_w: 400.0}, {:setup, :whats_new})
+    height = fn blocks -> Enum.sum(for {:row, h, _, _} <- blocks, do: h) end
+    assert height.(narrow) > height.(blocks)
+
+    narrow_lines = for {:row, _, [item], _} <- narrow, line <- lines.(item), do: line
+    assert length(narrow_lines) > length(items)
+    assert Enum.all?(narrow_lines, &(String.length(&1) <= 24))
+  end
+
+  test "five pills beside the phone's column fit a short screen" do
+    connected = %{status: :connected, ip: "192.168.1.40", ssid: "Home"}
+    state = %{code: "01234567", forget_failed?: false, address: "http://frame.local"}
+
+    ctx =
+      Map.merge(exposed(@immich), %{
+        photos: nil,
+        panel: nil,
+        network: connected,
+        pairing: Pairing.expose(state, %{network: connected}, true),
+        portrait?: false,
+        content_w: 1000,
+        content_h: 500
+      })
+
+    # the pills are shorter than they'd like to be (96)
+    assert [{:block, h, _}] = SetupPage.blocks(ctx, :setup)
+    assert h <= ctx.content_h
+    assert h == 38 + 5 * (80 + 12)
   end
 
   test "a list of albums: a row each, with its switch and its own error" do

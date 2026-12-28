@@ -46,7 +46,10 @@ defmodule PictureRail.App.Panel do
   use Solve.Controller,
     events: [:show, :activity, :open, :replace, :goto, :back, :page, :nav_page, :hide]
 
-  @doc "Whether a view is one of the Setup pages (`:setup`, `{:setup, section}`)."
+  @doc """
+  Whether a view is one of the Setup pages: `:setup`, `{:setup, section}`,
+  or `{:setup, :whats_new}`.
+  """
   defguard is_setup_view(view)
            when view == :setup or
                   (is_tuple(view) and tuple_size(view) == 2 and elem(view, 0) == :setup)
@@ -97,6 +100,8 @@ defmodule PictureRail.App.Panel do
     %{state | visible?: true, stack: [{view, 0}]} |> restart_timer(deps) |> viewing(callbacks)
   end
 
+  # What's new is a Setup page with nothing to edit
+  defp open_setup({:setup, :whats_new}, _callbacks), do: :ok
   defp open_setup({:setup, section}, %{open_setup: open}), do: open.(section)
   defp open_setup(_view, _callbacks), do: :ok
 
