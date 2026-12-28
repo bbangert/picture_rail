@@ -4,9 +4,10 @@ defmodule PictureRail.WhatsNew do
   "What's new" page lists it (`PictureRail.View.SetupPage`).
 
   Only what an owner can see or use belongs here, in the words the frame
-  and the manual use. A change goes into the first entry as it is merged.
-  While that entry's `version` and `date` are `nil` it is the version to
-  come; a release gives it its version and the day it is published (see
+  and the manual use. A change goes in as it is merged, into the entry for
+  the version to come: the first one, with `nil` for its `version` and
+  `date`. Add that entry when the first one is a released version. A
+  release gives it its version and the day it is published (see
   `release/README.md`), and a test fails until the version in `mix.exs`
   has an entry.
   """
