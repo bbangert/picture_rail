@@ -20,8 +20,8 @@ defmodule PictureRail.WhatsNew do
 
   @releases [
     %{
-      version: nil,
-      date: nil,
+      version: "0.1.5",
+      date: ~D[2026-12-28],
       items: [
         "Switches are saved as you flip them. Turning a photo source, an album or " <>
           "another switch on or off no longer needs SAVE.",
