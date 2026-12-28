@@ -592,9 +592,24 @@ defmodule PictureRail.App.SetupTest do
     path = Path.join(dir, "picture_rail.json")
     name = :"watcher_#{System.unique_integer([:positive])}"
     start_supervised!({Watcher, path: path, name: name, notify: fn _, _ -> :ok end})
-    cbs = callbacks(save: &Watcher.update(&1, name))
+    test = self()
+
+    # what the file has after each write, read before the next one starts
+    cbs =
+      callbacks(
+        save: fn change ->
+          result = Watcher.update(change, name)
+
+          send(
+            test,
+            {:written, path |> File.read!() |> Jason.decode!() |> Map.fetch!("slideshow")}
+          )
+
+          result
+        end
+      )
+
     deps = deps(%{})
-    saved = fn -> path |> File.read!() |> Jason.decode!() |> Map.fetch!("slideshow") end
 
     state = open(:display, deps, cbs)
     state = Controller.toggle({"slideshow", "zoom"}, state, deps, cbs)
@@ -602,16 +617,14 @@ defmodule PictureRail.App.SetupTest do
     state = Controller.toggle({"slideshow", "blur"}, state, deps, cbs)
     state = Controller.save(nil, state, deps, cbs)
     state = Controller.toggle({"slideshow", "zoom"}, state, deps, cbs)
+    state = Enum.reduce(1..4, state, fn _, state -> settle(state, cbs) end)
 
-    state = settle(state, cbs)
-    assert %{"zoom" => true, "blur" => false, "interval_ms" => 6_000} = saved.()
-    state = settle(state, cbs)
-    assert %{"zoom" => true, "blur" => true, "interval_ms" => 6_000} = saved.()
-    state = settle(state, cbs)
-    assert %{"zoom" => true, "blur" => true, "interval_ms" => 7_000} = saved.()
+    assert_received {:written, %{"zoom" => true, "blur" => false, "interval_ms" => 6_000}}
+    assert_received {:written, %{"zoom" => true, "blur" => true, "interval_ms" => 6_000}}
+    assert_received {:written, %{"zoom" => true, "blur" => true, "interval_ms" => 7_000}}
+    assert_received {:written, %{"zoom" => false, "blur" => true, "interval_ms" => 7_000}}
+    refute_received {:written, _}
     assert state.message == {:ok, "Saved"}
-    state = settle(state, cbs)
-    assert %{"zoom" => false, "blur" => true, "interval_ms" => 7_000} = saved.()
     assert state.pending == %{} and state.queue == []
     assert state.errors == %{}
   end
