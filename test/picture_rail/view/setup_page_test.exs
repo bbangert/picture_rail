@@ -2,7 +2,7 @@ defmodule PictureRail.View.SetupPageTest do
   use ExUnit.Case, async: true
 
   alias PictureRail.App.Pairing
-  alias PictureRail.{Settings, Setup}
+  alias PictureRail.{Settings, Setup, WhatsNew}
   alias PictureRail.Setup.Secret
   alias PictureRail.View.SetupPage
 
@@ -182,7 +182,7 @@ defmodule PictureRail.View.SetupPageTest do
     portrait = %{ctx | portrait?: true, content_w: 1048, content_h: 1100}
     blocks = SetupPage.blocks(portrait, :setup)
     assert [{:heading, _, "Settings"} | _] = blocks
-    assert Enum.count(blocks, &match?({:row, _, [_], _}, &1)) == 4
+    assert Enum.count(blocks, &match?({:row, _, [_], _}, &1)) == 5
     assert Enum.any?(blocks, &match?({:heading, _, "Settings on your phone"}, &1))
 
     # not connected (no QR code), or no code yet: only the pills
@@ -193,7 +193,55 @@ defmodule PictureRail.View.SetupPageTest do
       ctx = %{ctx | pairing: pairing}
       assert pairing.qr == nil
       assert [{:heading, _, "Settings"} | rows] = SetupPage.blocks(ctx, :setup)
-      assert length(rows) == 4
+      assert length(rows) == 5
+    end
+  end
+
+  test "the overview's last pill is What's new, and says the version that runs" do
+    ctx =
+      Map.merge(exposed(@immich), %{
+        photos: nil,
+        panel: nil,
+        network: nil,
+        pairing: nil,
+        portrait?: true,
+        content_w: 1048,
+        content_h: 1100
+      })
+
+    assert {:row, _, [pill], _} = ctx |> SetupPage.blocks(:setup) |> List.last()
+    drawn = inspect(pill, limit: :infinity, printable_limit: :infinity)
+
+    assert drawn =~ "WHAT'S NEW"
+    assert drawn =~ "Picture Rail " <> WhatsNew.running()
+  end
+
+  test "What's new: a heading per version, then a row per item, as tall as its lines" do
+    ctx = %{portrait?: false, content_w: 1574, content_h: 782}
+    blocks = SetupPage.blocks(ctx, {:setup, :whats_new})
+
+    headings = for {:heading, _, title} <- blocks, do: title
+    assert headings == Enum.map(WhatsNew.releases(), &WhatsNew.title/1)
+
+    rows = for {:row, h, [item], {:heading, _, _}} <- blocks, do: {h, item}
+    assert length(rows) == WhatsNew.releases() |> Enum.flat_map(& &1.items) |> length()
+
+    for {h, item} <- rows do
+      assert h > 0 and h <= ctx.content_h
+      assert is_function(item, 0)
+      assert item.()
+    end
+
+    # a narrow page has more lines for the same items, and a line there fits
+    narrow = SetupPage.blocks(%{ctx | content_w: 400}, {:setup, :whats_new})
+    height = fn blocks -> Enum.sum(for {:row, h, _, _} <- blocks, do: h) end
+    assert height.(narrow) > height.(blocks)
+
+    for {:row, _, [item], _} <- narrow do
+      drawn = inspect(item.(), limit: :infinity, printable_limit: :infinity)
+
+      for [_, line] <- Regex.scan(~r/content: "([^"]*)"/, drawn),
+          do: assert(String.length(line) <= 24)
     end
   end
 

@@ -97,6 +97,8 @@ defmodule PictureRail.App.Panel do
     %{state | visible?: true, stack: [{view, 0}]} |> restart_timer(deps) |> viewing(callbacks)
   end
 
+  # What's new is a Setup page with nothing to edit
+  defp open_setup({:setup, :whats_new}, _callbacks), do: :ok
   defp open_setup({:setup, section}, %{open_setup: open}), do: open.(section)
   defp open_setup(_view, _callbacks), do: :ok
 

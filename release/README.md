@@ -22,6 +22,9 @@ the only protection. Keep the GitHub account and release permissions tight.
    updates. A later release must include that target to reach those devices.
    A device only moves to a higher version, and never retries a version
    whose trial failed. Correct failures with a newer version.
+   With the version, give the version to come in `PictureRail.WhatsNew`
+   that version and the day the release is published: the frame's What's
+   new page lists it, and the tests fail until the new version has an entry.
 3. Add NOTICE.txt and one reviewed `TARGET-VERSION-source.tar.xz` per asset.
    For each build, run `make -C WORK/SYSTEM/.nerves/artifacts/NAME legal-info`,
    then `python3 scripts/source_bundle.py TARGET VERSION WORK --gather

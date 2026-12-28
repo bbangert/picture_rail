@@ -117,6 +117,7 @@ defmodule PictureRail.App.PanelTest do
 
     # not a section, or not Setup: no editor
     Panel.open(:setup, state, @deps, callbacks)
+    Panel.open({:setup, :whats_new}, state, @deps, callbacks)
     Panel.goto({:area, "kitchen"}, state, @deps, callbacks)
     refute_received {:editor, _}
   end

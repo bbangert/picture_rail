@@ -13,7 +13,7 @@ defmodule PictureRail.View.SetupPage do
   use Emerge.UI
   use Solve.Lookup, :helpers
 
-  alias PictureRail.{DisplayHours, PhotoSource, Setup}
+  alias PictureRail.{DisplayHours, PhotoSource, Setup, WhatsNew}
   alias PictureRail.Setup.{Field, Secret}
   alias PictureRail.View.{Keyboard, LCARS, QR, Theme}
 
@@ -38,6 +38,12 @@ defmodule PictureRail.View.SetupPage do
   @heading_h 38
   # the pairing column beside the QR code
   @about_h 400
+  # What's new: a line of an item, and the room an average character of
+  # Noto Sans takes at that size (a little over its real width, so a line
+  # worked out here always fits across the page).
+  @news_line_h 36
+  @news_char_w 15
+  @news_color :gold
   @phone_title "Settings on your phone"
 
   # -- What to show --
@@ -202,16 +208,23 @@ defmodule PictureRail.View.SetupPage do
 
   # -- Blocks --
 
-  @doc "The content blocks for a Setup view (`:setup` or `{:setup, section}`)."
-  @spec blocks(map(), :setup | {:setup, Setup.section()}) :: [tuple()]
+  @doc """
+  The content blocks for a Setup view: `:setup`, `{:setup, section}`, or
+  `{:setup, :whats_new}` for what each version brought.
+  """
+  @spec blocks(map(), :setup | {:setup, Setup.section() | :whats_new}) :: [tuple()]
   def blocks(ctx, :setup) do
     heading = {:heading, Theme.hex(:orange), "Settings"}
+    count = length(Setup.sections()) + 1
 
     case phone(ctx) do
       {phone_h, about} when not ctx.portrait? ->
         # beside the pills, on the first page: the pills shrink to fit
         pill_h =
-          Kernel.min(@section_h, Float.floor((ctx.content_h - @heading_h - 4 * @row_gap) / 4))
+          Kernel.min(
+            @section_h,
+            Float.floor((ctx.content_h - @heading_h - count * @row_gap) / count)
+          )
 
         pills =
           column(
@@ -225,7 +238,7 @@ defmodule PictureRail.View.SetupPage do
             about
           ])
 
-        h = Kernel.max(@heading_h + 4 * (pill_h + @row_gap), @heading_h + @row_gap + phone_h)
+        h = Kernel.max(@heading_h + count * (pill_h + @row_gap), @heading_h + @row_gap + phone_h)
         [{:block, h, row([spacing(48)], [pills, phone])}]
 
       phone ->
@@ -244,6 +257,22 @@ defmodule PictureRail.View.SetupPage do
     end
   end
 
+  def blocks(ctx, {:setup, :whats_new}) do
+    chars = Kernel.max(div(trunc(ctx.content_w) - 40, @news_char_w), 20)
+
+    Enum.flat_map(WhatsNew.releases(), fn release ->
+      heading = {:heading, Theme.hex(@news_color), WhatsNew.title(release)}
+
+      items =
+        for item <- release.items do
+          lines = WhatsNew.wrap(item, chars)
+          {:row, length(lines) * @news_line_h, [fn -> news_item(lines) end], heading}
+        end
+
+      [heading | items]
+    end)
+  end
+
   def blocks(ctx, {:setup, section}) do
     setup = ctx.setup
 
@@ -260,17 +289,62 @@ defmodule PictureRail.View.SetupPage do
     end
   end
 
+  # A pill per section, then What's new, which says the version that runs.
   defp section_pills(ctx, h) do
-    for section <- Setup.sections() do
+    pill = fn label, sub, color, view ->
       LCARS.pill(
-        label: String.upcase(Setup.label(section)),
-        sub: section_summary(section, ctx.settings, ctx.photos, Map.get(ctx, :network)),
-        color: Theme.hex(@colors[section]),
+        label: label,
+        sub: sub,
+        color: Theme.hex(color),
         height: h,
         width: px(section_w(ctx)),
-        attrs: [Event.on_press(event(ctx.panel, :open, {:setup, section}))]
+        attrs: [Event.on_press(event(ctx.panel, :open, {:setup, view}))]
       )
     end
+
+    sections =
+      for section <- Setup.sections() do
+        pill.(
+          String.upcase(Setup.label(section)),
+          section_summary(section, ctx.settings, ctx.photos, Map.get(ctx, :network)),
+          @colors[section],
+          section
+        )
+      end
+
+    sections ++
+      [pill.("WHAT'S NEW", "Picture Rail " <> WhatsNew.running(), @news_color, :whats_new)]
+  end
+
+  # An item of What's new: a mark, then its lines.
+  defp news_item(lines) do
+    line = fn text ->
+      el(
+        [
+          height(px(@news_line_h)),
+          Font.family("Noto Sans"),
+          Font.size(Theme.size(:label)),
+          Font.color(Theme.color(:almond))
+        ],
+        text(text)
+      )
+    end
+
+    row([spacing(12)], [
+      el(
+        [align_top(), padding_each(10, 0, 0, 0)],
+        el(
+          [
+            width(px(16)),
+            height(px(16)),
+            Border.rounded(8),
+            Background.color(Theme.color(@news_color))
+          ],
+          none()
+        )
+      ),
+      column([], Enum.map(lines, line))
+    ])
   end
 
   defp section_w(ctx), do: Kernel.min(@section_w, ctx.content_w)
