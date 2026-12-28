@@ -448,6 +448,7 @@ defmodule PictureRail.Web.RouterTest do
     # without the token, nothing
     forged = request(ctx, :post, "/settings/photo_source", %{"switch" => "nonsense"}, off)
     assert forged.status == 403
+    assert saved(ctx) == before
   end
 
   test "a section's toggles are switches; one that guards a key is saved with the form", ctx do
