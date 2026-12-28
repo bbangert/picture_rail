@@ -288,6 +288,12 @@ defmodule PictureRail.App.SetupTest do
       assert_received {:save, %{"photo_source" => %{"album_ids" => ["a1", "a3"]}}}
       assert {:error, "Not saved: no room"} = state.message
 
+      # nor does picking another: a2 still isn't saved
+      state = Controller.toggle_choice({id, "a4"}, state, deps, callbacks())
+      assert state.errors == %{id => "not saved"}
+      state = settle(state)
+      assert state.errors == %{id => "not saved"}
+
       # a2 again, and saved: nothing is left to say
       state = Controller.toggle_choice({id, "a2"}, state, deps, failing)
       assert state.errors == %{}

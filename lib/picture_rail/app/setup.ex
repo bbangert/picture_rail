@@ -549,6 +549,8 @@ defmodule PictureRail.App.Setup do
   defp save_switch(%{section: nil} = state, _at, _deps, _callbacks), do: state
 
   defp save_switch(state, at, deps, callbacks) do
+    state = still_unsaved(state, at)
+
     with {target, _on?} = switch <- Setup.switch(state.section, state.draft, at),
          true <- Setup.set_up?(state.draft, public(deps)),
          saved = saved(state, deps),
@@ -852,6 +854,24 @@ defmodule PictureRail.App.Setup do
     errors = if marked, do: Map.put(state.errors, marked, "not saved"), else: state.errors
     unsaved = [target | List.delete(state.unsaved, target)]
     %{state | unsaved: unsaved, errors: errors, message: {:error, "Not saved: #{why}"}}
+  end
+
+  # Flipping a switch takes the mark beside it away: put back for the
+  # other switches it's beside (other choices of the list) that aren't
+  # saved.
+  defp still_unsaved(%{unsaved: []} = state, _at), do: state
+
+  defp still_unsaved(state, at) do
+    flipped = with {target, _on?} <- Setup.switch(state.section, state.draft, at), do: target
+
+    errors =
+      for target <- state.unsaved,
+          target != flipped,
+          marked = marked(state, target),
+          reduce: state.errors,
+          do: (errors -> Map.put(errors, marked, "not saved"))
+
+    %{state | errors: errors}
   end
 
   defp marks(state, targets), do: Enum.map(targets, &marked(state, &1))
