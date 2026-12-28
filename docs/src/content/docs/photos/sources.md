@@ -28,7 +28,7 @@ Keys and links are long. They are easier to paste
 
 Every source has a switch, such as **Show Immich photos**. Turn it off and
 the frame stops showing that source's photos, but keeps its settings for
-later.
+later. The switch is kept as you flip it, without **SAVE**.
 
 ## How photos are mixed
 

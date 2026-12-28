@@ -74,6 +74,13 @@ defmodule PictureRail.Web.Page do
 
   # -- Inputs --
 
+  defp input(%{field: %{type: :toggle}, switch?: true} = i) do
+    on? = i.value == true
+
+    ~s{<div class="toggle"><span>#{h(i.field.label)}</span>} <>
+      switch(i, {{:field, i.id}, not on?}, on?, i.field.label, dom_id(i.id)) <> "</div>"
+  end
+
   defp input(%{field: %{type: :toggle}} = i) do
     checked = if i.value == true, do: " checked", else: ""
 
@@ -87,8 +94,8 @@ defmodule PictureRail.Web.Page do
         ~s{<p class="note">Nothing to choose from.</p>}
 
       {:ok, list} ->
-        boxes = Enum.map_join(list, &choice(i, &1))
-        ~s{<div class="choices">#{boxes}</div>} <> shown(i.id)
+        boxes = list |> Enum.with_index() |> Enum.map_join(&choice(i, &1))
+        ~s{<div class="choices">#{boxes}</div>} <> if(i.switch?, do: "", else: shown(i.id))
 
       {:error, text} ->
         ~s{<p class="note">#{h(text)}</p>}
@@ -137,26 +144,26 @@ defmodule PictureRail.Web.Page do
       shown(i.id)
   end
 
-  # A row per album: its switch (saved with the form) and the way to its
-  # own page; then the way to the page that adds one.
+  # A row per album: its switch and the way to its own page; then the way
+  # to the page that adds one.
   defp input(%{field: %{type: :albums} = f} = i) do
     page = "/settings/photo_source/album?type=#{h(URI.encode_www_form(i.type || ""))}"
 
     albums =
       for {album, index} <- Enum.with_index(i.value) do
         error = if text = i.errors[index], do: ~s{<p class="error">#{h(text)}</p>}, else: ""
-        checked = if album["enabled"], do: " checked", else: ""
-        name = "#{name(i.id)}[#{index}]"
+        on? = album["enabled"] == true
+        to = {{:album, i.id, album["link"]}, not on?}
+        row = "#{dom_id(i.id)}-#{index}"
 
-        ~s{<div class="album"><label class="toggle"><input type="checkbox" name="#{name}[enabled]" value="true"#{checked}> <span>#{h(album["name"])}<small>#{h(link_text(album["link"]))}</small></span></label>} <>
-          ~s{<input type="hidden" name="#{name}[link]" value="#{h(album["link"])}">} <>
+        ~s{<div class="album" id="#{row}"><span class="name">#{h(album["name"])}<small>#{h(link_text(album["link"]))}</small></span>} <>
+          switch(i, to, on?, album["name"], row) <>
           ~s{<a class="pill small" href="#{page}&amp;index=#{index}" aria-label="Edit #{h(album["name"])}">Edit</a></div>#{error}}
       end
 
     none = if i.value == [], do: ~s{<p class="note">No albums yet.</p>}, else: ""
 
-    ~s{#{albums}#{none}<p><a class="pill" href="#{page}">Add #{h(String.downcase(f.item))}</a></p>} <>
-      shown(i.id)
+    ~s{#{albums}#{none}<p><a class="pill" href="#{page}">Add #{h(String.downcase(f.item))}</a></p>}
   end
 
   defp input(%{field: f} = i) do
@@ -169,10 +176,27 @@ defmodule PictureRail.Web.Page do
   # the end of a link is what tells it from another
   defp link_text(link), do: SetupPage.link_text(link || "", 34)
 
-  defp choice(i, {value, label}) do
+  defp choice(%{switch?: true} = i, {{value, label}, index}) do
+    on? = value in i.value
+    row = "#{dom_id(i.id)}-#{index}"
+
+    ~s{<div class="choice" id="#{row}"><span>#{h(label)}</span>} <>
+      switch(i, {{:choice, i.id, value}, not on?}, on?, label, row) <> "</div>"
+  end
+
+  defp choice(i, {{value, label}, _index}) do
     checked = if value in i.value, do: " checked", else: ""
 
     ~s{<label class="choice"><input type="checkbox" name="#{name(i.id)}[]" value="#{h(value)}"#{checked}> #{h(label)}</label>}
+  end
+
+  # A switch that's saved as it's pressed: a button of the form, which
+  # posts what to turn it to. The page comes back at the row it's in
+  # (`anchor`).
+  defp switch(i, to, on?, label, anchor) do
+    action = "/settings/#{h(Form.slug(i.section))}##{anchor}"
+
+    ~s{<button class="switch#{if on?, do: " on"}" type="submit" name="switch" value="#{h(Form.switch_value(to))}" formaction="#{action}" formnovalidate role="switch" aria-checked="#{on?}" aria-label="#{h(label)}">#{if on?, do: "On", else: "Off"}</button>}
   end
 
   defp seconds(nil), do: nil
@@ -220,7 +244,10 @@ defmodule PictureRail.Web.Page do
     .toggle, .choice { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
     .toggle input, .choice input { width: 24px; height: 24px; accent-color: var(--orange); }
     .choices { max-height: 50vh; overflow: auto; border: 2px solid #333; border-radius: 12px; padding: 4px 12px; }
-    .album { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .album .toggle { flex: 1; min-width: 0; }
+    .toggle span, .choice span { flex: 1; min-width: 0; }
+    button.switch { min-width: 4.5em; padding: 10px 16px; font-size: 16px; text-align: center; color: #fff; background: #445; }
+    button.switch.on { color: #000; background: var(--orange); }
+    .album { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .album .name { flex: 1; min-width: 0; }
     .album small { display: block; color: #bbb; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .album span { min-width: 0; } .pill.small { min-width: 6.5em; padding: 12px 18px; font-size: 16px; background: var(--bluey); }
     .default { position: absolute; width: 1px; height: 1px; min-width: 0; padding: 0; opacity: 0; pointer-events: none; }
@@ -308,7 +335,8 @@ defmodule PictureRail.Web.Page do
     <% end %></nav>
     <p class="note lead">The frame shows the photos of every source that is turned on.</p>
     <% end %><input type="hidden" name="type" value="<%= h(a.type) %>">
-    <%= for i <- a.inputs do %><div class="field">
+    <%= if a[:connection] do %><input type="hidden" name="connection" value="<%= h(a.connection) %>"><% end %>
+    <%= for i <- a.inputs do %><div class="field"<%= if i.switch? and i.field.type == :toggle do %> id="<%= dom_id(i.id) %>"<% end %>>
     <%= if labelled?(i) do %><label for="<%= dom_id(i.id) %>"><%= h(i.field.label) %></label><% end %>
     <%= if i.field.type in [{:choices, :multi}, :albums] do %><label><%= h(i.field.label) %></label><% end %>
     <%= input(i) %>

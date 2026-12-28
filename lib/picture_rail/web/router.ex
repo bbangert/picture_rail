@@ -9,7 +9,9 @@ defmodule PictureRail.Web.Router do
       with the code filled in; only `POST /pair` checks it, so a link
       preview can't use the code up
     * `GET /settings/:section`, `POST /settings/:section` (`action`
-      `save`, or `test` for a photo source). The photo sources are one
+      `save`, or `test` for a photo source; or `switch`, from a switch's
+      button, which saves that switch and nothing else:
+      `PictureRail.Web.Form.switch/3`). The photo sources are one
       section, a source at a time: `type` says which
     * `GET /settings/photo_source/album?type=` (and `index=` for one
       there is): the page an album of a source is added or changed on;
@@ -147,8 +149,11 @@ defmodule PictureRail.Web.Router do
       settings = Watcher.current(watcher)
       draft = Form.draft(section, conn.body_params, Settings.public(settings))
 
-      case conn.body_params["action"] do
-        "test" when section == :photo_source ->
+      case conn.body_params do
+        %{"switch" => posted} ->
+          switch(conn, section, {draft, conn.body_params}, posted, watcher)
+
+        %{"action" => "test"} when section == :photo_source ->
           test(conn, draft, settings)
 
         _save ->
@@ -365,6 +370,54 @@ defmodule PictureRail.Web.Router do
     end
   end
 
+  # A switch's button: only that switch is saved, over the settings as
+  # they are when it's written. The page comes back with what else was
+  # typed in it, still unsaved.
+  defp switch(conn, section, {draft, params}, posted, watcher) do
+    type = draft[Setup.type_id()]
+    switch = Form.switch(section, draft, posted)
+
+    change = fn now ->
+      public = Settings.public(now)
+      saved = saved_draft(section, public, type)
+
+      with {target, _on?} <- switch,
+           true <- Setup.set_up?(saved, public),
+           true <- own_choice?(target, params["connection"], saved, now),
+           {:ok, next} <- Setup.switched(saved, switch) do
+        {:ok, Setup.values(section, next, saved)}
+      else
+        nil -> {:error, ["That isn't a switch of this page"]}
+        _ -> {:error, ["That was changed elsewhere, and is shown here as it is now"]}
+      end
+    end
+
+    result = Watcher.update(change, watcher)
+    settings = Watcher.current(watcher)
+    draft = Form.draft(section, params, Settings.public(settings))
+
+    case result do
+      :ok ->
+        message = if Form.typed_secret?(draft), do: {:ok, retype("Saved the switch", draft)}
+        render_section(conn, 200, section, draft, settings, %{}, message)
+
+      {:error, messages} ->
+        text = messages |> List.wrap() |> Enum.map_join("; ", &to_string/1)
+        message = {:error, retype("Not saved: #{text}", draft)}
+        render_section(conn, 422, section, draft, settings, %{}, message)
+    end
+  end
+
+  # A choice is of the connection its page listed it from: not saved to
+  # another, when the address or key was changed since the page was drawn.
+  defp own_choice?({:choice, _id, _choice}, from, saved, settings),
+    do: is_binary(from) and from == connection_id(saved, settings)
+
+  defp own_choice?(_target, _from, _saved, _settings), do: true
+
+  defp connection_id(draft, settings),
+    do: Setup.connection_id(draft, Settings.values(settings, source_name(draft)))
+
   # -- An album's own page --
 
   # `fun` on what the request is about (`album_page/2`), from the settings
@@ -517,6 +570,7 @@ defmodule PictureRail.Web.Router do
       inputs: Form.inputs(section, draft, public, errors, choices(section, draft, settings)),
       types: for(m <- PhotoSource.sources(), do: {m.type(), m.label(), on?(public, m.type())}),
       type: draft[Setup.type_id()],
+      connection: if(section == :photo_source, do: connection_id(draft, settings)),
       message: message
     }
 

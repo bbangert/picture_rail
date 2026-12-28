@@ -79,6 +79,28 @@ defmodule PictureRail.Web.RouterTest do
 
   defp saved(ctx), do: ctx.path |> File.read!() |> Jason.decode!()
 
+  # A switch's button pressed on a page: the form as it is, with `switch`.
+  defp press(ctx, page, type, switch, form \\ %{}) do
+    # with what the page says its lists are of
+    connection =
+      case Regex.run(~r/name="connection" value="([^"]+)"/, page.resp_body) do
+        [_, id] -> %{"connection" => id}
+        nil -> %{}
+      end
+
+    params =
+      %{"_csrf_token" => csrf(page), "type" => type, "switch" => switch}
+      |> Map.merge(connection)
+      |> Map.merge(form)
+
+    request(ctx, :post, "/settings/photo_source", params, page)
+  end
+
+  defp switch_button(value, anchor, on?, label) do
+    ~s{name="switch" value="#{value}" formaction="/settings/photo_source##{anchor}" formnovalidate } <>
+      ~s{role="switch" aria-checked="#{on?}" aria-label="#{label}">#{if on?, do: "On", else: "Off"}</button>}
+  end
+
   defp albums_server(albums) do
     Req.Test.stub(PictureRail.Immich.Source, fn conn ->
       case conn.request_path do
@@ -282,7 +304,16 @@ defmodule PictureRail.Web.RouterTest do
     ])
 
     page = request(ctx, :get, "/settings/photo_source", nil, conn)
-    assert page.resp_body =~ ~s{value="a1" checked}
+
+    assert page.resp_body =~
+             switch_button(
+               "choice photo_source/album_ids false a1",
+               "f-photo_source-album_ids-1",
+               true,
+               "Frame (2 photos)"
+             )
+
+    refute page.resp_body =~ "photo_source/album_ids\">"
     assert page.resp_body =~ "&lt;script&gt;x&lt;/script&gt; (1 photo)"
     refute page.resp_body =~ "<script>"
     refute page.resp_body =~ "secret-key"
@@ -310,6 +341,142 @@ defmodule PictureRail.Web.RouterTest do
     params = %{params | "_csrf_token" => csrf(page), "shown" => ["photo_source/url"]}
     assert redirected_to(request(ctx, :post, "/settings/photo_source", params, page)) =~ "saved"
     assert saved(ctx)["photo_sources"]["immich"]["album_ids"] == ["a2"]
+  end
+
+  test "a switch is saved as it's pressed, and nothing else of the form", ctx do
+    :ok = Watcher.update(%{"photo_source" => @immich}, ctx.watcher)
+    conn = paired(ctx)
+
+    albums_server([
+      %{"id" => "a1", "albumName" => "Frame", "assetCount" => 2},
+      %{"id" => "a2", "albumName" => "Trip", "assetCount" => 1}
+    ])
+
+    page = request(ctx, :get, "/settings/photo_source", nil, conn)
+    # Enter in a field saves the form: it doesn't press a switch
+    assert [_, "action"] =
+             Regex.run(~r/<button[^>]* type="submit" name="([^"]+)"/, page.resp_body)
+
+    typed = %{
+      "f" => %{"photo_source" => %{"url" => "https://other.example.com", "api_key" => "new"}},
+      "shown" => ["photo_source/url", "photo_source/api_key"]
+    }
+
+    result = press(ctx, page, "immich", "choice photo_source/album_ids true a2", typed)
+    assert result.status == 200
+    immich = saved(ctx)["photo_sources"]["immich"]
+    assert immich["album_ids"] == ["a1", "a2"]
+    assert immich["url"] == @immich["url"]
+    assert immich["api_key"] == "secret-key"
+
+    # the page comes back with it on, and with what was typed (but a key)
+    assert result.resp_body =~
+             switch_button(
+               "choice photo_source/album_ids false a2",
+               "f-photo_source-album_ids-1",
+               true,
+               "Trip (1 photo)"
+             )
+
+    assert result.resp_body =~ ~s{value="https://other.example.com"}
+    assert result.resp_body =~ "Paste the key again before saving"
+    refute result.resp_body =~ ~s{value="new"}
+
+    # the source's own switch, and one pressed twice
+    off = press(ctx, result, "immich", "field photo_source/enabled false")
+    assert off.status == 200
+
+    # nothing to say: the switch shows it
+    refute off.resp_body =~ ~s{<p class="message}
+    assert saved(ctx)["photo_sources"]["immich"]["enabled"] == false
+    assert press(ctx, off, "immich", "field photo_source/enabled false").status == 200
+    assert saved(ctx)["photo_sources"]["immich"]["enabled"] == false
+
+    assert off.resp_body =~
+             switch_button(
+               "field photo_source/enabled true",
+               "f-photo_source-enabled",
+               false,
+               "Show Immich photos"
+             )
+
+    # what isn't a switch is refused, and so is one of a source that isn't
+    # set up yet
+    before = saved(ctx)
+
+    for switch <- [
+          "field photo_source/url true",
+          "field photo_source/ssl_verify false",
+          "field photo_source/enabled maybe",
+          "album photo_source/album_ids true a1",
+          "choice photo_source/album_ids",
+          "nonsense",
+          ""
+        ] do
+      refused = press(ctx, off, "immich", switch)
+      assert refused.status == 422, switch
+      assert refused.resp_body =~ "Not saved: That isn&#39;t a switch of this page"
+    end
+
+    assert press(ctx, off, "icloud", "field photo_source/enabled false").status == 422
+    assert press(ctx, off, "lightroom", "field photo_source/enabled true").status == 422
+    assert saved(ctx) == before
+
+    # a choice from a page drawn for another address or key isn't this
+    # connection's: with the key changed since, it isn't saved
+    refute off.resp_body =~ "secret-key"
+    :ok = Watcher.update(%{"photo_source" => %{@immich | "api_key" => "another"}}, ctx.watcher)
+
+    typed = %{
+      "f" => %{"photo_source" => %{"api_key" => "new"}},
+      "shown" => ["photo_source/api_key"]
+    }
+
+    stale = press(ctx, off, "immich", "choice photo_source/album_ids true a3", typed)
+    assert stale.status == 422
+    assert stale.resp_body =~ "Not saved: That was changed elsewhere"
+    assert stale.resp_body =~ "Paste the key again before saving"
+    refute "a3" in saved(ctx)["photo_sources"]["immich"]["album_ids"]
+
+    assert press(ctx, off, "immich", "choice photo_source/album_ids true a3", %{"connection" => 1}).status ==
+             422
+
+    assert press(ctx, stale, "immich", "choice photo_source/album_ids true a3").status == 200
+    assert "a3" in saved(ctx)["photo_sources"]["immich"]["album_ids"]
+    before = saved(ctx)
+
+    # without the token, nothing
+    forged = request(ctx, :post, "/settings/photo_source", %{"switch" => "nonsense"}, off)
+    assert forged.status == 403
+    assert saved(ctx) == before
+  end
+
+  test "a section's toggles are switches; one that guards a key is saved with the form", ctx do
+    conn = paired(ctx)
+    page = request(ctx, :get, "/settings/display", nil, conn)
+
+    assert page.resp_body =~
+             ~s{name="switch" value="field slideshow/zoom true" formaction="/settings/display#f-slideshow-zoom" formnovalidate}
+
+    refute page.resp_body =~ ~s{value="slideshow/zoom"}
+
+    params = %{
+      "_csrf_token" => csrf(page),
+      "switch" => "field slideshow/zoom true",
+      "f" => %{"slideshow" => %{"interval_ms" => "9"}},
+      "shown" => ["slideshow/interval_ms"]
+    }
+
+    result = request(ctx, :post, "/settings/display", params, page)
+    assert result.status == 200
+    assert saved(ctx)["slideshow"]["zoom"] == true
+    refute saved(ctx)["slideshow"]["interval_ms"] == 9_000
+    assert result.resp_body =~ ~s{value="field slideshow/zoom false"}
+    assert result.resp_body =~ ~s{name="f[slideshow][interval_ms]" value="9"}
+
+    home = request(ctx, :get, "/settings/home_assistant", nil, conn)
+    assert home.resp_body =~ ~s{type="checkbox" name="f[home_assistant][ssl_verify]"}
+    refute home.resp_body =~ ~s{name="switch"}
   end
 
   test "Test checks the source with the form's values", ctx do
@@ -390,13 +557,19 @@ defmodule PictureRail.Web.RouterTest do
       request(ctx, :post, "/settings/photo_source/album", params, from)
     end
 
-    test "each has a name and a switch on the source's page, saved with it", ctx do
+    test "each has a name and a switch on the source's page, saved as it's pressed", ctx do
       body = ctx.page.resp_body
+      assert body =~ ~s{<span class="name">Album 1<small>}
 
       assert body =~
-               ~s{name="f[photo_source][albums][0][enabled]" value="true" checked> <span>Album 1<small>}
+               switch_button(
+                 "album photo_source/albums false #{@album}two",
+                 "f-photo_source-albums-1",
+                 true,
+                 "Album 2"
+               )
 
-      assert body =~ ~s{name="f[photo_source][albums][1][link]" value="#{@album}two"}
+      refute body =~ ~s{value="photo_source/albums"}
 
       assert body =~
                ~s{href="/settings/photo_source/album?type=icloud&amp;index=1" aria-label="Edit Album 2"}
@@ -409,28 +582,40 @@ defmodule PictureRail.Web.RouterTest do
       added = request(ctx, :get, "/settings/photo_source/album?type=icloud", nil, ctx.conn)
       post_album(ctx, added, %{"name" => "Summer", "link" => @album <> "three"})
 
+      # the first one's switch, on the page from before
+      off = "album photo_source/albums false #{@album}one"
+      page = press(ctx, ctx.page, "icloud", off)
+      assert page.status == 200
+
+      assert page.resp_body =~
+               switch_button(
+                 "album photo_source/albums true #{@album}one",
+                 "f-photo_source-albums-0",
+                 false,
+                 "Album 1"
+               )
+
+      assert page.resp_body =~ ~s{aria-checked="true" aria-label="Summer"}
+
+      # one that isn't saved, and an old form's boxes: nothing changes
+      gone = press(ctx, page, "icloud", "album photo_source/albums false #{@album}gone")
+      assert gone.status == 422
+      assert gone.resp_body =~ "Not saved: That was changed elsewhere"
+
       form = %{
-        "_csrf_token" => csrf(ctx.page),
+        "_csrf_token" => csrf(page),
         "action" => "save",
         "type" => "icloud",
         "shown" => ["photo_source/enabled", "photo_source/albums"],
         "f" => %{
           "photo_source" => %{
             "enabled" => "true",
-            "albums" => %{
-              # an unticked box posts nothing
-              "0" => %{"link" => @album <> "one"},
-              "1" => %{"link" => @album <> "two", "enabled" => "true"},
-              # one that isn't saved, and nonsense
-              "2" => %{"link" => @album <> "gone", "name" => "Gone", "enabled" => "true"},
-              "x" => "y"
-            }
+            "albums" => %{"1" => %{"link" => @album <> "two"}, "x" => "y"}
           }
         }
       }
 
-      assert redirected_to(request(ctx, :post, "/settings/photo_source", form, ctx.page)) =~
-               "saved"
+      assert redirected_to(request(ctx, :post, "/settings/photo_source", form, page)) =~ "saved"
 
       assert saved(ctx)["photo_sources"] == %{
                "icloud" => %{
@@ -445,8 +630,8 @@ defmodule PictureRail.Web.RouterTest do
              }
 
       page = request(ctx, :get, "/settings/photo_source?type=icloud", nil, ctx.conn)
-      refute page.resp_body =~ ~s{[albums][0][enabled]" value="true" checked}
-      assert page.resp_body =~ ~s{[albums][1][enabled]" value="true" checked}
+      assert page.resp_body =~ ~s{aria-checked="false" aria-label="Album 1"}
+      assert page.resp_body =~ ~s{aria-checked="true" aria-label="Album 2"}
     end
 
     test "Add album link: a page for its name and link, saved from there", ctx do
@@ -584,27 +769,11 @@ defmodule PictureRail.Web.RouterTest do
       assert again.status == 422
       assert again.resp_body =~ "is already in the list"
 
-      # the first one's box unticked: it posts nothing
+      # the first one switched off
       page = request(ctx, :get, "/settings/photo_source?type=lightroom", nil, conn)
-      assert page.resp_body =~ ~s{name="f[photo_source][albums][0][link]" value="#{@short}"}
-
-      form = %{
-        "_csrf_token" => csrf(page),
-        "action" => "save",
-        "type" => "lightroom",
-        "shown" => ["photo_source/enabled", "photo_source/albums"],
-        "f" => %{
-          "photo_source" => %{
-            "enabled" => "true",
-            "albums" => %{
-              "0" => %{"link" => @short},
-              "1" => %{"link" => long, "enabled" => "true"}
-            }
-          }
-        }
-      }
-
-      assert redirected_to(request(ctx, :post, "/settings/photo_source", form, page)) =~ "saved"
+      off = "album photo_source/albums false #{@short}"
+      assert page.resp_body =~ ~s{name="switch" value="#{off}"}
+      assert press(ctx, page, "lightroom", off).status == 200
 
       assert saved(ctx)["photo_sources"] == %{
                "lightroom" => %{
@@ -674,15 +843,19 @@ defmodule PictureRail.Web.RouterTest do
              ~s{href="/settings/photo_source?type=immich" aria-current="page">Immich <span>on</span>}
 
     assert page.resp_body =~ ~s{href="/settings/photo_source?type=icloud">iCloud <span>off</span>}
-    assert page.resp_body =~ ~s{name="f[photo_source][enabled]" value="true" checked}
-    assert page.resp_body =~ "Show Immich photos"
+    assert page.resp_body =~ ~s{aria-checked="true" aria-label="Show Immich photos">On</button>}
 
     # another source's tab: its own form, and nothing of the first's
     uploads = request(ctx, :get, "/settings/photo_source?type=uploads", nil, conn)
     assert uploads.resp_body =~ ~s{<input type="hidden" name="type" value="uploads">}
 
+    # nothing to fill in: its switch is saved by itself from the start
     assert uploads.resp_body =~
-             ~s{name="f[photo_source][enabled]" value="true"> Show Uploads photos}
+             ~s{aria-checked="false" aria-label="Show Uploads photos">Off</button>}
+
+    # one that has to be set up first is turned on with the rest of its form
+    icloud = request(ctx, :get, "/settings/photo_source?type=icloud", nil, conn)
+    assert icloud.resp_body =~ ~s{type="checkbox" name="f[photo_source][enabled]" value="true"}
 
     assert uploads.resp_body =~ ~s{href="/photos"}
     refute uploads.resp_body =~ "photos.example.com"

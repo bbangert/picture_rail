@@ -10,13 +10,14 @@ defmodule PictureRail.Web.Form do
   checkbox (which posts nothing) reads as off, while an album list that
   couldn't be loaded, and so wasn't drawn, leaves the saved albums alone.
 
-  A list of albums posts each one's switch, with its link along to tell
-  which album it is (`f[<file section>][<key>][<index>][link]`,
-  `[enabled]`): only the switches of the saved albums are taken from the
-  form, so a page drawn before an album was added, changed or removed
-  elsewhere leaves that as it is. An album is added, changed and removed
-  on a page of its own, which saves just that (`put_album/4`,
-  `delete_album/3`).
+  A switch that is saved by itself (`PictureRail.Setup.switch?/3`: a
+  toggle, an album's, a choice of a list) is a button of the form, not an
+  input: pressing it posts `switch` (`switch_value/1`), and only that
+  switch is saved (`switch/3`). Such a field isn't in `shown[]`, so Save
+  leaves it as it is saved. An album is told by its link, so a page drawn
+  before the albums were changed elsewhere switches the album it showed,
+  or nothing. An album is added, changed and removed on a page of its own,
+  which saves just that (`put_album/4`, `delete_album/3`).
 
   A secret is never put back into a page: its input is always empty, and
   left empty it keeps the saved one.
@@ -60,28 +61,46 @@ defmodule PictureRail.Web.Form do
 
     for {name, %Field{} = f} <- Setup.fields(section, base),
         MapSet.member?(shown, shown_id({name, f.key})),
+        f.type != :albums,
         reduce: base do
-      draft ->
-        id = {name, f.key}
-        raw = map_param(form, name)[f.key]
-        value = if f.type == :albums, do: switched(base[id] || [], raw), else: value(f, raw)
-        Map.put(draft, id, value)
+      draft -> Map.put(draft, {name, f.key}, value(f, map_param(form, name)[f.key]))
     end
   end
 
-  # The saved albums, each turned on or off as the form has the album of
-  # its link (one the form doesn't have stays as it is).
-  defp switched(albums, %{} = raw) do
-    posted =
-      for {_index, %{"link" => link} = album} <- raw, is_binary(link), into: %{} do
-        {String.trim(link), album["enabled"] == "true"}
-      end
+  @kinds %{"field" => :field, "album" => :album, "choice" => :choice}
 
-    for album <- albums,
-        do: Map.put(album, "enabled", Map.get(posted, album["link"], album["enabled"]))
+  @doc """
+  What a switch's button posts: its kind, its field, what pressing it
+  turns it to, and for an album its link or for a choice its value (last,
+  as it may hold anything).
+  """
+  @spec switch_value(Setup.switch()) :: String.t()
+  def switch_value({{:field, id}, on?}), do: "field #{shown_id(id)} #{on?}"
+  def switch_value({{kind, id, item}, on?}), do: "#{kind} #{shown_id(id)} #{on?} #{item}"
+
+  @doc """
+  The switch a posted `switch` means in a section (`draft`: of the source
+  the form is about), or `nil` when the section has none such.
+  """
+  @spec switch(Setup.section(), Setup.draft(), term()) :: Setup.switch() | nil
+  def switch(section, draft, posted) when is_binary(posted) do
+    with [kind, field, on | item] when on in ["true", "false"] <-
+           String.split(posted, " ", parts: 4),
+         {:ok, kind} <- Map.fetch(@kinds, kind),
+         [name, key] <- String.split(field, "/", parts: 2),
+         {:ok, target} <- target(kind, {name, key}, item),
+         true <- Setup.switch?(section, draft, target) do
+      {target, on == "true"}
+    else
+      _ -> nil
+    end
   end
 
-  defp switched(albums, _raw), do: albums
+  def switch(_section, _draft, _posted), do: nil
+
+  defp target(:field, id, []), do: {:ok, {:field, id}}
+  defp target(kind, id, [item]) when kind in [:album, :choice], do: {:ok, {kind, id, item}}
+  defp target(_kind, _id, _item), do: :error
 
   @doc """
   The id of the `:albums` field of the photo source a draft is about, with
@@ -211,17 +230,22 @@ defmodule PictureRail.Web.Form do
 
   @doc """
   The inputs of a section, for the page to draw: `%{id:, field:, value:,
-  set?:, error:, errors:, choices:, type:}`. `value` is what the input shows (`nil` for a
+  set?:, error:, errors:, choices:, type:, section:, switch?:}`. `switch?`: its
+  switches are saved by themselves, so they're drawn as buttons. `value` is what the input shows (`nil` for a
   secret, seconds as a number for `:seconds`), `set?` whether a secret is
   saved, `errors` those of single albums by index, `type` the photo source the draft is about, `choices` `{:ok, [{value, label}]}` or `{:error, text}` for a
   multiple choice (from `choices`, by id).
   """
   @spec inputs(Setup.section(), Setup.draft(), map(), map(), map()) :: [map()]
   def inputs(section, draft, public, errors, choices) do
+    alone? = Setup.set_up?(draft, public)
+
     for {name, %Field{} = f} <- Setup.fields(section, draft) do
       id = {name, f.key}
 
       %{
+        section: section,
+        switch?: alone? and switch_field?(f),
         id: id,
         field: f,
         value: shown_value(f, Map.get(draft, id)),
@@ -234,6 +258,9 @@ defmodule PictureRail.Web.Form do
       }
     end
   end
+
+  defp switch_field?(%Field{type: :toggle, secures?: secures?}), do: not secures?
+  defp switch_field?(%Field{type: type}), do: type in [:albums, {:choices, :multi}]
 
   defp shown_value(%Field{type: :secret}, _value), do: nil
   defp shown_value(%Field{type: :seconds}, ms) when is_integer(ms), do: seconds(ms)

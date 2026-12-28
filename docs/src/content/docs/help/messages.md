@@ -52,6 +52,9 @@ The bottom of the panel also says how the connection stands. See
 | --- | --- |
 | Saved | Your changes are kept. |
 | Connection works | TEST reached the source. Tap SAVE to keep the settings. |
+| not saved | A switch you flipped couldn't be kept. Flip it again, or tap SAVE. |
+| It was changed elsewhere | The setting was changed from another device meanwhile. Tap DISCARD to see it as it is now. |
+| That was changed elsewhere, and is shown here as it is now | The switch you pressed was changed or removed from another device meanwhile. The page shows it as it is now. |
 | Check the fields marked | Something is missing or wrong. Read the note beside each marked setting. |
 | is required | A setting that can't be empty is empty. Fill it in. |
 | must be entered again for a new server | You changed an address, so its key or token isn't reused. Enter the key or token again. |
